@@ -1,0 +1,4 @@
+{
+  "extends": "@spendy/config/tsconfig/base.json",
+  "include": ["src"]
+}

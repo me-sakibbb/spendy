@@ -1,0 +1,2 @@
+/* Relative path: NativeWind's Tailwind CLI (postcss-import) doesn't resolve package exports */
+@import '../../../packages/ui/src/global.css';

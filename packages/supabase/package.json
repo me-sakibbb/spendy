@@ -1,0 +1,20 @@
+{
+  "name": "@spendy/supabase",
+  "version": "0.0.0",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0"
+  },
+  "devDependencies": {
+    "@spendy/config": "workspace:*",
+    "eslint": "^9.39.0"
+  }
+}

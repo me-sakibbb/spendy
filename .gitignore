@@ -1,0 +1,35 @@
+node_modules/
+.turbo/
+dist/
+coverage/
+*.tsbuildinfo
+
+# env
+.env
+.env*.local
+!.env.example
+
+# next
+.next/
+out/
+next-env.d.ts
+
+# expo
+.expo/
+expo-env.d.ts
+apps/mobile/android/
+apps/mobile/ios/
+*.jks
+*.keystore
+google-services.json
+
+# supabase
+supabase/.temp/
+supabase/.branches/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+*.log

@@ -1,0 +1,11 @@
+node_modules
+.next
+.expo
+.turbo
+dist
+coverage
+pnpm-lock.yaml
+packages/supabase/src/database.types.ts
+apps/mobile/android
+apps/mobile/ios
+**/AGENTS.md

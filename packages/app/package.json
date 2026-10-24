@@ -1,0 +1,30 @@
+{
+  "name": "@spendy/app",
+  "version": "0.0.0",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./features/*": "./src/features/*/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@spendy/core": "workspace:*",
+    "@spendy/supabase": "workspace:*",
+    "@spendy/ui": "workspace:*",
+    "solito": "^5.0.0"
+  },
+  "peerDependencies": {
+    "nativewind": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@spendy/config": "workspace:*",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.39.0"
+  }
+}

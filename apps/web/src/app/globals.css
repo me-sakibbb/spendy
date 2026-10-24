@@ -1,0 +1,11 @@
+@import '@spendy/ui/global.css';
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
