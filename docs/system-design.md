@@ -1,0 +1,287 @@
+# Spendy: System Design
+
+Status: draft v1 (2026-10-25). Builds on [architecture.md](./architecture.md) (stack and tooling
+decisions) and [spendy-features.md](./spendy-features.md) (feature IDs). This document defines
+the data model, the money rules, sync, background jobs and performance targets. Migrations
+must follow it; change this document first when the design changes.
+
+## 1. Goals and constraints
+
+- **Many users, private data.** Every user's financial data is visible only to them (F3).
+  No sharing between users. Design for a large user base from day one.
+- **Instant feel.** Logging a transaction takes a few taps and never waits on the network.
+- **Exact money.** Integers only (T1). Balances and reports always agree with the ledger.
+- **Offline on Android** (F12), online on web.
+- **Cheap to run.** Supabase + Vercel free/low tiers early on; no per-request third-party calls
+  from clients (prices and FX are cached server-side).
+
+### Performance budgets
+
+| Interaction                             | Target                                 |
+| --------------------------------------- | -------------------------------------- |
+| App open to home screen (warm, Android) | < 1 s, data from local SQLite          |
+| Save a transaction (Android)            | < 100 ms, local write first            |
+| Save a transaction (web)                | Optimistic UI < 16 ms, server < 500 ms |
+| Any scroll or animation                 | 60 fps                                 |
+| Home / reports query on server          | < 50 ms p95 (pre-aggregated)           |
+| Web first load (mobile 4G)              | LCP < 2.5 s                            |
+
+## 2. System overview
+
+```
+ Android app (Expo)                       Web app (Next.js PWA)
+ ┌──────────────────────┐                 ┌──────────────────────┐
+ │ UI (packages/app,ui) │                 │ UI (packages/app,ui) │
+ │ core logic           │                 │ core logic           │
+ │ SQLite (Drizzle)     │                 │ TanStack Query cache │
+ │ sync engine          │                 └──────────┬───────────┘
+ └──────────┬───────────┘                            │
+            │ push/pull RPC (JWT)                    │ supabase-js (JWT), RLS
+            ▼                                        ▼
+ ┌──────────────────────────── Supabase ────────────────────────────┐
+ │ Auth (email, Google) ─ custom access token hook (role claim)     │
+ │ Postgres 17: ledger, aggregates, RLS on every table              │
+ │ pg_cron ─▶ Edge Functions: recurring, reminders, prices, FX,     │
+ │                            alerts, daily summary, month end      │
+ └───────────────────────────────┬──────────────────────────────────┘
+                                 │ service role (server only)
+ ┌───────────────────────────────┴──────────────────────────────────┐
+ │ Vercel: Next.js route handlers ─ /api/ai/* (Gemini), /admin      │
+ └──────────────────────────────────────────────────────────────────┘
+ External (server-side only): Gemini API, Binance public API, FX API, Expo Push, Web Push
+```
+
+## 3. Money, currency and time
+
+- **Minor units.** Every amount is a `bigint` in the smallest unit of its asset.
+  `assets.scale` gives the decimals: BDT 2, USD 2, USDT 6, BTC 8, other coins at most 8.
+  Crypto is capped at 8 decimals so `bigint` covers 92 billion coins; dust below that is truncated.
+- **Base value.** Every ledger row also stores `base_amount` in BDT poisha, computed when the row
+  is written: fiat via the FX rate at that time, crypto via the cached price at that time. Reports,
+  budgets and safe-to-spend use `base_amount`, so they never change when rates move (decision:
+  rate at transaction time).
+- **No cross-currency transactions.** A transaction's amount is always in its account's asset.
+  USD spending goes through a USD account (decision 2026-10-25).
+- **Rates** are stored as `numeric(30,12)` (exact decimals); money never is.
+- **Time.** Timestamps are `timestamptz`. Days and months are computed in `Asia/Dhaka`.
+  Budget months are calendar months.
+- **Display toggle** (BDT/USD) converts base values at today's rate for display only.
+
+## 4. Data model
+
+Conventions for every user-owned table:
+
+| Column       | Type        | Notes                                                               |
+| ------------ | ----------- | ------------------------------------------------------------------- |
+| `id`         | uuid        | Generated on the client (v7, time-ordered) so offline works         |
+| `user_id`    | uuid        | `auth.users.id`; set by default from `auth.uid()`                   |
+| `created_at` | timestamptz | Client time of creation                                             |
+| `updated_at` | timestamptz | Client time of last edit; used for last-write-wins                  |
+| `deleted_at` | timestamptz | Soft delete (F9, F12); null = live                                  |
+| `server_seq` | bigint      | Set by trigger from one global sequence on every write; sync cursor |
+
+### 4.1 Identity and settings
+
+- **profiles** `(id = auth uid, display_name, display_currency, theme ('light'|'dark'|'system'),
+cloud_ai_enabled, onboarding_completed_at, created_at)`. Created by trigger on sign-up, which
+  also copies the default categories (4.3). Theme is chosen during onboarding.
+- **user_roles** `(user_id, role)` with role `admin`. Read only by the custom access token hook,
+  which adds `app_role` to the JWT. Never writable by clients.
+- **push_tokens** `(user_id, token, kind ('expo'|'webpush'), device_id, last_seen_at)`.
+- **notification_prefs** `(user_id, daily_summary_at, budget_alerts, loan_reminders, recurring_reminders)`.
+
+### 4.2 Reference data (admin-managed, readable by all signed-in users)
+
+- **assets** `(code, kind ('fiat'|'crypto'), scale, name, binance_symbol)`.
+- **asset_templates** `(id, name, type, icon, color, default_asset, sort_order, active)` (F7).
+  `type`: `cash | mobile_wallet | bank | crypto_exchange | custom`.
+- **fee_presets** `(id, template_id, name, kind ('fixed'|'percent'|'tiered'), params jsonb, asset)`
+  (F17). `params`: fixed `{amount}`; percent `{bps, min?, max?}`; tiered `[{up_to, amount?, bps?}]`.
+- **default_categories** `(id, parent_id, kind, name, icon, color, sort_order, system_key)` (F13).
+- **fx_rates** `(base, quote, rate, source, fetched_at)` and **crypto_prices**
+  `(symbol, price_usdt, fetched_at)`. Written only by Edge Functions.
+
+### 4.3 Accounts and categories
+
+- **accounts** `(id, user_id, template_id?, name, type, asset, icon, color, sort_order,
+opening_balance, archived_at, include_in_net_worth)` (F4, F5). For `crypto_exchange` accounts
+  `asset` is the quote asset (USDT) and the account can hold several coins.
+- **account_balances** `(account_id, asset, balance, cost_base)`: cached balance per asset,
+  maintained by trigger from the ledger. `cost_base` is the average-cost basis in BDT (F34).
+- **categories** `(id, user_id, parent_id?, kind ('expense'|'income'), name, icon, color,
+sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` at sign-up so users
+  can rename and archive freely. `system_key` marks rows the app relies on: `fees`, `other`.
+
+### 4.4 The ledger
+
+**transactions**: one row per effect on one account and asset. Multi-leg operations share a `group_id`.
+
+| Column                | Notes                                                               |
+| --------------------- | ------------------------------------------------------------------- |
+| `account_id`, `asset` | Where the money moved                                               |
+| `kind`                | See table below                                                     |
+| `amount`              | Signed minor units: positive increases the account                  |
+| `base_amount`         | Signed BDT poisha at transaction time                               |
+| `rate_to_base`        | Rate used for `base_amount` (null for BDT); user can override (F35) |
+| `category_id`         | Expense/income/fee only                                             |
+| `occurred_at`         | When it happened (user-editable)                                    |
+| `note`, `merchant`    | Free text; `merchant` feeds auto-categorization                     |
+| `group_id`            | Links legs of transfers, fees, trades, loans                        |
+| `loan_id`             | For loan, repayment and interest rows                               |
+| `recurring_rule_id`   | When generated by F10                                               |
+| `realized_pnl_base`   | On crypto sell legs (F34)                                           |
+| `source`              | `manual                                                             | nl  | voice | receipt | recurring | sms` |
+
+| `kind`                                 | Sign  | In spending/income reports  | Created by                      |
+| -------------------------------------- | ----- | --------------------------- | ------------------------------- |
+| `expense`                              | −     | Spending                    | Quick add (F8, F11)             |
+| `income`                               | +     | Income                      | Quick add                       |
+| `fee`                                  | −     | Spending ("Fees & Charges") | Transfer/cash-out fee (F17)     |
+| `transfer_out` / `transfer_in`         | − / + | No                          | Transfer (F16), same `group_id` |
+| `adjustment`                           | ±     | No                          | Reconcile (F5)                  |
+| `loan_out` / `loan_in`                 | − / + | No                          | Lend / borrow (F28)             |
+| `repay_in` / `repay_out`               | + / − | No                          | Repayment (F29)                 |
+| `trade_out` / `trade_in`               | − / + | No                          | Crypto conversion (F36)         |
+| `interest_income` / `interest_expense` | + / − | Yes                         | Loan interest (F43, v1.1)       |
+
+Rules:
+
+- A transfer is always written as one group (out leg, in leg, optional fee leg) in a single
+  transaction or sync batch. Editing or deleting one leg edits or deletes the group (F16).
+- Balances: trigger on `transactions` updates `account_balances` by the delta between the old
+  and new row (insert, update, soft delete, restore), so the cache always matches the ledger.
+  A nightly job re-derives balances and alerts on any mismatch.
+- Crypto average cost (F34): a buy adds quantity and its BDT cost to `cost_base`; a sell removes
+  cost in proportion and writes `realized_pnl_base`. Recomputed by the server in `occurred_at` order
+  when back-dated rows arrive through sync.
+- **tags** `(id, user_id, name)` and **transaction_tags** `(transaction_id, tag_id, user_id)`.
+
+### 4.5 Budgets
+
+- **budgets** `(id, user_id, month (date, 1st), category_id? (null = overall), amount_base,
+rollover_base, source ('manual'|'suggestion'))`, unique per `(user_id, month, category_id)` (F18).
+- Budgets can be set at any level. A parent's actual includes its subcategories; a subcategory
+  budget is tracked separately and also counts inside its parent. The UI warns when children's
+  budgets add up to more than the parent's.
+- **rollover_decisions** `(user_id, from_month, category_id, amount_base, accepted)` (F21). Nothing
+  rolls over without an accepted decision.
+- **budget_alert_log** `(user_id, budget_id, threshold (80|100), sent_at)`, so each alert fires once (F20).
+
+### 4.6 Recurring, loans, contacts
+
+- **recurring_rules** `(id, user_id, template jsonb, freq ('daily'|'weekly'|'monthly'|'custom'),
+interval, by_weekday[], by_monthday, next_due_at, mode ('confirm'|'auto'), remind_days_before,
+ends_at, paused_at)` (F10).
+- **contacts** `(id, user_id, name, phone?, source ('manual'|'phone'))` (F27).
+- **loans** `(id, user_id, contact_id, direction ('lent'|'borrowed'), account_id, asset, principal,
+opened_at, due_at?, note, interest jsonb?)` (F28, F29, F43). Outstanding = principal minus
+  repayments; status (`open`, `partial`, `settled`) is derived, never stored.
+
+### 4.7 Smart features
+
+- **category_rules** `(user_id, pattern, category_id, hits, last_used_at)`: learned corrections
+  (F15). Synced to the device so most suggestions never leave it.
+- **ai_usage** `(user_id, kind, created_at)`: per-user rate limiting of AI endpoints (T3).
+
+### 4.8 Aggregates (for fast reads)
+
+Maintained by triggers in the same transaction as the ledger write:
+
+- **daily_totals** `(user_id, day, category_id, kind, total_base)`: daily summary, heatmap (F40).
+- **monthly_totals** `(user_id, month, category_id, kind, total_base)`: reports (F23-F26),
+  budgets vs actual, suggestions (F22).
+
+Reports read these tables, never scan the ledger.
+
+## 5. Core calculations (packages/core)
+
+All pure TypeScript functions, unit-tested, shared by both apps and mirrored in SQL only where
+the server must compute (alerts, summaries).
+
+- **Safe to spend today (F19).** With overall budget `B` (+ accepted rollover), spending before
+  today `S`, spending today `T` and days left including today `D`:
+  `daily_allowance = (B − S) / D`, `safe_today = daily_allowance − T`.
+  The allowance is fixed for the day, so the number only moves when the user spends. Below zero,
+  the home card shows the overspend and tomorrow's reduced allowance. Without an overall budget,
+  the sum of top-level category budgets is used; with no budgets, the card asks the user to set one.
+- **Net worth (F6).** Sum of `account_balances` valued in BDT (fiat via latest FX, crypto via
+  latest price × USDT/BDT) + outstanding loans lent − outstanding loans borrowed. Lending and
+  repaying never change it.
+- **Fees (F17).** `fee(amount, preset)` handles fixed, percent (with min/max) and tiered presets,
+  rounding half-up to the minor unit.
+- **Budget suggestions (F22).** Median of the last 3-6 complete months per category, rounded to a
+  sensible step (৳50/৳100/৳500 by size).
+
+## 6. Offline sync (Android)
+
+- The app reads and writes only local SQLite; the UI never waits on the network.
+- Each local write also appends to `pending_changes (table, id, op, payload, updated_at)`.
+- **Push:** batches of up to 500 changes to the `sync_push` RPC. The server applies each row only if
+  `incoming.updated_at > existing.updated_at` (last write wins per row), sets `server_seq`, and
+  returns accepted ids. Groups (transfers, trades) are applied atomically.
+- **Pull:** `sync_pull(cursor)` returns rows with `server_seq > cursor`, ordered, paged by 1000.
+  The cursor is the server sequence, not a clock, so device clock skew can't lose changes.
+- **Triggers:** app start, app foreground, network regained, after each local write
+  (debounced 2 s), and every 15 min in the background.
+- **Status** (F12): synced, syncing, offline with N pending, error. Shown as a small indicator.
+- Server-generated rows (recurring auto-posts, fee templates) arrive through the same pull.
+
+The web app talks to Supabase directly with optimistic updates in TanStack Query.
+
+## 7. Security
+
+- RLS on every table (T3). User tables: `user_id = (select auth.uid())` for select, insert,
+  update and delete. Written with `(select auth.uid())` so Postgres evaluates it once per query.
+- Reference tables: select for `authenticated`; insert, update and delete only when
+  `auth.jwt() ->> 'app_role' = 'admin'`.
+- Price, FX and log tables are written only by the service role (Edge Functions).
+- Suspending a user (F32) uses Supabase Auth's ban from a server route; RLS needs no change.
+- Secrets (service role, Gemini key) exist only in Vercel and Edge Function env, never in clients.
+- AI requests send only the text being parsed or categorized, never balances or history (T7),
+  and are skipped entirely when `cloud_ai_enabled` is false.
+
+## 8. Background jobs (pg_cron → Edge Functions)
+
+| Schedule (Asia/Dhaka)              | Job                                                           | Features  |
+| ---------------------------------- | ------------------------------------------------------------- | --------- |
+| Every minute                       | Drain alert queue (80%/100% budget crossings from triggers)   | F20       |
+| Every 5 min                        | Refresh crypto prices for held symbols                        | F6, F33   |
+| Hourly                             | Refresh USD/BDT rate                                          | F35       |
+| Every 15 min                       | Post or remind due recurring transactions; loan due reminders | F10, F29  |
+| User's chosen time (default 21:00) | Daily summary push                                            | F20       |
+| 1st of month, 00:05                | Rollover prompts; budget suggestions for the new month        | F21, F22  |
+| Nightly 03:00                      | Re-derive balances and aggregates; report mismatches          | integrity |
+
+Jobs are idempotent (safe to run twice) and process users in batches.
+
+## 9. AI pipeline
+
+1. On-device first (packages/core): parse amount, date words ("yesterday"), account aliases
+   ("bkash"), and categorize from `category_rules`.
+2. If confidence is low and cloud AI is on, call `/api/ai/parse` or `/api/ai/categorize`
+   (Next.js route handler, JWT-checked, rate-limited via `ai_usage`) which calls Gemini.
+3. The user always confirms the draft before it's saved (F11). Corrections update `category_rules`.
+4. Voice (F11): Android on-device speech-to-text produces text, then the same pipeline.
+
+## 10. Scale
+
+- Hot paths are indexed: `transactions (user_id, occurred_at desc) where deleted_at is null`,
+  `(user_id, server_seq)`, `(user_id, category_id, occurred_at)`; aggregates are keyed by
+  `(user_id, month|day, …)`.
+- Reads that power screens hit aggregates or caches, so cost per user stays flat as history grows.
+- Clients render long lists with FlashList (virtualized) and page by `occurred_at`.
+- Prices and FX are fetched once server-side for everyone, not per user.
+- If the ledger grows very large, `transactions` can be hash-partitioned by `user_id` without
+  changing the API.
+
+## 11. Decisions log
+
+| Date       | Decision                                                                   |
+| ---------- | -------------------------------------------------------------------------- |
+| 2026-10-25 | Many users, data private per user; no sharing                              |
+| 2026-10-25 | No cross-currency transactions; USD only through USD accounts              |
+| 2026-10-25 | Budgets at any category level; parents include subcategory spending        |
+| 2026-10-25 | Theme (light/dark) chosen during onboarding; changeable in Settings        |
+| 2026-10-25 | Crypto quantities capped at 8 decimals                                     |
+| 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income |
+| 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it      |

@@ -4,6 +4,8 @@ Personal finance app (BDT + USD) that answers "what can I still spend today?". W
 
 - Feature spec: [docs/spendy-features.md](docs/spendy-features.md) (feature IDs F1-F52, tech requirements T1-T7)
 - Architecture decisions: [docs/architecture.md](docs/architecture.md). Read it before adding dependencies or new packages.
+- System design (data model, ledger rules, sync, jobs): [docs/system-design.md](docs/system-design.md). Migrations must follow it.
+- Visual design (Midnight Mint tokens and rules): [docs/design.md](docs/design.md).
 
 ## Commands (run from repo root)
 
