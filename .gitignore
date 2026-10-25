@@ -4,6 +4,9 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# local credentials (Google OAuth client files etc.)
+secrets/
+
 # env
 .env
 .env*.local
@@ -36,3 +39,5 @@ Thumbs.db
 
 # editor local history (VS Code Local History extension)
 .history/
+
+secrets/

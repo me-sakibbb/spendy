@@ -16,7 +16,6 @@ const nextConfig: NextConfig = {
     'nativewind',
     'react-native-css-interop',
     'react-native-web',
-    'solito',
     '@rn-primitives/slot',
   ],
   turbopack: {

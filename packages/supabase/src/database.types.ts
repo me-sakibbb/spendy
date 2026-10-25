@@ -39,13 +39,194 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      accounts: {
+        Row: {
+          archived_at: string | null
+          asset: string
+          color: string
+          created_at: string
+          deleted_at: string | null
+          icon: string
+          id: string
+          include_in_net_worth: boolean
+          name: string
+          opening_balance: number
+          server_seq: number
+          sort_order: number
+          template_id: string | null
+          type: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          archived_at?: string | null
+          asset: string
+          color: string
+          created_at?: string
+          deleted_at?: string | null
+          icon: string
+          id?: string
+          include_in_net_worth?: boolean
+          name: string
+          opening_balance?: number
+          server_seq: number
+          sort_order?: number
+          template_id?: string | null
+          type: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          archived_at?: string | null
+          asset?: string
+          color?: string
+          created_at?: string
+          deleted_at?: string | null
+          icon?: string
+          id?: string
+          include_in_net_worth?: boolean
+          name?: string
+          opening_balance?: number
+          server_seq?: number
+          sort_order?: number
+          template_id?: string | null
+          type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounts_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "accounts_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "asset_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      asset_templates: {
+        Row: {
+          active: boolean
+          color: string
+          default_asset: string
+          icon: string
+          id: string
+          name: string
+          sort_order: number
+          type: string
+        }
+        Insert: {
+          active?: boolean
+          color: string
+          default_asset: string
+          icon: string
+          id?: string
+          name: string
+          sort_order?: number
+          type: string
+        }
+        Update: {
+          active?: boolean
+          color?: string
+          default_asset?: string
+          icon?: string
+          id?: string
+          name?: string
+          sort_order?: number
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "asset_templates_default_asset_fkey"
+            columns: ["default_asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      assets: {
+        Row: {
+          binance_symbol: string | null
+          code: string
+          kind: string
+          name: string
+          scale: number
+        }
+        Insert: {
+          binance_symbol?: string | null
+          code: string
+          kind: string
+          name: string
+          scale: number
+        }
+        Update: {
+          binance_symbol?: string | null
+          code?: string
+          kind?: string
+          name?: string
+          scale?: number
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          cloud_ai_enabled: boolean
+          created_at: string
+          display_currency: string
+          display_name: string | null
+          id: string
+          onboarding_completed_at: string | null
+          theme: string
+          updated_at: string
+        }
+        Insert: {
+          cloud_ai_enabled?: boolean
+          created_at?: string
+          display_currency?: string
+          display_name?: string | null
+          id: string
+          onboarding_completed_at?: string | null
+          theme?: string
+          updated_at?: string
+        }
+        Update: {
+          cloud_ai_enabled?: boolean
+          created_at?: string
+          display_currency?: string
+          display_name?: string | null
+          id?: string
+          onboarding_completed_at?: string | null
+          theme?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      complete_onboarding: {
+        Args: {
+          p_account_name: string
+          p_cloud_ai_enabled: boolean
+          p_display_currency: string
+          p_display_name: string
+          p_opening_balance: string
+          p_template_id: string
+          p_theme: string
+        }
+        Returns: undefined
+      }
+      is_admin: { Args: never; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

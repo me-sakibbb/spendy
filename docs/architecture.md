@@ -20,7 +20,7 @@ Decisions agreed on 2026-10-24 when the repo was initialized. The data model and
 ```
 apps/web        Next.js 16 App Router. Mobile-first PWA. Hosts /admin (F31, F32) and API route handlers.
 apps/mobile     Expo SDK 58 + Expo Router, dev builds, Android only (com.spendy.app).
-packages/app    Shared screens/features (Solito). Both apps' routes just mount these.
+packages/app    Shared screens/features and hooks. Both apps' routes just mount these.
 packages/ui     Shared components (react-native-reusables style) + design tokens (global.css).
 packages/core   Pure TS domain logic: types, Zod schemas, money math, budgets. No React/RN.
 packages/supabase  Typed supabase-js client factory + generated DB types.
@@ -64,9 +64,22 @@ supabase/       Supabase CLI: config, SQL migrations, Edge Functions.
 
 F33 (holdings per coin + live price), F34 (average-cost P&L) and F36 (conversions) are MVP. Prices come from the Binance public API, cached.
 
+## Shared app layer (decided 2026-10-25, with F1)
+
+- **Data hooks:** TanStack Query on both apps. Screens never fetch; hooks in `packages/app/src/features/*/hooks.ts` do.
+- **Forms:** react-hook-form + `@hookform/resolvers/zod`, validated by Zod schemas from `packages/core`.
+- **Platform glue:** each app passes `SpendyProvider` its Supabase client and a `signInWithGoogle` function, so shared code never imports platform SDKs.
+- **Navigation:** `useAppRouter()` in `packages/app/src/lib/navigation(.web).ts` wraps Expo Router on Android and `next/navigation` on web. Solito was dropped: its native router needs `@react-navigation/native`, which Expo Router 58 no longer exposes (it bundles a deprecated internal copy).
+- **Platform files:** `foo.web.ts(x)` beside `foo.ts(x)` in shared packages. Webpack resolves `.web.*` first; Metro and TypeScript use the base file.
+
 ## Auth and devices
 
 - Email/password + Google sign-in (Supabase Auth).
+- Email verification and password reset use typed 6-digit codes (`verifyOtp`), not links, so there's no deep-link setup. Email must be verified before use.
+- Routing comes from one status (`useAuthStatus`: signedOut, onboarding, ready). Web guards route groups with `<AuthGate>`, and `src/proxy.ts` refreshes the session cookie and redirects signed-in/out users on the server. Android uses `Stack.Protected`.
+- Sessions: web keeps them in `@supabase/ssr` cookies. Android stores them AES-GCM encrypted (`expo-crypto`) in `expo-sqlite/kv-store`, with the key in `expo-secure-store`.
+- Google: web uses the OAuth redirect to `/auth/callback` (PKCE). Android uses the native picker (`@react-native-google-signin/google-signin`, no Firebase, so no config plugin) and then `signInWithIdToken`.
+- Signed-out flow: Welcome → Get started (name, theme, display currency, cloud AI; kept as a device draft) → Sign up → verify code → first account. Users who sign in without the draft (e.g. Google from Sign in) answer every step after sign-in. Everything is saved atomically by the `complete_onboarding` RPC, then the draft is cleared.
 - App lock (F2): biometrics/PIN. A forgotten PIN means signing out and logging in again with the password.
 - Push: Expo Push (FCM) on Android, plus Web Push for the PWA.
 - Voice input for F11 is MVP (on-device speech-to-text).

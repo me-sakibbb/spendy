@@ -22,7 +22,9 @@
   "peerDependencies": {
     "nativewind": "*",
     "react": "*",
-    "react-native": "*"
+    "react-native": "*",
+    "react-native-safe-area-context": "*",
+    "react-native-svg": "*"
   },
   "devDependencies": {
     "@spendy/config": "workspace:*",

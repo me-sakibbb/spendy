@@ -1,0 +1,44 @@
+<!-- Supabase Auth email template: shows a typed code, never a link (F1). -->
+<div
+  style="
+    font-family: Manrope, system-ui, sans-serif;
+    max-width: 420px;
+    margin: 0 auto;
+    padding: 24px;
+    color: #0b0f0e;
+  "
+>
+  <p
+    style="
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #0e7a4f;
+      margin: 0 0 16px;
+    "
+  >
+    Spendy
+  </p>
+  <h1 style="font-size: 20px; font-weight: 700; margin: 0 0 8px">Reset your password</h1>
+  <p style="font-size: 15px; color: #56635d; margin: 0 0 24px">
+    Enter this code in Spendy to set a new password.
+  </p>
+  <p
+    style="
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: 8px;
+      background: #eaf1ed;
+      border-radius: 14px;
+      padding: 16px;
+      text-align: center;
+      margin: 0 0 24px;
+    "
+  >
+    {{ .Token }}
+  </p>
+  <p style="font-size: 13px; color: #56635d; margin: 0">
+    The code expires in 1 hour. If you didn't ask for it, you can ignore this email.
+  </p>
+</div>

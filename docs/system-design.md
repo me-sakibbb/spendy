@@ -83,8 +83,10 @@ Conventions for every user-owned table:
 ### 4.1 Identity and settings
 
 - **profiles** `(id = auth uid, display_name, display_currency, theme ('light'|'dark'|'system'),
-cloud_ai_enabled, onboarding_completed_at, created_at)`. Created by trigger on sign-up, which
-  also copies the default categories (4.3). Theme is chosen during onboarding.
+cloud_ai_enabled, onboarding_completed_at, created_at, updated_at)`. Created by trigger on sign-up
+  (Google sign-ups get `display_name` from their metadata), which will also copy the default
+  categories (4.3) once F13 lands. Theme is chosen during onboarding. Onboarding finishes through the
+  `complete_onboarding` RPC, which saves preferences and the first account in one transaction.
 - **user_roles** `(user_id, role)` with role `admin`. Read only by the custom access token hook,
   which adds `app_role` to the JWT. Never writable by clients.
 - **push_tokens** `(user_id, token, kind ('expo'|'webpush'), device_id, last_seen_at)`.
@@ -285,3 +287,4 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-10-25 | Crypto quantities capped at 8 decimals                                     |
 | 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income |
 | 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it      |
+| 2026-10-25 | Email verification and password reset by 6-digit code; verify before use   |

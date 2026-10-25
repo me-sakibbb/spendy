@@ -1,14 +1,25 @@
-import { APP_TIMEZONE } from '@spendy/core'
-import { Text } from '@spendy/ui'
+import { Button, Screen, Text } from '@spendy/ui'
 import { View } from 'react-native'
+
+import { useSignOut } from '../auth/hooks'
+import { useProfile } from '../profile/hooks'
 
 /** Shared by apps/web (/) and apps/mobile (index route). Placeholder until F19 lands. */
 export function HomeScreen() {
+  const name = useProfile().data?.display_name
+  const { signOut, isPending } = useSignOut()
+
   return (
-    <View className="bg-background flex-1 items-center justify-center gap-2 p-4">
-      <Text className="text-3xl font-bold">Spendy</Text>
-      <Text className="text-muted-foreground">What can I still spend today?</Text>
-      <Text className="text-muted-foreground text-xs">{APP_TIMEZONE}</Text>
-    </View>
+    <Screen className="justify-center gap-6">
+      <View className="items-center gap-2">
+        <Text className="text-2xl font-semibold tracking-tight">
+          {name ? `Hi, ${name}` : 'Spendy'}
+        </Text>
+        <Text className="text-muted-foreground">What can I still spend today?</Text>
+      </View>
+      <Button variant="secondary" onPress={signOut} loading={isPending}>
+        <Text>Sign out</Text>
+      </Button>
+    </Screen>
   )
 }

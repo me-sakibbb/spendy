@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./routes": "./src/lib/routes.ts",
     "./features/*": "./src/features/*/index.ts"
   },
   "scripts": {
@@ -12,19 +13,33 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@hookform/resolvers": "^6.0.0",
     "@spendy/core": "workspace:*",
     "@spendy/supabase": "workspace:*",
     "@spendy/ui": "workspace:*",
-    "solito": "^5.0.0"
+    "@tanstack/react-query": "^5.104.5",
+    "react-hook-form": "^7.91.0",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "nativewind": "*",
     "react": "*",
-    "react-native": "*"
+    "react-native": "*",
+    "react-native-safe-area-context": "*",
+    "expo-router": "*",
+    "next": "*"
   },
   "devDependencies": {
     "@spendy/config": "workspace:*",
     "@types/react": "~19.3.0",
     "eslint": "^9.39.0"
+  },
+  "peerDependenciesMeta": {
+    "expo-router": {
+      "optional": true
+    },
+    "next": {
+      "optional": true
+    }
   }
 }

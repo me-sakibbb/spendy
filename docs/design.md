@@ -33,12 +33,15 @@ Rules:
 
 ## Type
 
-- **Manrope** (400, 500, 600, 700, 800). Load via `next/font` on web and
-  `@expo-google-fonts/manrope` on Android (one family per weight on Android). Not wired yet;
-  falls back to the system font until the first UI work adds it.
+- **Manrope** (400, 500, 600, 700, 800). Web loads it with `next/font` (`--font-manrope`, mapped to
+  `font-sans` in `apps/web/tailwind.config.js`). Android bundles the static weights through the
+  `expo-font` config plugin as one `Manrope` family, so `font-sans` + `font-semibold` etc. work the
+  same on both platforms. `Text` and `Input` apply `font-sans` by default.
 - Money always uses `tabular-nums` so digits don't shift while counting.
-- Scale: hero amount 60/800, screen title 20/700, section title 16/700, body 15/600,
-  secondary 13/400, tab label 11/600.
+- Headings are smooth, not heavy: 600 weight with slight negative tracking. Scale (decided
+  2026-10-25): welcome headline 30/600, auth title 26/600, step title 22/600, screen title 20/600,
+  section title 16/600, body 15/400, labels 14/500, secondary 13/400, tab label 11/600.
+  Hero amounts are the only bold numbers (44-60/700).
 
 ## Shape and spacing
 

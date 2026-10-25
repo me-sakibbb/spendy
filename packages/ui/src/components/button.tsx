@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import * as React from 'react'
-import { Pressable } from 'react-native'
+import { ActivityIndicator, Pressable } from 'react-native'
 
 import { cn } from '../lib/utils'
 import { TextClassContext } from './text'
@@ -40,16 +40,29 @@ const buttonTextVariants = cva('text-base font-medium', {
   defaultVariants: { variant: 'default' },
 })
 
-type ButtonProps = React.ComponentProps<typeof Pressable> & VariantProps<typeof buttonVariants>
+type ButtonProps = React.ComponentProps<typeof Pressable> &
+  VariantProps<typeof buttonVariants> & {
+    /** Shows a spinner in place of the label and blocks presses. */
+    loading?: boolean
+  }
 
-function Button({ className, variant, size, ...props }: ButtonProps) {
+function Button({ className, variant, size, loading, disabled, children, ...props }: ButtonProps) {
+  const textClass = buttonTextVariants({ variant })
   return (
-    <TextClassContext.Provider value={buttonTextVariants({ variant })}>
+    <TextClassContext.Provider value={textClass}>
       <Pressable
         role="button"
-        className={cn(props.disabled && 'opacity-50', buttonVariants({ variant, size }), className)}
+        aria-busy={loading}
+        disabled={disabled || loading}
+        className={cn(
+          (disabled || loading) && 'opacity-50',
+          buttonVariants({ variant, size }),
+          className,
+        )}
         {...props}
-      />
+      >
+        {loading ? <ActivityIndicator className={textClass} /> : children}
+      </Pressable>
     </TextClassContext.Provider>
   )
 }

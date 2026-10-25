@@ -1,8 +1,14 @@
-import { createClient, type SupabaseClientOptions } from '@supabase/supabase-js'
+import {
+  createClient,
+  type SupabaseClient,
+  type SupabaseClientOptions,
+} from '@supabase/supabase-js'
 
-import type { Database } from './database.types'
+import type { Database, Tables } from './database.types'
 
-export type { Database }
+export type { Database, Tables }
+export { isAuthError } from '@supabase/supabase-js'
+export type { AuthError, Session, SupportedStorage, User } from '@supabase/supabase-js'
 
 /**
  * Typed Supabase client factory. Each app passes its own URL/key (from its env)
@@ -16,4 +22,5 @@ export function createSpendyClient(
   return createClient<Database>(url, anonKey, options)
 }
 
-export type SpendyClient = ReturnType<typeof createSpendyClient>
+/** Any typed client: supabase-js on Android, @supabase/ssr's cookie client on web. */
+export type SpendyClient = SupabaseClient<Database>

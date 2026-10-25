@@ -1,6 +1,12 @@
 import './globals.css'
 
 import type { Metadata, Viewport } from 'next'
+import { Manrope } from 'next/font/google'
+
+import { Providers } from './providers'
+
+// docs/design.md type family; Android bundles the same weights via the expo-font plugin.
+const manrope = Manrope({ subsets: ['latin'], variable: '--font-manrope', display: 'swap' })
 
 export const metadata: Metadata = {
   title: 'Spendy',
@@ -14,15 +20,17 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#09090b' },
+    { media: '(prefers-color-scheme: light)', color: '#F4F7F5' },
+    { media: '(prefers-color-scheme: dark)', color: '#0B0F0E' },
   ],
 }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en">
-      <body className="bg-background">{children}</body>
+    <html lang="en" className={manrope.variable}>
+      <body className="bg-background">
+        <Providers>{children}</Providers>
+      </body>
     </html>
   )
 }

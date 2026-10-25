@@ -1,0 +1,289 @@
+import {
+  DISPLAY_CURRENCIES,
+  THEMES,
+  type OnboardingInput,
+  type OnboardingValues,
+} from '@spendy/core'
+import { Button, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
+import { ActivityIndicator, View } from 'react-native'
+import { Controller, type Control } from 'react-hook-form'
+
+import { FormInput } from '../../components/form-input'
+import { FormError } from '../auth/components'
+import type { AssetTemplate } from '../catalog/hooks'
+import { SplashView } from '../../components/status-views'
+import { usePreferencesDraft, type PreferencesDraft } from '../preferences-draft/hooks'
+import { useOnboarding, type OnboardingStage } from './hooks'
+
+type FormControl = Control<OnboardingInput, unknown, OnboardingValues>
+
+const THEME_LABELS = {
+  system: { title: 'Match my device', description: 'Switches with your phone or browser' },
+  light: { title: 'Light', description: 'Bright and crisp' },
+  dark: { title: 'Dark', description: 'Easy on the eyes at night' },
+} as const
+
+const CURRENCY_LABELS = {
+  BDT: 'Bangladeshi Taka (৳)',
+  USD: 'US Dollar ($)',
+} as const
+
+/** "Get started": preferences before sign-up (route /get-started). */
+export function GetStartedScreen() {
+  return <OnboardingLoader stage="preferences" />
+}
+
+/** After verification: whatever "Get started" didn't cover, then the first account. */
+export function OnboardingScreen() {
+  return <OnboardingLoader stage="complete" />
+}
+
+/** The form's starting values come from the device draft, so wait for it once. */
+function OnboardingLoader({ stage }: { stage: OnboardingStage }) {
+  const draft = usePreferencesDraft()
+  if (draft.isPending) return <SplashView />
+  return <OnboardingFlow stage={stage} draft={draft.data ?? null} />
+}
+
+function OnboardingFlow({
+  stage,
+  draft,
+}: {
+  stage: OnboardingStage
+  draft: PreferencesDraft | null
+}) {
+  const onboarding = useOnboarding(stage, draft)
+  const { form, step, position, isLastStep, canGoBack, next, back, isSubmitting, error } =
+    onboarding
+  const finishLabel = stage === 'preferences' ? 'Continue' : 'Start using Spendy'
+
+  return (
+    <Screen
+      className="gap-6"
+      footer={
+        <View className="gap-3">
+          <FormError message={error} />
+          <View className="flex-row gap-3">
+            {canGoBack ? (
+              <Button variant="secondary" size="lg" className="flex-1" onPress={back}>
+                <Text>Back</Text>
+              </Button>
+            ) : null}
+            <Button size="lg" className="flex-[2]" onPress={next} loading={isSubmitting}>
+              <Text>{isLastStep ? finishLabel : 'Continue'}</Text>
+            </Button>
+          </View>
+        </View>
+      }
+    >
+      {position.count > 1 ? <Progress {...position} /> : null}
+      {step === 0 ? <NameStep control={form.control} onSubmit={next} /> : null}
+      {step === 1 ? <ThemeStep control={form.control} /> : null}
+      {step === 2 ? <PreferencesStep control={form.control} /> : null}
+      {step === 3 ? (
+        <AccountStep
+          control={form.control}
+          templates={onboarding.templates}
+          selected={onboarding.template}
+          onSelect={onboarding.selectTemplate}
+          onSubmit={next}
+        />
+      ) : null}
+    </Screen>
+  )
+}
+
+function Progress({ index, count }: { index: number; count: number }) {
+  return (
+    <View className="gap-2">
+      <Text className="text-muted-foreground text-sm font-medium">
+        Step {index + 1} of {count}
+      </Text>
+      <View className="flex-row gap-1.5">
+        {Array.from({ length: count }, (_, i) => (
+          <View
+            key={i}
+            className={cn('h-1.5 flex-1 rounded-full', i <= index ? 'bg-primary' : 'bg-secondary')}
+          />
+        ))}
+      </View>
+    </View>
+  )
+}
+
+function StepHeader({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <View className="gap-2">
+      <Text role="heading" className="text-[22px] font-semibold leading-tight tracking-tight">
+        {title}
+      </Text>
+      <Text className="text-muted-foreground">{subtitle}</Text>
+    </View>
+  )
+}
+
+function NameStep({ control, onSubmit }: { control: FormControl; onSubmit: () => void }) {
+  return (
+    <>
+      <StepHeader title="What should we call you?" subtitle="This is only shown to you." />
+      <FormInput
+        control={control}
+        name="displayName"
+        label="Your name"
+        placeholder="e.g. Rina"
+        autoComplete="name"
+        textContentType="name"
+        autoFocus
+        onSubmitEditing={onSubmit}
+      />
+    </>
+  )
+}
+
+function ThemeStep({ control }: { control: FormControl }) {
+  return (
+    <>
+      <StepHeader title="Pick a look" subtitle="You can change this any time in Settings." />
+      <Controller
+        control={control}
+        name="theme"
+        render={({ field }) => (
+          <View role="radiogroup" className="gap-2.5">
+            {THEMES.map((theme) => (
+              <Choice
+                key={theme}
+                selected={field.value === theme}
+                onPress={() => field.onChange(theme)}
+                {...THEME_LABELS[theme]}
+              />
+            ))}
+          </View>
+        )}
+      />
+    </>
+  )
+}
+
+function PreferencesStep({ control }: { control: FormControl }) {
+  return (
+    <>
+      <StepHeader
+        title="A couple of preferences"
+        subtitle="Totals are always kept in BDT. Pick how you'd like to see them."
+      />
+      <Controller
+        control={control}
+        name="displayCurrency"
+        render={({ field }) => (
+          <Field label="Show totals in">
+            <View role="radiogroup" className="gap-2.5">
+              {DISPLAY_CURRENCIES.map((code) => (
+                <Choice
+                  key={code}
+                  selected={field.value === code}
+                  onPress={() => field.onChange(code)}
+                  title={CURRENCY_LABELS[code]}
+                />
+              ))}
+            </View>
+          </Field>
+        )}
+      />
+      <Controller
+        control={control}
+        name="cloudAiEnabled"
+        render={({ field }) => (
+          <View className="bg-card border-border flex-row items-center gap-4 rounded-lg border p-4">
+            <View className="flex-1 gap-1">
+              <Text className="font-medium">Smart suggestions</Text>
+              <Text className="text-muted-foreground text-sm">
+                Uses cloud AI to read things like "Lunch 250 bkash". Only the text you type is sent,
+                never your balances.
+              </Text>
+            </View>
+            <Switch
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              aria-label="Smart suggestions"
+            />
+          </View>
+        )}
+      />
+    </>
+  )
+}
+
+type AccountStepProps = {
+  control: FormControl
+  templates: ReturnType<typeof useOnboarding>['templates']
+  selected: AssetTemplate | undefined
+  onSelect: (template: AssetTemplate) => void
+  onSubmit: () => void
+}
+
+function AccountStep({ control, templates, selected, onSelect, onSubmit }: AccountStepProps) {
+  return (
+    <>
+      <StepHeader
+        title="Add your first account"
+        subtitle="Where do you keep money day to day? You can add more later."
+      />
+      <Controller
+        control={control}
+        name="templateId"
+        render={({ fieldState }) => (
+          <Field error={fieldState.error?.message}>
+            {templates.isPending ? (
+              <ActivityIndicator className="text-primary" />
+            ) : templates.isError ? (
+              <View className="items-start gap-2">
+                <Text className="text-destructive">Couldn't load account types.</Text>
+                <Button variant="secondary" size="sm" onPress={() => void templates.refetch()}>
+                  <Text>Try again</Text>
+                </Button>
+              </View>
+            ) : (
+              <View role="radiogroup" className="gap-2.5">
+                {templates.data.map((template) => (
+                  <Choice
+                    key={template.id}
+                    selected={selected?.id === template.id}
+                    onPress={() => onSelect(template)}
+                    title={template.name}
+                    description={template.asset.code}
+                    leading={<TemplateMark template={template} />}
+                  />
+                ))}
+              </View>
+            )}
+          </Field>
+        )}
+      />
+      {selected ? (
+        <View className="gap-4">
+          <FormInput control={control} name="accountName" label="Account name" />
+          <FormInput
+            control={control}
+            name="openingBalance"
+            label={`Current balance (${selected.asset.code})`}
+            hint="What's in it right now. Leave empty for 0."
+            placeholder="0"
+            keyboardType="decimal-pad"
+            inputMode="decimal"
+            className="tabular-nums"
+            onSubmitEditing={onSubmit}
+          />
+        </View>
+      ) : null}
+    </>
+  )
+}
+
+/** Icon well with a dot in the template's catalog color (admin-managed data, F7). */
+function TemplateMark({ template }: { template: AssetTemplate }) {
+  return (
+    <View className="bg-secondary h-10 w-10 items-center justify-center rounded-md">
+      <View className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: template.color }} />
+    </View>
+  )
+}

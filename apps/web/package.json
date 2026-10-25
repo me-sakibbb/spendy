@@ -15,6 +15,7 @@
     "@spendy/core": "workspace:*",
     "@spendy/supabase": "workspace:*",
     "@spendy/ui": "workspace:*",
+    "@supabase/ssr": "^0.12.7",
     "nativewind": "^4.2.7",
     "next": "16.4.3",
     "react": "19.3.0",
