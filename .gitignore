@@ -33,3 +33,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# editor local history (VS Code Local History extension)
+.history/
