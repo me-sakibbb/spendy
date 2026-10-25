@@ -6,7 +6,7 @@ packages:
 nodeLinker: hoisted
 
 allowBuilds:
-  '@parcel/watcher': set this to true or false
+  '@parcel/watcher': false
   sharp: false
   unrs-resolver: false
 
