@@ -16,7 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:types": "supabase gen types typescript --linked > packages/supabase/src/database.types.ts",
-    "db:push": "supabase db push",
+    "db:push": "supabase db push --linked",
     "db:new": "supabase migration new"
   },
   "devDependencies": {
