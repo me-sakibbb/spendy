@@ -39,6 +39,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_balances: {
+        Row: {
+          account_id: string
+          asset: string
+          balance: number
+          cost_base: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          asset: string
+          balance?: number
+          cost_base?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          asset?: string
+          balance?: number
+          cost_base?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_balances_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "account_balances_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       accounts: {
         Row: {
           archived_at: string | null
@@ -176,6 +218,48 @@ export type Database = {
         }
         Relationships: []
       }
+      crypto_prices: {
+        Row: {
+          fetched_at: string
+          price_usdt: number
+          symbol: string
+        }
+        Insert: {
+          fetched_at?: string
+          price_usdt: number
+          symbol: string
+        }
+        Update: {
+          fetched_at?: string
+          price_usdt?: number
+          symbol?: string
+        }
+        Relationships: []
+      }
+      fx_rates: {
+        Row: {
+          base: string
+          fetched_at: string
+          quote: string
+          rate: number
+          source: string
+        }
+        Insert: {
+          base: string
+          fetched_at?: string
+          quote: string
+          rate: number
+          source: string
+        }
+        Update: {
+          base?: string
+          fetched_at?: string
+          quote?: string
+          rate?: number
+          source?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           cloud_ai_enabled: boolean
@@ -209,11 +293,93 @@ export type Database = {
         }
         Relationships: []
       }
+      transactions: {
+        Row: {
+          account_id: string
+          amount: number
+          asset: string
+          base_amount: number
+          created_at: string
+          deleted_at: string | null
+          group_id: string | null
+          id: string
+          kind: string
+          note: string | null
+          occurred_at: string
+          rate_to_base: number | null
+          server_seq: number
+          source: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          amount: number
+          asset: string
+          base_amount: number
+          created_at?: string
+          deleted_at?: string | null
+          group_id?: string | null
+          id?: string
+          kind: string
+          note?: string | null
+          occurred_at?: string
+          rate_to_base?: number | null
+          server_seq: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          account_id?: string
+          amount?: number
+          asset?: string
+          base_amount?: number
+          created_at?: string
+          deleted_at?: string | null
+          group_id?: string | null
+          id?: string
+          kind?: string
+          note?: string | null
+          occurred_at?: string
+          rate_to_base?: number | null
+          server_seq?: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transactions_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      base_rate: { Args: { p_asset: string }; Returns: number }
+      bump_account_balance: {
+        Args: {
+          p_account_id: string
+          p_asset: string
+          p_delta: number
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       complete_onboarding: {
         Args: {
           p_account_name: string
@@ -226,7 +392,30 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_account: {
+        Args: {
+          p_asset?: string
+          p_color: string
+          p_icon: string
+          p_name: string
+          p_opening_balance: string
+          p_template_id: string
+          p_type?: string
+        }
+        Returns: string
+      }
+      invoke_refresh_rates: { Args: { p_only: string }; Returns: undefined }
       is_admin: { Args: never; Returns: boolean }
+      reconcile_account: {
+        Args: {
+          p_account_id: string
+          p_actual_balance: string
+          p_note?: string
+        }
+        Returns: undefined
+      }
+      reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
+      to_base: { Args: { p_amount: number; p_asset: string }; Returns: number }
     }
     Enums: {
       [_ in never]: never

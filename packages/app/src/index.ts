@@ -1,9 +1,15 @@
 // Shared screens and features. Apps mount these from their own routers:
 // apps/web/src/app/** and apps/mobile/src/app/**.
+export * from './features/accounts'
+export { ActivityScreen } from './features/activity'
+export { AddTransactionScreen } from './features/add'
 export * from './features/auth'
+export { BudgetsScreen } from './features/budgets'
 export { HomeScreen } from './features/home'
 export { GetStartedScreen, OnboardingScreen } from './features/onboarding'
+export { SettingsScreen } from './features/settings'
 export { WelcomeScreen } from './features/welcome'
+export { AppTabBar } from './components/app-tab-bar'
 export { LoadErrorView, SplashView } from './components/status-views'
 export { ROUTES } from './lib/routes'
 export * from './provider'

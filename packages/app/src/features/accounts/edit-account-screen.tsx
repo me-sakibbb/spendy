@@ -1,0 +1,66 @@
+import { Button, Screen, ScreenHeader, Switch, Text } from '@spendy/ui'
+import { View } from 'react-native'
+import { Controller } from 'react-hook-form'
+
+import { FormInput } from '../../components/form-input'
+import { useAppRouter } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
+import { FormError } from '../auth/components'
+import { AccountRoute, AppearanceFields } from './components'
+import { useEditAccount } from './form-hooks'
+import type { AccountView } from './hooks'
+
+/** Edit an account's display fields (F4). Route /accounts/[id]/edit on both apps. */
+export function EditAccountScreen() {
+  return (
+    <AccountRoute title="Edit account">
+      {(account) => <EditAccount account={account} />}
+    </AccountRoute>
+  )
+}
+
+function EditAccount({ account }: { account: AccountView }) {
+  const router = useAppRouter()
+  const edit = useEditAccount(account)
+
+  return (
+    <Screen
+      className="gap-6"
+      footer={
+        <View className="gap-3">
+          <FormError message={edit.error} />
+          <Button size="lg" onPress={edit.submit} loading={edit.isSubmitting}>
+            <Text>Save</Text>
+          </Button>
+        </View>
+      }
+    >
+      <ScreenHeader title="Edit account" onBack={() => router.back(ROUTES.account(account.id))} />
+      <FormInput control={edit.form.control} name="name" label="Account name" />
+      <AppearanceFields control={edit.form.control} />
+      <Controller
+        control={edit.form.control}
+        name="includeInNetWorth"
+        render={({ field }) => (
+          <View className="bg-card border-border flex-row items-center gap-4 rounded-lg border p-4">
+            <View className="flex-1 gap-1">
+              <Text className="font-medium">Count in net worth</Text>
+              <Text className="text-muted-foreground text-sm">
+                Turn off for money you hold for someone else.
+              </Text>
+            </View>
+            <Switch
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              aria-label="Count in net worth"
+            />
+          </View>
+        )}
+      />
+      <Text className="text-muted-foreground text-sm">
+        Type ({account.typeLabel}) and currency ({account.asset}) can't be changed. To correct the
+        balance, use Reconcile.
+      </Text>
+    </Screen>
+  )
+}

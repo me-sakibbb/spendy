@@ -50,6 +50,15 @@ Rules:
 - Screen gutter 20px, vertical rhythm 16px between blocks, 10px inside groups.
 - Touch targets at least 44px; primary actions 56px.
 
+## Navigation chrome
+
+- **Tab bar:** 4 tabs (icon 22px + 11/600 label; active `link`, inactive `muted-foreground`) around a
+  56px mint `primary` circle for Add in the center slot. `card` background with a top hairline.
+- **Top bar (tab roots):** 20/600 title (Home: greeting + 13/400 date), trailing 44px controls, with the
+  avatar (initials in a `secondary` circle) last.
+- **Month switcher:** `‹ October 2026 ›` under the title, 16/600 label, 44px chevrons; next is dimmed on
+  the current month.
+
 ## Motion and feel (targets)
 
 - 60fps everywhere: Reanimated for animations on Android; avoid layout-thrashing animations on web.

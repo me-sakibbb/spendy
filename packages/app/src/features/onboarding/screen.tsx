@@ -4,7 +4,7 @@ import {
   type OnboardingInput,
   type OnboardingValues,
 } from '@spendy/core'
-import { Button, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
+import { AccountMark, Button, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
 import { ActivityIndicator, View } from 'react-native'
 import { Controller, type Control } from 'react-hook-form'
 
@@ -251,7 +251,7 @@ function AccountStep({ control, templates, selected, onSelect, onSubmit }: Accou
                     onPress={() => onSelect(template)}
                     title={template.name}
                     description={template.asset.code}
-                    leading={<TemplateMark template={template} />}
+                    leading={<AccountMark icon={template.icon} color={template.color} />}
                   />
                 ))}
               </View>
@@ -276,14 +276,5 @@ function AccountStep({ control, templates, selected, onSelect, onSubmit }: Accou
         </View>
       ) : null}
     </>
-  )
-}
-
-/** Icon well with a dot in the template's catalog color (admin-managed data, F7). */
-function TemplateMark({ template }: { template: AssetTemplate }) {
-  return (
-    <View className="bg-secondary h-10 w-10 items-center justify-center rounded-md">
-      <View className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: template.color }} />
-    </View>
   )
 }

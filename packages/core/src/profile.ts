@@ -60,3 +60,11 @@ export const preferencesSchema = onboardingSchema.pick({
 })
 
 export type Preferences = z.output<typeof preferencesSchema>
+
+/** Up to two initials for the avatar, e.g. "Sakib Hasan" → "SH"; "?" when there's no name. */
+export function initials(displayName: string | null | undefined): string {
+  const words = (displayName ?? '').trim().split(/\s+/).filter(Boolean)
+  const first = words[0]?.[0] ?? ''
+  const last = words.length > 1 ? (words[words.length - 1]?.[0] ?? '') : ''
+  return (first + last).toUpperCase() || '?'
+}

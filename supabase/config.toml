@@ -399,6 +399,10 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# Called only by pg_cron, which authenticates with the shared CRON_SECRET header instead of a JWT.
+[functions.refresh-rates]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

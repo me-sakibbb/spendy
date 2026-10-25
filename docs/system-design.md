@@ -107,9 +107,17 @@ cloud_ai_enabled, onboarding_completed_at, created_at, updated_at)`. Created by 
 
 - **accounts** `(id, user_id, template_id?, name, type, asset, icon, color, sort_order,
 opening_balance, archived_at, include_in_net_worth)` (F4, F5). For `crypto_exchange` accounts
-  `asset` is the quote asset (USDT) and the account can hold several coins.
-- **account_balances** `(account_id, asset, balance, cost_base)`: cached balance per asset,
-  maintained by trigger from the ledger. `cost_base` is the average-cost basis in BDT (F34).
+  `asset` is the quote asset (USDT) and the account can hold several coins (until F33 it holds
+  USDT only). `type`, `asset` and `opening_balance` are fixed after creation (guard trigger);
+  corrections go through reconcile. Created through the `create_account` RPC (catalog template, or
+  custom: cash/mobile_wallet/bank/custom in BDT/USD), which `complete_onboarding` also uses.
+  `reorder_accounts(ids)` sets `sort_order`. Archived accounts are left out of net worth.
+- **account_balances** `(account_id, asset, user_id, balance, cost_base)`: cached balance per asset,
+  seeded with `opening_balance` when the account is created and moved by trigger from the
+  ledger. Clients can only read it. `cost_base` is the average-cost basis in BDT (F34).
+- **Reconcile (F5)**: `reconcile_account(id, actual)` writes one `adjustment` row for the
+  difference, valued with `to_base(amount, asset)` at the latest rate (`base_rate`: BDT 1,
+  USD and USDT at USD/BDT, other coins at price_usdt × USD/BDT). USDT counts as 1 USD.
 - **categories** `(id, user_id, parent_id?, kind ('expense'|'income'), name, icon, color,
 sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` at sign-up so users
   can rename and archive freely. `system_key` marks rows the app relies on: `fees`, `other`.
@@ -117,6 +125,9 @@ sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` a
 ### 4.4 The ledger
 
 **transactions**: one row per effect on one account and asset. Multi-leg operations share a `group_id`.
+The table exists since the wallets migration (only `adjustment` rows so far). `category_id`,
+`merchant`, `loan_id`, `recurring_rule_id` and `realized_pnl_base` are added, with their foreign
+keys, by the features that own them (F8/F13, F28, F10, F34).
 
 | Column                | Notes                                                               |
 | --------------------- | ------------------------------------------------------------------- |
@@ -288,3 +299,9 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income |
 | 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it      |
 | 2026-10-25 | Email verification and password reset by 6-digit code; verify before use   |
+| 2026-10-25 | Ledger core (transactions, account_balances) built with wallets (F4-F7)    |
+| 2026-10-25 | Opening balance, type and currency fixed after creation; reconcile instead |
+| 2026-10-25 | Archived accounts are left out of net worth                                |
+| 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance         |
+| 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping    |
+| 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)           |

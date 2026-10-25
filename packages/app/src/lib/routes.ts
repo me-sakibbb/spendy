@@ -1,6 +1,11 @@
 /** Paths shared by both routers (Next app router on web, Expo Router on Android). */
 export const ROUTES = {
   home: '/',
+  activity: '/activity',
+  add: '/add',
+  budgets: '/budgets',
+  money: '/money',
+  settings: '/settings',
   welcome: '/welcome',
   getStarted: '/get-started',
   signIn: '/sign-in',
@@ -9,4 +14,9 @@ export const ROUTES = {
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
   onboarding: '/onboarding',
+  accountNew: '/accounts/new',
+  accountsArchived: '/accounts/archived',
+  account: (id: string) => `/accounts/${id}`,
+  accountEdit: (id: string) => `/accounts/${id}/edit`,
+  accountReconcile: (id: string) => `/accounts/${id}/reconcile`,
 } as const

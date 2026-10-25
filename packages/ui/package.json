@@ -24,11 +24,23 @@
     "react": "*",
     "react-native": "*",
     "react-native-safe-area-context": "*",
-    "react-native-svg": "*"
+    "react-native-svg": "*",
+    "lucide-react": "*",
+    "lucide-react-native": "*"
+  },
+  "peerDependenciesMeta": {
+    "lucide-react": {
+      "optional": true
+    },
+    "lucide-react-native": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@spendy/config": "workspace:*",
     "@types/react": "~19.3.0",
-    "eslint": "^9.39.0"
+    "eslint": "^9.39.0",
+    "lucide-react": "^1.61.0",
+    "lucide-react-native": "^1.61.0"
   }
 }

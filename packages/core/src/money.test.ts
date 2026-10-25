@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatMinorUnits, parseAmount } from './money'
+import {
+  convertMinor,
+  convertMinorInverse,
+  formatMinorUnits,
+  formatMoney,
+  multiplyRates,
+  parseAmount,
+} from './money'
 
 describe('parseAmount', () => {
   it('converts whole and decimal amounts to minor units', () => {
@@ -42,5 +49,68 @@ describe('formatMinorUnits', () => {
 
   it('round-trips with parseAmount', () => {
     expect(parseAmount(formatMinorUnits(9876543210n, 6), 6)).toBe(9876543210n)
+  })
+})
+
+describe('convertMinor', () => {
+  it('converts across scales with an exact decimal rate', () => {
+    // $10.00 at 122.45 BDT/USD = ৳1224.50
+    expect(convertMinor(1000n, 2, '122.45', 2)).toBe(122450n)
+    // 1.5 USDT (scale 6) at 122.45 = ৳183.675 -> ৳183.68
+    expect(convertMinor(1500000n, 6, '122.45', 2)).toBe(18368n)
+    expect(convertMinor(0n, 8, '65000.5', 2)).toBe(0n)
+  })
+
+  it('rounds half away from zero, like Postgres round(numeric)', () => {
+    expect(convertMinor(1n, 2, '0.5', 2)).toBe(1n)
+    expect(convertMinor(-1n, 2, '0.5', 2)).toBe(-1n)
+    expect(convertMinor(-25050n, 2, '1', 2)).toBe(-25050n)
+  })
+
+  it('rejects malformed rates', () => {
+    expect(() => convertMinor(1n, 2, '1e3', 2)).toThrow()
+    expect(() => convertMinor(1n, 2, '-1', 2)).toThrow()
+  })
+})
+
+describe('multiplyRates', () => {
+  it('multiplies decimal strings exactly', () => {
+    expect(multiplyRates('65000.5', '122.45')).toBe('7959311.225000000000')
+    expect(multiplyRates('0.1', '0.2')).toBe('0.020000000000')
+  })
+})
+
+describe('formatMoney', () => {
+  it('uses lakh/crore grouping for BDT', () => {
+    expect(formatMoney(125000050n, 'BDT', 2)).toBe('৳12,50,000.50')
+    expect(formatMoney(1234567890n, 'BDT', 2)).toBe('৳1,23,45,678.90')
+    expect(formatMoney(99900n, 'BDT', 2)).toBe('৳999.00')
+    expect(formatMoney(0n, 'BDT', 2)).toBe('৳0.00')
+  })
+
+  it('uses international grouping for USD and crypto', () => {
+    expect(formatMoney(125000000n, 'USD', 2)).toBe('$1,250,000.00')
+    expect(formatMoney(1500000n, 'USDT', 6)).toBe('1.50 USDT')
+    expect(formatMoney(150000n, 'BTC', 8)).toBe('0.0015 BTC')
+    expect(formatMoney(123456789012n, 'BTC', 8)).toBe('1,234.56789012 BTC')
+  })
+
+  it('puts the sign before the symbol', () => {
+    expect(formatMoney(-25050n, 'BDT', 2)).toBe('-৳250.50')
+    expect(formatMoney(-1000000n, 'USDT', 6)).toBe('-1.00 USDT')
+  })
+})
+
+describe('convertMinorInverse', () => {
+  it('divides by the rate, rounding half away from zero', () => {
+    // ৳1224.50 at 122.45 BDT/USD = $10.00
+    expect(convertMinorInverse(122450n, 2, '122.45', 2)).toBe(1000n)
+    // ৳100.00 / 122.45 = $0.8166... -> $0.82
+    expect(convertMinorInverse(10000n, 2, '122.45', 2)).toBe(82n)
+    expect(convertMinorInverse(-10000n, 2, '122.45', 2)).toBe(-82n)
+  })
+
+  it('rejects a zero rate', () => {
+    expect(() => convertMinorInverse(1n, 2, '0', 2)).toThrow()
   })
 })

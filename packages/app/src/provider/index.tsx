@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 import { SessionProvider } from '../features/auth/session'
+import { SelectedMonthProvider } from '../features/month/hooks'
 import { ThemeProvider } from '../features/theme/theme'
 import { ServicesContext, type PlatformServices } from './services'
 
@@ -20,7 +21,9 @@ export function SpendyProvider({ children, ...services }: SpendyProviderProps) {
       <ServicesContext.Provider value={platform}>
         <SessionProvider>
           <ThemeProvider>
-            <SafeAreaProvider>{children}</SafeAreaProvider>
+            <SelectedMonthProvider>
+              <SafeAreaProvider>{children}</SafeAreaProvider>
+            </SelectedMonthProvider>
           </ThemeProvider>
         </SessionProvider>
       </ServicesContext.Provider>

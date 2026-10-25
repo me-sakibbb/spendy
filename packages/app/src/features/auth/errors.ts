@@ -16,7 +16,23 @@ const MESSAGES: Record<string, string> = {
 
 const FALLBACK = 'Something went wrong. Check your connection and try again.'
 
-/** A user-facing message for any error from an auth or profile call. */
+/**
+ * SQLSTATEs our RPCs raise with messages written for users (see supabase/migrations):
+ * 22023 invalid input (e.g. "Account is archived"), 55000 not ready (e.g. no exchange rate yet).
+ */
+const USER_FACING_DB_CODES = new Set(['22023', '55000'])
+
+function isDbError(error: unknown): error is { code: string; message: string } {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    'message' in error &&
+    'details' in error
+  )
+}
+
+/** A user-facing message for any error from an auth, profile or data call. */
 export function errorMessage(error: unknown): string {
   if (isAuthError(error)) {
     if (error.code && MESSAGES[error.code]) return MESSAGES[error.code] as string
@@ -24,6 +40,7 @@ export function errorMessage(error: unknown): string {
     if (error.name === 'AuthRetryableFetchError') return FALLBACK
     return error.message || FALLBACK
   }
+  if (isDbError(error) && USER_FACING_DB_CODES.has(error.code)) return `${error.message}.`
   return FALLBACK
 }
 

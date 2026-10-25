@@ -1,4 +1,5 @@
 import {
+  nextAccountName,
   ONBOARDING_STEPS,
   onboardingSchema,
   parseAmount,
@@ -106,10 +107,10 @@ export function useOnboarding(stage: OnboardingStage, draft: PreferencesDraft | 
   const template = templates.data?.find((t) => t.id === templateId)
 
   function selectTemplate(next: AssetTemplate) {
-    const name = form.getValues('accountName').trim()
-    // Keep a custom name; replace an empty one or the previous template's default.
-    if (!name || name === template?.name) {
-      form.setValue('accountName', next.name, { shouldValidate: form.formState.isSubmitted })
+    const current = form.getValues('accountName')
+    const name = nextAccountName(current, template?.name ?? '', next.name)
+    if (name !== current) {
+      form.setValue('accountName', name, { shouldValidate: form.formState.isSubmitted })
     }
     form.setValue('templateId', next.id, { shouldValidate: true })
   }

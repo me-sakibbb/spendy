@@ -1,4 +1,4 @@
-import { useRouter, type Href } from 'expo-router'
+import { useLocalSearchParams, usePathname, useRouter, type Href } from 'expo-router'
 import { useMemo } from 'react'
 
 /**
@@ -11,7 +11,23 @@ export function useAppRouter() {
     () => ({
       push: (href: string) => router.push(href as Href),
       replace: (href: string) => router.replace(href as Href),
+      /** Goes back, or to `fallback` when there's nothing to go back to (e.g. a deep link). */
+      back: (fallback: string) => {
+        if (router.canGoBack()) router.back()
+        else router.replace(fallback as Href)
+      },
     }),
     [router],
   )
+}
+
+/** A dynamic route segment, e.g. `id` in /accounts/[id]. */
+export function useRouteParam(name: string): string | undefined {
+  const value = useLocalSearchParams()[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
+/** The current path, e.g. "/accounts". */
+export function useCurrentPath() {
+  return usePathname()
 }
