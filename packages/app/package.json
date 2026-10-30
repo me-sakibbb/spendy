@@ -27,9 +27,11 @@
     "react-native": "*",
     "react-native-safe-area-context": "*",
     "expo-router": "*",
-    "next": "*"
+    "next": "*",
+    "@react-native-community/datetimepicker": "*"
   },
   "devDependencies": {
+    "@react-native-community/datetimepicker": "9.2.1",
     "@spendy/config": "workspace:*",
     "@types/react": "~19.3.0",
     "eslint": "^9.39.0"
@@ -39,6 +41,9 @@
       "optional": true
     },
     "next": {
+      "optional": true
+    },
+    "@react-native-community/datetimepicker": {
       "optional": true
     }
   }

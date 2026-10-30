@@ -1,0 +1,252 @@
+import {
+  applyAmountKey,
+  dayKey,
+  ENTRY_KIND_LABELS,
+  ENTRY_KINDS,
+  formatDayHeading,
+  formatTime,
+  formatTypedAmount,
+  isEntryKind,
+  noteKeywords,
+  parseAmount,
+  toTypedAmount,
+  transactionFormSchema,
+  uuidv7,
+  type AmountKey,
+  type EntryKind,
+  type TransactionFormInput,
+} from '@spendy/core'
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+
+import type { Category, LedgerTransaction, TransactionDraft } from '../../data/ledger'
+import { useAppRouter } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
+import { useZodForm } from '../../lib/use-zod-form'
+import { useLedger, useServices } from '../../provider/services'
+import { useAccounts, type Account } from '../accounts/hooks'
+import { errorMessage } from '../auth/errors'
+import { useAutoCategory, useCategories } from '../categories/hooks'
+import { useTagInput } from '../tags/hooks'
+import { useDeleteTransaction, useInvalidateLedger, useQuickAddDefaults } from './hooks'
+
+/** Categories shown before "All categories" is opened. */
+const QUICK_CATEGORY_COUNT = 8
+
+export const KIND_OPTIONS = ENTRY_KINDS.map((kind) => ({
+  value: kind,
+  label: ENTRY_KIND_LABELS[kind],
+}))
+
+function initialValues(existing: LedgerTransaction | null, scale: number): TransactionFormInput {
+  if (!existing || !isEntryKind(existing.kind)) {
+    return {
+      kind: 'expense',
+      amount: '',
+      accountId: '',
+      categoryId: '',
+      occurredAt: new Date(),
+      note: '',
+      tags: [],
+    }
+  }
+  return {
+    kind: existing.kind,
+    amount: toTypedAmount(existing.amount, scale),
+    accountId: existing.accountId,
+    categoryId: existing.categoryId ?? '',
+    occurredAt: new Date(existing.occurredAt),
+    note: existing.note ?? '',
+    tags: existing.tags.map((t) => t.name),
+  }
+}
+
+/**
+ * `auto` lets the note pick the category (F15, on-device); picking one switches to `manual`.
+ * New entries start in auto; edits start in manual so the saved category is kept.
+ */
+export type CategoryMode = 'auto' | 'manual'
+
+/**
+ * Quick add (F8) and edit (F9) share this form. For edits, render it only once the
+ * transaction and accounts have loaded (see TransactionRoute).
+ */
+export function useTransactionEditor(existing: LedgerTransaction | null) {
+  const router = useAppRouter()
+  const ledger = useLedger()
+  const { randomBytes } = useServices()
+  const invalidate = useInvalidateLedger()
+  const accounts = useAccounts()
+  const categories = useCategories()
+  const defaults = useQuickAddDefaults()
+  const deletion = useDeleteTransaction()
+  const [showAllCategories, setShowAllCategories] = useState(false)
+  const [staleEdit, setStaleEdit] = useState(false)
+  const [categoryMode, setCategoryMode] = useState<CategoryMode>(existing ? 'manual' : 'auto')
+
+  const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
+  const form = useZodForm(
+    transactionFormSchema,
+    initialValues(existing, existingAccount?.scale ?? 2),
+  )
+  const { kind, amount, accountId, categoryId, occurredAt, note, tags } = form.watch()
+  const auto = useAutoCategory(note, kind)
+
+  // In auto mode the form's category follows the note (and the type).
+  useEffect(() => {
+    if (categoryMode !== 'auto') return
+    const next = auto?.categoryId ?? ''
+    if (form.getValues('categoryId') !== next) {
+      form.setValue('categoryId', next, { shouldValidate: form.formState.isSubmitted })
+    }
+  }, [categoryMode, auto?.categoryId, form])
+
+  // Active accounts, plus an edited row's archived account so it still shows as picked.
+  const accountOptions = useMemo(
+    () => (accounts.data ?? []).filter((a) => !a.archived || a.id === existing?.accountId),
+    [accounts.data, existing?.accountId],
+  )
+  const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
+
+  // New entries start on the last used account, else the first one.
+  useEffect(() => {
+    if (existing || form.getValues('accountId') || !accounts.data || defaults.isPending) return
+    const active = accounts.data.filter((a) => !a.archived)
+    const fallback =
+      active.find((a) => a.id === defaults.data?.accountId)?.id ?? active[0]?.id ?? ''
+    if (fallback) form.setValue('accountId', fallback)
+  }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
+
+  const categoryOptions = useMemo(() => {
+    const groups = categories.data?.groups[kind] ?? []
+    const live = groups.flatMap((g) => [g.parent, ...g.children])
+    const liveById = new Map(live.map((c) => [c.id, c]))
+    const recent = (defaults.data?.recentCategoryIds[kind] ?? [])
+      .map((id) => liveById.get(id))
+      .filter((c): c is Category => Boolean(c))
+    const quick = recent.length > 0 ? recent : groups.map((g) => g.parent)
+    return { quick: quick.slice(0, QUICK_CATEGORY_COUNT), groups }
+  }, [categories.data, defaults.data, kind])
+
+  const category = categories.data?.byId.get(categoryId)
+  const tagInput = useTagInput(tags, (next) => form.setValue('tags', next, { shouldDirty: true }))
+
+  const save = useMutation({
+    // Learning is best effort: a failed lookup table write never fails the save.
+    mutationFn: async ({ draft, learn }: { draft: TransactionDraft; learn: boolean }) => {
+      const applied = await ledger.saveTransaction(draft)
+      if (applied && learn) {
+        await ledger
+          .learnCategoryRules(noteKeywords(draft.note), draft.categoryId, draft.updatedAt)
+          .catch(() => {})
+      }
+      return applied
+    },
+    onSuccess: async (applied) => {
+      if (!applied) {
+        setStaleEdit(true)
+        return
+      }
+      await invalidate()
+      router.back(existing ? ROUTES.activity : ROUTES.home)
+    },
+  })
+
+  const submit = () =>
+    void form.handleSubmit((values) => {
+      const scale = account?.scale ?? 2
+      const minor = parseAmount(values.amount, scale)
+      if (minor === null) {
+        form.setError('amount', { message: `Use at most ${scale} decimal places` })
+        return
+      }
+      if (minor === 0n) {
+        form.setError('amount', { message: 'Enter an amount' })
+        return
+      }
+      setStaleEdit(false)
+      save.mutate({
+        // A fallback to "Other" isn't a pick worth learning.
+        learn: categoryMode === 'manual' || auto?.source !== 'fallback',
+        draft: {
+          id: existing?.id ?? uuidv7(randomBytes(10)),
+          kind: values.kind,
+          accountId: values.accountId,
+          amount: minor,
+          categoryId: values.categoryId,
+          occurredAt: values.occurredAt.toISOString(),
+          note: values.note,
+          tags: values.tags,
+          rateToBase: null,
+          // Edits keep the row's original source; the RPC only sets it on insert.
+          source: 'manual',
+          updatedAt: new Date().toISOString(),
+        },
+      })
+    })()
+
+  return {
+    form,
+    kind,
+    setKind: (next: EntryKind) => {
+      if (next === kind) return
+      form.setValue('kind', next)
+      // A manual category of the other kind can't be kept; auto re-picks by itself.
+      if (categoryMode === 'manual' && category && category.kind !== next) {
+        form.setValue('categoryId', '')
+      }
+    },
+    amountLabel: formatTypedAmount(amount, account?.asset ?? 'BDT'),
+    pressKey: (key: AmountKey) =>
+      form.setValue('amount', applyAmountKey(amount, key, account?.scale ?? 2), {
+        shouldValidate: form.formState.isSubmitted,
+      }),
+    decimalDisabled: account?.scale === 0,
+    accountOptions,
+    accountId,
+    pickAccount: (id: string) => form.setValue('accountId', id, { shouldValidate: true }),
+    categoryOptions,
+    categoryId,
+    category,
+    pickCategory: (id: string) => {
+      setCategoryMode('manual')
+      form.setValue('categoryId', id, { shouldValidate: true })
+    },
+    categoryMode,
+    switchToAuto: () => setCategoryMode('auto'),
+    autoHint:
+      categoryMode !== 'auto'
+        ? null
+        : !note.trim()
+          ? 'Picked from your note.'
+          : auto?.source === 'fallback'
+            ? 'No match for this note yet, so it goes under Other. Pick one to teach Spendy.'
+            : 'Picked from your note. Tap another to change it.',
+    showAllCategories,
+    toggleAllCategories: () => setShowAllCategories((v) => !v),
+    occurredAt,
+    occurredAtLabel: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
+    setOccurredAt: (date: Date) => form.setValue('occurredAt', date, { shouldValidate: true }),
+    maxDate: new Date(),
+    tagInput,
+    tags,
+    submit,
+    isSubmitting: save.isPending,
+    isLoading: accounts.isPending || categories.isPending,
+    error: staleEdit
+      ? 'This entry was changed on another device. Go back and open it again.'
+      : save.error
+        ? errorMessage(save.error)
+        : null,
+    canDelete: Boolean(existing),
+    // The row leaves the lists optimistically and the Undo toast is app-wide, so go back now.
+    remove: () => {
+      if (!existing) return
+      deletion.remove(existing.id).catch(() => {})
+      router.back(ROUTES.activity)
+    },
+    isDeleting: deletion.isPending,
+  }
+}
+
+export type TransactionEditor = ReturnType<typeof useTransactionEditor>

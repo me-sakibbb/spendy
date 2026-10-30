@@ -2,6 +2,7 @@
 export const ROUTES = {
   home: '/',
   activity: '/activity',
+  activityFilters: '/activity/filters',
   add: '/add',
   budgets: '/budgets',
   money: '/money',
@@ -19,4 +20,5 @@ export const ROUTES = {
   account: (id: string) => `/accounts/${id}`,
   accountEdit: (id: string) => `/accounts/${id}/edit`,
   accountReconcile: (id: string) => `/accounts/${id}/reconcile`,
+  transaction: (id: string) => `/transactions/${id}`,
 } as const

@@ -119,8 +119,10 @@ opening_balance, archived_at, include_in_net_worth)` (F4, F5). For `crypto_excha
   difference, valued with `to_base(amount, asset)` at the latest rate (`base_rate`: BDT 1,
   USD and USDT at USD/BDT, other coins at price_usdt × USD/BDT). USDT counts as 1 USD.
 - **categories** `(id, user_id, parent_id?, kind ('expense'|'income'), name, icon, color,
-sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` at sign-up so users
-  can rename and archive freely. `system_key` marks rows the app relies on: `fees`, `other`.
+sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` at sign-up
+  (`seed_user_categories`, also run once for users who signed up before F13) so users can rename
+  and archive freely. `system_key` marks rows the app relies on: `fees`, `other`, `income_other`.
+  Subcategories are one level deep and share their parent's kind.
 
 ### 4.4 The ledger
 
@@ -167,7 +169,32 @@ Rules:
 - Crypto average cost (F34): a buy adds quantity and its BDT cost to `cost_base`; a sell removes
   cost in proportion and writes `realized_pnl_base`. Recomputed by the server in `occurred_at` order
   when back-dated rows arrive through sync.
-- **tags** `(id, user_id, name)` and **transaction_tags** `(transaction_id, tag_id, user_id)`.
+- Expense, income and fee rows need a category of the matching kind (`fee` uses an expense
+  category). Expense and income rows can't be dated in the future (`occurred_at ≤ now()`, with
+  5 minutes of clock skew allowed).
+- **tags** `(id, user_id, name)`, unique per user ignoring case, and **transaction_tags**
+  `(transaction_id, tag_id, user_id)` with primary key `(transaction_id, tag_id)`. Both carry the
+  user-table columns (timestamps, `deleted_at`, `server_seq`) so they sync like any other row.
+  Tags are created on first use ("type to create or pick").
+
+#### Ledger writes
+
+Clients never insert expense/income rows directly; they go through RPCs that run as the caller
+(RLS applies) and take money as text:
+
+- `upsert_transaction(id, kind, account_id, amount, category_id, occurred_at, note, tags[],
+rate_to_base?, source, updated_at)`: inserts or updates one expense/income row and its tags in
+  one transaction. Expense and income need a non-empty note. Last write wins: an update whose `updated_at` is not newer than the stored row
+  is ignored. `amount` is unsigned; the sign comes from `kind`. `base_amount` uses the given
+  `rate_to_base` (Android offline: the device's cached rate) or else the latest server rate (web).
+  `sync_push` (6) reuses it.
+- `delete_transaction(id, updated_at)` / `restore_transaction(id, updated_at)`: soft delete and
+  undo, with the same last-write-wins check.
+- `quick_add_defaults()`: the last used account and the most recently used categories per kind
+  (F8 smart defaults), read from the ledger so every device agrees.
+
+Activity lists come from `list_transactions(start, end, filters…, cursor)`, paged by the keyset
+`(occurred_at desc, id desc)` (50 per page); note search uses a trigram index.
 
 ### 4.5 Budgets
 
@@ -193,7 +220,14 @@ opened_at, due_at?, note, interest jsonb?)` (F28, F29, F43). Outstanding = princ
 ### 4.7 Smart features
 
 - **category_rules** `(user_id, pattern, category_id, hits, last_used_at)`: learned corrections
-  (F15). Synced to the device so most suggestions never leave it.
+  (F15). `pattern` is one lowercased note keyword (`noteKeywords` in core); unique per user.
+  Synced to the device so most suggestions never leave it; web looks up only the rules for the
+  note's keywords. `learn_category_rules(patterns[], category_id, used_at)` runs after a save:
+  same category adds a hit, a different one moves the keyword and restarts at one hit.
+- **Auto category** (quick add default): `suggestCategory` in core scores learned rules, then
+  category names, then built-in keywords (by default category name), and falls back to the kind's
+  `other`/`income_other`. Picking a category switches to manual; saves learn unless auto fell
+  back to Other. Cloud AI joins as a fallback with F11, following the parse-mode setting.
 - **ai_usage** `(user_id, kind, created_at)`: per-user rate limiting of AI endpoints (T3).
 
 ### 4.8 Aggregates (for fast reads)
@@ -305,3 +339,12 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance         |
 | 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping    |
 | 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)           |
+| 2026-10-29 | Default categories (F13) ship with transactions; management UI is F14      |
+| 2026-10-29 | Expense/income can't be future-dated; planned items belong to recurring    |
+| 2026-10-29 | Tags are created on first use from quick add                               |
+| 2026-10-29 | Quick add defaults derive from the ledger, not per-device storage          |
+| 2026-10-29 | Offline rows keep the device's cached FX rate; web uses the server's rate  |
+| 2026-10-29 | Delete is a soft delete with undo; no confirm dialog                       |
+| 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row       |
+| 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)    |
+| 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)   |

@@ -107,3 +107,43 @@ export function formatMoney(amount: bigint, asset: string, scale: number): strin
   const sign = amount < 0n ? '-' : ''
   return symbol ? `${sign}${symbol}${number}` : `${sign}${number} ${asset}`
 }
+
+/** A key on the quick add amount keypad. */
+export type AmountKey = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '.' | 'back'
+
+/** At most 15 whole digits, well inside bigint minor units at any scale (T1). */
+const MAX_WHOLE_DIGITS = 15
+
+/**
+ * The typed amount after one keypad press. Keeps a plain decimal string ("1250.5"): no leading
+ * zeros, one point, at most `scale` decimals (no point when `scale` is 0). Ignored presses
+ * return the input unchanged.
+ */
+export function applyAmountKey(input: string, key: AmountKey, scale: number): string {
+  if (key === 'back') return input.slice(0, -1)
+  const [whole = '', fraction] = input.split('.')
+  if (key === '.') {
+    if (scale === 0 || fraction !== undefined) return input
+    return `${whole || '0'}.`
+  }
+  if (fraction !== undefined) {
+    return fraction.length < scale ? input + key : input
+  }
+  if (whole === '0') return key
+  return whole.length < MAX_WHOLE_DIGITS ? input + key : input
+}
+
+/** A typed amount for display while entering it, e.g. "125000.5" BDT -> "৳1,25,000.5". */
+export function formatTypedAmount(input: string, asset: string): string {
+  const [whole = '', fraction] = input.split('.')
+  const grouped = groupDigits(whole || '0', asset === 'BDT')
+  const number = fraction === undefined ? grouped : `${grouped}.${fraction}`
+  const symbol = CURRENCY_SYMBOLS[asset]
+  return symbol ? `${symbol}${number}` : `${number} ${asset}`
+}
+
+/** Minor units as an editable typed amount without trailing zeros: 125050n at 2 -> "1250.5". */
+export function toTypedAmount(amount: bigint, scale: number): string {
+  const plain = formatMinorUnits(amount < 0n ? -amount : amount, scale)
+  return plain.includes('.') ? plain.replace(/\.?0+$/, '') : plain
+}

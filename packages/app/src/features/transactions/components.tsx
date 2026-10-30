@@ -1,0 +1,248 @@
+import {
+  AccountMark,
+  AmountKeypad,
+  Button,
+  Chip,
+  Field,
+  Icon,
+  Screen,
+  ScreenHeader,
+  SegmentedControl,
+  TagInput,
+  Text,
+} from '@spendy/ui'
+import type { ReactNode } from 'react'
+import { ScrollView, View } from 'react-native'
+
+import { DateTimeField } from '../../components/date-time-field'
+import { FormInput } from '../../components/form-input'
+import type { Category } from '../../data/ledger'
+import { LoadingBlock } from '../accounts/components'
+import { FormError } from '../auth/components'
+import { KIND_OPTIONS, type TransactionEditor } from './form-hooks'
+
+function CategoryChip({
+  category,
+  selected,
+  onPress,
+}: {
+  category: Category
+  selected: boolean
+  onPress: () => void
+}) {
+  return (
+    <Chip
+      label={category.name}
+      selected={selected}
+      onPress={onPress}
+      leading={
+        <Icon
+          name={category.icon}
+          size={16}
+          color={selected ? undefined : category.color}
+          className={selected ? 'text-primary-foreground' : undefined}
+        />
+      }
+    />
+  )
+}
+
+/** Quick add (F8) and edit (F9) form body; all state comes from useTransactionEditor. */
+export function TransactionForm({
+  title,
+  headerAction,
+  onBack,
+  editor,
+}: {
+  title: string
+  headerAction?: ReactNode
+  onBack?: () => void
+  editor: TransactionEditor
+}) {
+  const { errors } = editor.form.formState
+
+  return (
+    <Screen
+      className="gap-5"
+      footer={
+        <View className="gap-3">
+          <FormError message={editor.error} />
+          <Button size="lg" onPress={editor.submit} loading={editor.isSubmitting}>
+            <Text>Save</Text>
+          </Button>
+        </View>
+      }
+    >
+      <ScreenHeader title={title} onBack={onBack} action={headerAction} />
+
+      {editor.isLoading ? (
+        <LoadingBlock />
+      ) : (
+        <>
+          <SegmentedControl
+            label="Type"
+            options={KIND_OPTIONS}
+            value={editor.kind}
+            onChange={editor.setKind}
+          />
+
+          <View className="items-center gap-1 py-2">
+            <Text
+              role="heading"
+              aria-label={`Amount ${editor.amountLabel}`}
+              className="text-[44px] font-bold tabular-nums leading-tight"
+              adjustsFontSizeToFit
+              numberOfLines={1}
+            >
+              {editor.amountLabel}
+            </Text>
+            {errors.amount?.message ? (
+              <Text role="alert" className="text-destructive text-sm">
+                {errors.amount.message}
+              </Text>
+            ) : null}
+          </View>
+
+          <AmountKeypad onKey={editor.pressKey} decimalDisabled={editor.decimalDisabled} />
+
+          <FormInput
+            control={editor.form.control}
+            name="note"
+            label="Note"
+            placeholder="e.g. Lunch at Sultan’s Dine"
+            maxLength={500}
+          />
+
+          <DateTimeField
+            label="Date (optional)"
+            mode="datetime"
+            value={editor.occurredAt}
+            displayValue={editor.occurredAtLabel}
+            onChange={editor.setOccurredAt}
+            maximumDate={editor.maxDate}
+            error={errors.occurredAt?.message}
+          />
+
+          <Field label="Account" error={errors.accountId?.message}>
+            {editor.accountOptions.length === 0 ? (
+              <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerClassName="gap-2"
+              >
+                {editor.accountOptions.map((account) => (
+                  <Chip
+                    key={account.id}
+                    label={account.name}
+                    selected={account.id === editor.accountId}
+                    onPress={() => editor.pickAccount(account.id)}
+                    leading={
+                      <AccountMark
+                        icon={account.icon}
+                        color={account.color}
+                        className="h-6 w-6 rounded-full"
+                      />
+                    }
+                  />
+                ))}
+              </ScrollView>
+            )}
+          </Field>
+
+          <Field
+            label="Category"
+            hint={editor.autoHint ?? undefined}
+            error={errors.categoryId?.message}
+          >
+            <View className="flex-row flex-wrap gap-2">
+              <Chip
+                label={
+                  editor.categoryMode === 'auto' && editor.category
+                    ? `Auto · ${editor.category.name}`
+                    : 'Auto'
+                }
+                selected={editor.categoryMode === 'auto'}
+                onPress={editor.switchToAuto}
+                leading={
+                  <Icon
+                    name="sparkles"
+                    size={16}
+                    className={
+                      editor.categoryMode === 'auto'
+                        ? 'text-primary-foreground'
+                        : 'text-muted-foreground'
+                    }
+                  />
+                }
+              />
+              {editor.categoryOptions.quick.map((category) => (
+                <CategoryChip
+                  key={category.id}
+                  category={category}
+                  selected={editor.categoryMode === 'manual' && category.id === editor.categoryId}
+                  onPress={() => editor.pickCategory(category.id)}
+                />
+              ))}
+              {/* A manual pick from "All" that isn't in the quick list stays visible here. */}
+              {editor.categoryMode === 'manual' &&
+              editor.category &&
+              !editor.categoryOptions.quick.some((c) => c.id === editor.categoryId) ? (
+                <CategoryChip category={editor.category} selected onPress={() => {}} />
+              ) : null}
+              <Chip
+                label={editor.showAllCategories ? 'Fewer' : 'All categories'}
+                onPress={editor.toggleAllCategories}
+              />
+            </View>
+            {editor.showAllCategories ? (
+              <View className="gap-4 pt-2">
+                {editor.categoryOptions.groups.map(({ parent, children }) => (
+                  <View key={parent.id} className="gap-2">
+                    <CategoryChip
+                      category={parent}
+                      selected={editor.categoryMode === 'manual' && parent.id === editor.categoryId}
+                      onPress={() => editor.pickCategory(parent.id)}
+                    />
+                    {children.length > 0 ? (
+                      <View className="flex-row flex-wrap gap-2 pl-4">
+                        {children.map((child) => (
+                          <CategoryChip
+                            key={child.id}
+                            category={child}
+                            selected={
+                              editor.categoryMode === 'manual' && child.id === editor.categoryId
+                            }
+                            onPress={() => editor.pickCategory(child.id)}
+                          />
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </Field>
+
+          <Field label="Tags (optional)" error={errors.tags?.message}>
+            <TagInput
+              tags={editor.tags}
+              query={editor.tagInput.query}
+              onQueryChange={editor.tagInput.setQuery}
+              onAdd={editor.tagInput.add}
+              onRemove={editor.tagInput.remove}
+              suggestions={editor.tagInput.suggestions}
+            />
+          </Field>
+
+          {editor.canDelete ? (
+            <Button variant="ghost" onPress={editor.remove} disabled={editor.isDeleting}>
+              <Text className="text-destructive">Delete transaction</Text>
+            </Button>
+          ) : null}
+        </>
+      )}
+    </Screen>
+  )
+}

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/manrope": "^0.4.2",
+    "@react-native-community/datetimepicker": "9.2.1",
     "@react-native-google-signin/google-signin": "^16.1.5",
     "@spendy/app": "workspace:*",
     "@spendy/core": "workspace:*",

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyAmountKey,
   convertMinor,
   convertMinorInverse,
   formatMinorUnits,
   formatMoney,
+  formatTypedAmount,
   multiplyRates,
   parseAmount,
+  toTypedAmount,
+  type AmountKey,
 } from './money'
 
 describe('parseAmount', () => {
@@ -112,5 +116,47 @@ describe('convertMinorInverse', () => {
 
   it('rejects a zero rate', () => {
     expect(() => convertMinorInverse(1n, 2, '0', 2)).toThrow()
+  })
+})
+
+describe('applyAmountKey', () => {
+  const type = (keys: AmountKey[], scale = 2) =>
+    keys.reduce((input, key) => applyAmountKey(input, key, scale), '')
+
+  it('builds a decimal amount', () => {
+    expect(type(['1', '2', '5', '0', '.', '5'])).toBe('1250.5')
+    expect(type(['.', '5'])).toBe('0.5')
+  })
+
+  it('drops leading zeros, extra points and extra decimals', () => {
+    expect(type(['0', '0', '7'])).toBe('7')
+    expect(type(['1', '.', '.', '2', '3', '4'])).toBe('1.23')
+    expect(type(['1', '.', '5'], 0)).toBe('15')
+  })
+
+  it('deletes the last character', () => {
+    expect(type(['1', '.', '5', 'back', 'back'])).toBe('1')
+    expect(applyAmountKey('', 'back', 2)).toBe('')
+  })
+
+  it('caps whole digits', () => {
+    const keys = Array.from({ length: 20 }, () => '9' as const)
+    expect(type(keys)).toHaveLength(15)
+  })
+})
+
+describe('formatTypedAmount', () => {
+  it('groups while typing', () => {
+    expect(formatTypedAmount('125000.5', 'BDT')).toBe('৳1,25,000.5')
+    expect(formatTypedAmount('', 'USD')).toBe('$0')
+    expect(formatTypedAmount('1000.', 'USDT')).toBe('1,000. USDT')
+  })
+})
+
+describe('toTypedAmount', () => {
+  it('drops trailing zeros and the sign', () => {
+    expect(toTypedAmount(-125050n, 2)).toBe('1250.5')
+    expect(toTypedAmount(125000n, 2)).toBe('1250')
+    expect(toTypedAmount(5n, 0)).toBe('5')
   })
 })

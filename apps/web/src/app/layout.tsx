@@ -2,6 +2,7 @@ import './globals.css'
 
 import type { Metadata, Viewport } from 'next'
 import { Manrope } from 'next/font/google'
+import { Suspense } from 'react'
 
 import { Providers } from './providers'
 
@@ -29,7 +30,11 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" className={manrope.variable}>
       <body className="bg-background">
-        <Providers>{children}</Providers>
+        {/* The app reads the current time (Dhaka month, TanStack Query) while rendering, so it
+            renders per request behind this boundary instead of during the prerender. */}
+        <Suspense fallback={null}>
+          <Providers>{children}</Providers>
+        </Suspense>
       </body>
     </html>
   )

@@ -30,6 +30,8 @@ const storage: DeviceStorage = {
   },
 }
 
+const randomBytes = (length: number) => crypto.getRandomValues(new Uint8Array(length))
+
 /** Web glue for the shared app: cookie-backed Supabase client and Google via OAuth redirect. */
 export function Providers({ children }: { children: ReactNode }) {
   const [supabase] = useState(createClient)
@@ -44,7 +46,12 @@ export function Providers({ children }: { children: ReactNode }) {
   }
 
   return (
-    <SpendyProvider supabase={supabase} storage={storage} signInWithGoogle={signInWithGoogle}>
+    <SpendyProvider
+      supabase={supabase}
+      storage={storage}
+      signInWithGoogle={signInWithGoogle}
+      randomBytes={randomBytes}
+    >
       {children}
     </SpendyProvider>
   )

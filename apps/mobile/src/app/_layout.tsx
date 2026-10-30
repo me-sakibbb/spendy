@@ -7,6 +7,7 @@ import {
   useAuthStatus,
   type DeviceStorage,
 } from '@spendy/app'
+import { getRandomBytes } from 'expo-crypto'
 import { Stack } from 'expo-router'
 import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
@@ -29,6 +30,7 @@ export default function RootLayout() {
       storage={deviceStorage}
       signInWithGoogle={signInWithGoogle}
       onSignOut={signOutOfGoogle}
+      randomBytes={getRandomBytes}
     >
       <RootNavigator />
       <StatusBar style="auto" />

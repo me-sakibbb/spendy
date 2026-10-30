@@ -1,6 +1,8 @@
 import type { SpendyClient } from '@spendy/supabase'
 import { createContext, useContext } from 'react'
 
+import type { LedgerRepository } from '../data/ledger'
+
 /**
  * - `signed-in`: a session now exists (native account picker).
  * - `redirecting`: the browser is leaving for Google and comes back through /auth/callback (web).
@@ -22,9 +24,16 @@ export type PlatformServices = {
   signInWithGoogle: () => Promise<GoogleSignInResult>
   /** Extra cleanup on sign out, e.g. forgetting the Google account on Android. */
   onSignOut?: () => Promise<void>
+  /** Cryptographically random bytes, for client-generated uuid v7 ids. */
+  randomBytes: (length: number) => Uint8Array
+  /** Ledger store; defaults to Supabase (web). Android passes its offline store (F12). */
+  ledger?: LedgerRepository
 }
 
-export const ServicesContext = createContext<PlatformServices | null>(null)
+/** Services after SpendyProvider fills in defaults. */
+export type ResolvedServices = PlatformServices & { ledger: LedgerRepository }
+
+export const ServicesContext = createContext<ResolvedServices | null>(null)
 
 export function useServices() {
   const services = useContext(ServicesContext)
@@ -34,4 +43,8 @@ export function useServices() {
 
 export function useSupabase() {
   return useServices().supabase
+}
+
+export function useLedger() {
+  return useServices().ledger
 }

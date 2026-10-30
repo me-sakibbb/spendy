@@ -1,0 +1,90 @@
+import { AccountMark, BottomSheet, Button, Chip, cn, Icon, Text } from '@spendy/ui'
+import { View } from 'react-native'
+
+import type { TransactionDetails } from './hooks'
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="flex-row gap-4">
+      <Text className="text-muted-foreground w-24 text-sm">{label}</Text>
+      <Text className="flex-1 text-sm font-medium">{value}</Text>
+    </View>
+  )
+}
+
+/** A transaction's details (F9), opened from Activity; Edit and Delete for expense/income. */
+export function TransactionDetailsSheet({
+  details,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  details: TransactionDetails | null
+  onClose: () => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  return (
+    <BottomSheet open={details !== null} onClose={onClose} label="Transaction details">
+      {details ? (
+        <View className="gap-5">
+          <View className="items-center gap-2">
+            <AccountMark icon={details.icon} color={details.color} className="h-12 w-12" />
+            <Text className="text-muted-foreground text-sm">{details.kindLabel}</Text>
+            <Text
+              role="heading"
+              className={cn(
+                'text-[36px] font-bold tabular-nums leading-tight',
+                details.tone === 'income' && 'text-income',
+              )}
+              adjustsFontSizeToFit
+              numberOfLines={1}
+            >
+              {details.amountLabel}
+            </Text>
+            {details.baseLabel ? (
+              <Text className="text-muted-foreground text-sm tabular-nums">
+                {details.baseLabel}
+              </Text>
+            ) : null}
+            {details.note ? <Text className="text-center text-base">{details.note}</Text> : null}
+          </View>
+
+          <View className="bg-secondary gap-3 rounded-lg p-4">
+            {details.categoryLabel ? (
+              <DetailRow label="Category" value={details.categoryLabel} />
+            ) : null}
+            <DetailRow label="Account" value={details.accountName} />
+            <DetailRow label="Date" value={details.dateLabel} />
+            <DetailRow label="Added" value={details.sourceLabel} />
+          </View>
+
+          {details.tags.length > 0 ? (
+            <View className="flex-row flex-wrap gap-2">
+              {details.tags.map((tag) => (
+                <Chip key={tag} label={`#${tag}`} disabled />
+              ))}
+            </View>
+          ) : null}
+
+          {details.editable ? (
+            <View className="flex-row gap-3">
+              <Button variant="secondary" className="flex-1 gap-2" onPress={onDelete}>
+                <Icon name="trash" size={18} className="text-destructive" />
+                <Text className="text-destructive">Delete</Text>
+              </Button>
+              <Button className="flex-1 gap-2" onPress={onEdit}>
+                <Icon name="pencil" size={18} className="text-primary-foreground" />
+                <Text>Edit</Text>
+              </Button>
+            </View>
+          ) : (
+            <Text className="text-muted-foreground text-center text-sm">
+              Balance adjustments come from reconciling an account and can't be edited here.
+            </Text>
+          )}
+        </View>
+      ) : null}
+    </BottomSheet>
+  )
+}
