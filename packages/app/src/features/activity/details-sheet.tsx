@@ -1,6 +1,7 @@
 import { AccountMark, BottomSheet, Button, Chip, cn, Icon, Text } from '@spendy/ui'
 import { View } from 'react-native'
 
+import { AMOUNT_TONE_CLASS } from './amount-tone'
 import type { TransactionDetails } from './hooks'
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -35,7 +36,7 @@ export function TransactionDetailsSheet({
               role="heading"
               className={cn(
                 'text-[36px] font-bold tabular-nums leading-tight',
-                details.tone === 'income' && 'text-income',
+                AMOUNT_TONE_CLASS[details.tone],
               )}
               adjustsFontSizeToFit
               numberOfLines={1}

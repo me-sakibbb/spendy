@@ -5,6 +5,7 @@ import { AppTopBar } from '../../components/app-top-bar'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
+import { AMOUNT_TONE_CLASS } from './amount-tone'
 import { TransactionDetailsSheet } from './details-sheet'
 import { useActivityFilters } from './filters'
 import { useActivity, type ActivityItem } from './hooks'
@@ -29,15 +30,15 @@ export function ActivityScreen() {
         leading={<AccountMark icon={item.icon} color={item.color} />}
         onPress={() => activity.openDetails(item.id)}
         trailing={
-          <Text
-            className={cn(
-              'font-semibold tabular-nums',
-              item.tone === 'income' && 'text-income',
-              item.tone === 'neutral' && 'text-muted-foreground',
-            )}
-          >
-            {item.amountLabel}
-          </Text>
+          <View className="shrink-0 items-end gap-0.5">
+            <Text
+              className={cn('font-semibold tabular-nums', AMOUNT_TONE_CLASS[item.tone])}
+              numberOfLines={1}
+            >
+              {item.amountLabel}
+            </Text>
+            <Text className="text-muted-foreground text-sm tabular-nums">{item.time}</Text>
+          </View>
         }
       />
     )

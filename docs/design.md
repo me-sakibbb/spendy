@@ -16,7 +16,7 @@ looks the same in light and dark mode, generous spacing, big tabular numbers.
 | -------------------- | ----------------- | ----------------- | ------------------------------------ |
 | `background`         | #F4F7F5           | #0B0F0E           | Screen                               |
 | `card`               | #FFFFFF           | #141A18           | Tiles, sheets                        |
-| `foreground`         | #0B0F0E           | #EEF3F0           | Primary text, expense amounts        |
+| `foreground`         | #0B0F0E           | #EEF3F0           | Primary text                         |
 | `muted-foreground`   | #56635D           | #93A09A           | Secondary text, inactive tabs        |
 | `border`             | #E1E8E4           | #232C29           | Hairlines, card borders              |
 | `secondary`          | #EAF1ED           | #1D2522           | Inputs, icon wells, chips            |
@@ -24,11 +24,14 @@ looks the same in light and dark mode, generous spacing, big tabular numbers.
 | `primary`            | #3DDC97           | #3DDC97           | Fills: add button, progress, badges  |
 | `primary-foreground` | #0B0F0E           | #0B0F0E           | Text/icons on mint                   |
 | `link` / `income`    | #0E7A4F           | #3DDC97           | Mint as text (links, income amounts) |
+| `expense`            | #C32222           | #FF8A7A           | Expense amounts                      |
 
 Rules:
 
 - Mint is a **fill** on light backgrounds. Text in mint on light must use `link` (#0E7A4F).
-- Spending is shown in plain ink, not red. Red (`destructive`) is reserved for overspend and errors.
+- Amounts are colored by direction: income in `income` (green), expenses in `expense` (red),
+  other movements (adjustments) muted. Otherwise red (`destructive`) is reserved for overspend and
+  errors. (Changed 2026-11-01; expenses were plain ink.)
 - Every text pair meets WCAG 4.5:1 (3:1 for 24px+).
 
 ## Type

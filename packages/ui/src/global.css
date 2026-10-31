@@ -32,7 +32,7 @@
     --input: 146 13% 90%;
     --ring: 154 70% 55%;
     --income: 156 79% 27%;
-    --expense: 165 15% 5%; /* spending reads as plain ink, not alarm red */
+    --expense: 0 70% 45%; /* #C32222, 5.8:1 on card */
     --radius: 1.125rem; /* 18px tiles/buttons; hero 24px; pills full */
   }
 
@@ -61,6 +61,6 @@
     --input: 160 11% 15%;
     --ring: 154 70% 55%;
     --income: 154 70% 55%;
-    --expense: 144 17% 94%;
+    --expense: 7 100% 74%; /* #FF8A7A */
   }
 }

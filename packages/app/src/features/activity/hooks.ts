@@ -16,6 +16,7 @@ import { useCategories, type Categories } from '../categories/hooks'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useDeleteTransaction, useTransactionList } from '../transactions/hooks'
+import type { AmountTone } from './amount-tone'
 import { useActivityQuery } from './filters'
 
 export type ActivityItem =
@@ -25,9 +26,11 @@ export type ActivityItem =
       key: string
       id: string
       title: string
+      /** Category and account; the time sits under the amount. */
       subtitle: string
+      time: string
       amountLabel: string
-      tone: 'expense' | 'income' | 'neutral'
+      tone: AmountTone
       icon: string
       /** Category color; none for rows without a category. */
       color?: string
@@ -70,9 +73,8 @@ function toRow(
     key: t.id,
     id: t.id,
     title: note || name,
-    subtitle: [note ? name : null, account?.name, formatTime(t.occurredAt)]
-      .filter(Boolean)
-      .join(' · '),
+    subtitle: [note ? name : null, account?.name].filter(Boolean).join(' · '),
+    time: formatTime(t.occurredAt),
     amountLabel: signedLabel(t.amount, t.asset, scale),
     tone: t.kind === 'income' ? 'income' : t.kind === 'expense' ? 'expense' : 'neutral',
     icon: category?.icon ?? other?.icon ?? 'receipt',
@@ -95,7 +97,7 @@ export type TransactionDetails = {
   id: string
   kindLabel: string
   amountLabel: string
-  tone: 'expense' | 'income' | 'neutral'
+  tone: AmountTone
   /** "≈ ৳1,224.50" for non-BDT rows, at the rate when it was logged. */
   baseLabel: string | null
   note: string | null
