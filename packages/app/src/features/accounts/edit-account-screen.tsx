@@ -1,12 +1,14 @@
+import { ACCOUNT_COLORS, ACCOUNT_ICONS } from '@spendy/core'
 import { Button, Screen, ScreenHeader, Switch, Text } from '@spendy/ui'
 import { View } from 'react-native'
 import { Controller } from 'react-hook-form'
 
+import { AppearanceFields } from '../../components/appearance-fields'
 import { FormInput } from '../../components/form-input'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { FormError } from '../auth/components'
-import { AccountRoute, AppearanceFields } from './components'
+import { AccountRoute } from './components'
 import { useEditAccount } from './form-hooks'
 import type { AccountView } from './hooks'
 
@@ -37,7 +39,7 @@ function EditAccount({ account }: { account: AccountView }) {
     >
       <ScreenHeader title="Edit account" onBack={() => router.back(ROUTES.account(account.id))} />
       <FormInput control={edit.form.control} name="name" label="Account name" />
-      <AppearanceFields control={edit.form.control} />
+      <AppearanceFields control={edit.form.control} icons={ACCOUNT_ICONS} colors={ACCOUNT_COLORS} />
       <Controller
         control={edit.form.control}
         name="includeInNetWorth"

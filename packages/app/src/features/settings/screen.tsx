@@ -1,5 +1,5 @@
 import { initials } from '@spendy/core'
-import { Avatar, Button, ListRow, Screen, ScreenHeader, Text } from '@spendy/ui'
+import { AccountMark, Avatar, Button, Icon, ListRow, Screen, ScreenHeader, Text } from '@spendy/ui'
 
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
@@ -9,7 +9,7 @@ import { useProfile } from '../profile/hooks'
 
 /**
  * Profile and settings, opened from the top-bar avatar. Route /settings, outside the tabs.
- * Categories, recurring, contacts, export and app lock rows join with their features.
+ * Recurring, contacts, export and app lock rows join with their features.
  */
 export function SettingsScreen() {
   const router = useAppRouter()
@@ -24,6 +24,13 @@ export function SettingsScreen() {
         title={name ?? 'Your profile'}
         subtitle={email}
         leading={<Avatar initials={initials(name)} />}
+      />
+      <ListRow
+        title="Categories"
+        subtitle="Add, rename, archive and reorder"
+        leading={<AccountMark icon="tag" />}
+        trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+        onPress={() => router.push(ROUTES.categories)}
       />
       <Button variant="secondary" onPress={signOut} loading={isPending}>
         <Text>Sign out</Text>

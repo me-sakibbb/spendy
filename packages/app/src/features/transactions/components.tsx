@@ -16,36 +16,10 @@ import { ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
-import type { Category } from '../../data/ledger'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
+import { CategoryChip, CategoryChipGroups } from '../categories/components'
 import { KIND_OPTIONS, type TransactionEditor } from './form-hooks'
-
-function CategoryChip({
-  category,
-  selected,
-  onPress,
-}: {
-  category: Category
-  selected: boolean
-  onPress: () => void
-}) {
-  return (
-    <Chip
-      label={category.name}
-      selected={selected}
-      onPress={onPress}
-      leading={
-        <Icon
-          name={category.icon}
-          size={16}
-          color={selected ? undefined : category.color}
-          className={selected ? 'text-primary-foreground' : undefined}
-        />
-      }
-    />
-  )
-}
 
 /** Quick add (F8) and edit (F9) form body; all state comes from useTransactionEditor. */
 export function TransactionForm({
@@ -197,30 +171,14 @@ export function TransactionForm({
               />
             </View>
             {editor.showAllCategories ? (
-              <View className="gap-4 pt-2">
-                {editor.categoryOptions.groups.map(({ parent, children }) => (
-                  <View key={parent.id} className="gap-2">
-                    <CategoryChip
-                      category={parent}
-                      selected={editor.categoryMode === 'manual' && parent.id === editor.categoryId}
-                      onPress={() => editor.pickCategory(parent.id)}
-                    />
-                    {children.length > 0 ? (
-                      <View className="flex-row flex-wrap gap-2 pl-4">
-                        {children.map((child) => (
-                          <CategoryChip
-                            key={child.id}
-                            category={child}
-                            selected={
-                              editor.categoryMode === 'manual' && child.id === editor.categoryId
-                            }
-                            onPress={() => editor.pickCategory(child.id)}
-                          />
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
-                ))}
+              <View className="pt-2">
+                <CategoryChipGroups
+                  groups={editor.categoryOptions.groups}
+                  selectedId={editor.categoryMode === 'manual' ? editor.categoryId : null}
+                  onPick={editor.pickCategory}
+                  isExpanded={editor.categoryExpanded.isExpanded}
+                  onToggle={editor.categoryExpanded.toggle}
+                />
               </View>
             ) : null}
           </Field>

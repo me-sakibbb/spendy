@@ -123,6 +123,13 @@ sort_order, archived_at, system_key?)` (F14). Copied from `default_categories` a
   (`seed_user_categories`, also run once for users who signed up before F13) so users can rename
   and archive freely. `system_key` marks rows the app relies on: `fees`, `other`, `income_other`.
   Subcategories are one level deep and share their parent's kind.
+- **Category management (F14)**: `create_category(id, kind, parent_id, name, icon, color)`,
+  `update_category(id, name, icon, color)`, `set_category_archived(id, archived)` and
+  `reorder_categories(ids[])` (one sibling list). Kind and parent are fixed after creation
+  (`guard_category_update`). System categories can be edited but never archived. Subcategories
+  take their parent's color; a parent's new color is copied to them. Archiving a parent archives
+  its live subcategories with the same `archived_at`, and restoring it brings back exactly those;
+  a subcategory can't be restored while its parent is archived.
 
 ### 4.4 The ledger
 
@@ -348,3 +355,6 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row       |
 | 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)    |
 | 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)   |
+| 2026-11-01 | Category kind/parent fixed after creation; system ones never archived      |
+| 2026-11-01 | Subcategories use parent color; archiving a parent archives its children   |
+| 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)          |

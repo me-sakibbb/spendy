@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_COLORS,
+  ACCOUNT_ICONS,
   ACCOUNT_TYPE_LABELS,
   CUSTOM_ACCOUNT_ASSETS,
   CUSTOM_ACCOUNT_TYPES,
@@ -19,9 +21,10 @@ import {
 import { View } from 'react-native'
 import { Controller, type Control } from 'react-hook-form'
 
+import { AppearanceFields } from '../../components/appearance-fields'
 import { FormInput } from '../../components/form-input'
 import { FormError } from '../auth/components'
-import { AppearanceFields, LoadingBlock, RetryBlock } from './components'
+import { LoadingBlock, RetryBlock } from './components'
 import { useAddAccount } from './form-hooks'
 
 type FormControl = Control<AccountFormInput, unknown, AccountFormValues>
@@ -87,7 +90,11 @@ export function AddAccountScreen() {
         <View className="gap-5">
           <FormInput control={add.form.control} name="name" label="Account name" autoFocus />
           {add.isCustom ? <CustomFields control={add.form.control} /> : null}
-          <AppearanceFields control={add.form.control} />
+          <AppearanceFields
+            control={add.form.control}
+            icons={ACCOUNT_ICONS}
+            colors={ACCOUNT_COLORS}
+          />
           <FormInput
             control={add.form.control}
             name="openingBalance"

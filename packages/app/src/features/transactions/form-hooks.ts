@@ -26,7 +26,7 @@ import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
-import { useAutoCategory, useCategories } from '../categories/hooks'
+import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
 import { useDeleteTransaction, useInvalidateLedger, useQuickAddDefaults } from './hooks'
 
@@ -129,6 +129,8 @@ export function useTransactionEditor(existing: LedgerTransaction | null) {
   }, [categories.data, defaults.data, kind])
 
   const category = categories.data?.byId.get(categoryId)
+  // Subcategories stay collapsed (F14) except under the picked category's parent.
+  const categoryExpanded = useExpandedCategories(category?.parentId)
   const tagInput = useTagInput(tags, (next) => form.setValue('tags', next, { shouldDirty: true }))
 
   const save = useMutation({
@@ -222,6 +224,7 @@ export function useTransactionEditor(existing: LedgerTransaction | null) {
           : auto?.source === 'fallback'
             ? 'No match for this note yet, so it goes under Other. Pick one to teach Spendy.'
             : 'Picked from your note. Tap another to change it.',
+    categoryExpanded,
     showAllCategories,
     toggleAllCategories: () => setShowAllCategories((v) => !v),
     occurredAt,

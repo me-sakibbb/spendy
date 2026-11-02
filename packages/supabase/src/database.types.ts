@@ -639,6 +639,17 @@ export type Database = {
         }
         Returns: string
       }
+      create_category: {
+        Args: {
+          p_color: string
+          p_icon: string
+          p_id: string
+          p_kind: string
+          p_name: string
+          p_parent_id: string
+        }
+        Returns: string
+      }
       delete_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -696,11 +707,16 @@ export type Database = {
         Returns: undefined
       }
       reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
+      reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
       restore_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
       seed_user_categories: { Args: { p_user_id: string }; Returns: undefined }
+      set_category_archived: {
+        Args: { p_archived: boolean; p_id: string }
+        Returns: undefined
+      }
       set_transaction_tags: {
         Args: {
           p_tags: string[]
@@ -713,6 +729,10 @@ export type Database = {
       to_base_at: {
         Args: { p_amount: number; p_asset: string; p_rate: number }
         Returns: number
+      }
+      update_category: {
+        Args: { p_color: string; p_icon: string; p_id: string; p_name: string }
+        Returns: undefined
       }
       upsert_transaction: {
         Args: {

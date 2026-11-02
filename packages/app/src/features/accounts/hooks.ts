@@ -4,6 +4,7 @@ import {
   convertMinorInverse,
   FIAT_CURRENCIES,
   formatMoney,
+  moveId,
   netWorth,
   type AccountType,
   type Holding,
@@ -300,12 +301,12 @@ export function useReorderAccounts(active: Account[]) {
   })
 
   function move(id: string, offset: -1 | 1) {
-    const ids = active.map((a) => a.id)
-    const from = ids.indexOf(id)
-    const to = from + offset
-    if (from < 0 || to < 0 || to >= ids.length) return
-    ;[ids[from], ids[to]] = [ids[to] as string, ids[from] as string]
-    mutation.mutate(ids)
+    const ids = moveId(
+      active.map((a) => a.id),
+      id,
+      offset,
+    )
+    if (ids) mutation.mutate(ids)
   }
 
   return {

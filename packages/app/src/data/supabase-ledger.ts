@@ -166,6 +166,42 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       }))
     },
 
+    async createCategory(draft) {
+      const { error } = await supabase.rpc('create_category', {
+        p_id: draft.id,
+        p_kind: draft.kind,
+        // Null for top level; the generated type doesn't model the SQL null.
+        p_parent_id: draft.parentId as string,
+        p_name: draft.name,
+        p_icon: draft.icon,
+        p_color: draft.color,
+      })
+      if (error) throw error
+    },
+
+    async updateCategory(id, changes) {
+      const { error } = await supabase.rpc('update_category', {
+        p_id: id,
+        p_name: changes.name,
+        p_icon: changes.icon,
+        p_color: changes.color,
+      })
+      if (error) throw error
+    },
+
+    async setCategoryArchived(id, archived) {
+      const { error } = await supabase.rpc('set_category_archived', {
+        p_id: id,
+        p_archived: archived,
+      })
+      if (error) throw error
+    },
+
+    async reorderCategories(ids) {
+      const { error } = await supabase.rpc('reorder_categories', { p_ids: ids })
+      if (error) throw error
+    },
+
     async searchTags(query, limit) {
       let request = supabase.from('tags').select('id, name').is('deleted_at', null)
       const trimmed = query.trim()

@@ -3,6 +3,7 @@
 export * from './features/accounts'
 export { ActivityFiltersScreen, ActivityScreen } from './features/activity'
 export { AddTransactionScreen } from './features/add'
+export * from './features/categories'
 export * from './features/auth'
 export { BudgetsScreen } from './features/budgets'
 export { HomeScreen } from './features/home'

@@ -1,17 +1,5 @@
-import { ACCOUNT_COLORS, ACCOUNT_ICONS } from '@spendy/core'
-import {
-  AccountMark,
-  Button,
-  cn,
-  Field,
-  Icon,
-  ListRow,
-  Screen,
-  ScreenHeader,
-  Text,
-} from '@spendy/ui'
+import { AccountMark, Button, cn, Icon, ListRow, Screen, ScreenHeader, Text } from '@spendy/ui'
 import type { ReactNode } from 'react'
-import { Controller, type Control, type FieldValues, type Path } from 'react-hook-form'
 import { ActivityIndicator, Linking, Pressable, View } from 'react-native'
 
 import { useAppRouter } from '../../lib/navigation'
@@ -83,92 +71,6 @@ export function AccountRow({
         )
       }
     />
-  )
-}
-
-/** Icon and color pickers bound to a form's `icon` and `color` fields (add and edit). */
-export function AppearanceFields<T extends FieldValues, TOut extends FieldValues>({
-  control,
-}: {
-  control: Control<T, unknown, TOut>
-}) {
-  return (
-    <Controller
-      control={control}
-      name={'color' as Path<T>}
-      render={({ field: color }) => (
-        <>
-          <Controller
-            control={control}
-            name={'icon' as Path<T>}
-            render={({ field: icon }) => (
-              <IconPicker
-                value={icon.value as string}
-                color={color.value as string}
-                onChange={icon.onChange}
-              />
-            )}
-          />
-          <ColorPicker value={color.value as string} onChange={color.onChange} />
-        </>
-      )}
-    />
-  )
-}
-
-function IconPicker({
-  value,
-  color,
-  onChange,
-}: {
-  value: string
-  color: string
-  onChange: (icon: string) => void
-}) {
-  return (
-    <Field label="Icon">
-      <View role="radiogroup" className="flex-row flex-wrap gap-2.5">
-        {ACCOUNT_ICONS.map((icon) => (
-          <Pressable
-            key={icon}
-            role="radio"
-            aria-checked={value === icon}
-            aria-label={icon}
-            onPress={() => onChange(icon)}
-            className={cn(
-              'rounded-lg border-2 active:opacity-80',
-              value === icon ? 'border-primary' : 'border-transparent',
-            )}
-          >
-            <AccountMark icon={icon} color={color} className="h-11 w-11" />
-          </Pressable>
-        ))}
-      </View>
-    </Field>
-  )
-}
-
-function ColorPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
-  return (
-    <Field label="Color">
-      <View role="radiogroup" className="flex-row flex-wrap gap-2.5">
-        {ACCOUNT_COLORS.map((color) => (
-          <Pressable
-            key={color}
-            role="radio"
-            aria-checked={value.toUpperCase() === color}
-            aria-label={color}
-            onPress={() => onChange(color)}
-            className={cn(
-              'h-11 w-11 items-center justify-center rounded-full border-2 active:opacity-80',
-              value.toUpperCase() === color ? 'border-foreground' : 'border-transparent',
-            )}
-          >
-            <View className="h-8 w-8 rounded-full" style={{ backgroundColor: color }} />
-          </Pressable>
-        ))}
-      </View>
-    </Field>
   )
 }
 

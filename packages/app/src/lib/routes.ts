@@ -21,4 +21,8 @@ export const ROUTES = {
   accountEdit: (id: string) => `/accounts/${id}/edit`,
   accountReconcile: (id: string) => `/accounts/${id}/reconcile`,
   transaction: (id: string) => `/transactions/${id}`,
+  categories: '/categories',
+  categoriesArchived: '/categories/archived',
+  categoryNew: (kind: 'expense' | 'income') => `/categories/new/${kind}`,
+  category: (id: string) => `/categories/${id}`,
 } as const

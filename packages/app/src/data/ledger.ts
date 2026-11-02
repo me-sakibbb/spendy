@@ -87,6 +87,20 @@ export type QuickAddDefaults = {
   recentCategoryIds: Record<EntryKind, string[]>
 }
 
+/** A new category (F14); the id comes from the client. */
+export type CategoryDraft = {
+  id: string
+  kind: EntryKind
+  /** Null for top level. A subcategory takes its parent's color (`color` is ignored). */
+  parentId: string | null
+  name: string
+  icon: string
+  color: string
+}
+
+/** Fields that can change after creation (F14). `color` is ignored for subcategories. */
+export type CategoryChanges = { name: string; icon: string; color: string }
+
 export const TRANSACTION_PAGE_SIZE = 50
 
 export type LedgerRepository = {
@@ -102,6 +116,13 @@ export type LedgerRepository = {
   restoreTransaction(id: string, updatedAt: string): Promise<boolean>
   /** All live categories (archived included, flagged), in display order. */
   listCategories(): Promise<Category[]>
+  createCategory(draft: CategoryDraft): Promise<void>
+  /** A parent's new color is copied to its subcategories. */
+  updateCategory(id: string, changes: CategoryChanges): Promise<void>
+  /** Archiving a parent archives its subcategories; restoring it brings them back. */
+  setCategoryArchived(id: string, archived: boolean): Promise<void>
+  /** One sibling list (a kind's top level, or one parent's subcategories) in its new order. */
+  reorderCategories(ids: string[]): Promise<void>
   /** Live tags whose name starts with `query` (all when empty), by name. */
   searchTags(query: string, limit: number): Promise<Tag[]>
   quickAddDefaults(): Promise<QuickAddDefaults>
