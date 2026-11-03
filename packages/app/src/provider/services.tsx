@@ -37,6 +37,11 @@ export type PlatformServices = {
   /** Ledger store; defaults to Supabase (web). Android passes its offline store (F12). */
   ledger?: LedgerRepository
   haptics?: Haptics
+  /**
+   * Base URL of apps/web for its route handlers (AI, proxies). Web leaves it out (same origin);
+   * Android passes EXPO_PUBLIC_API_URL.
+   */
+  apiUrl?: string
 }
 
 /** Services after SpendyProvider fills in defaults. */

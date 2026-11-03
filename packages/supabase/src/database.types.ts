@@ -39,6 +39,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_usage: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       account_balances: {
         Row: {
           account_id: string
@@ -649,6 +670,36 @@ export type Database = {
         }
         Relationships: []
       }
+      report_insights: {
+        Row: {
+          context_hash: string
+          created_at: string
+          model: string
+          month: string
+          text: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          context_hash: string
+          created_at?: string
+          model: string
+          month: string
+          text: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          context_hash?: string
+          created_at?: string
+          model?: string
+          month?: string
+          text?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       rollover_decisions: {
         Row: {
           accepted: boolean
@@ -1073,6 +1124,10 @@ export type Database = {
           p_to_rate?: string
           p_updated_at: string
         }
+        Returns: boolean
+      }
+      use_ai_quota: {
+        Args: { p_daily_limit: number; p_kind: string }
         Returns: boolean
       }
       valid_fee_params: {

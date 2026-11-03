@@ -26,15 +26,18 @@ import {
   expenseCategoryRefs,
   formatBdt,
   formatBdtWhole,
+  paceOf,
   rolloverItems,
   useBudgets,
   useDaySpending,
   useRolloverDecisions,
   useSpending,
+  type PaceTone,
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
+import { useMonthSummaryTile } from '../reports/hooks'
 import { quickCategories, useQuickAddDefaults, useTransactionList } from '../transactions/hooks'
 
 /** Shown in place of every amount while amounts are hidden. */
@@ -77,7 +80,7 @@ export function useHideAmounts() {
 // Safe to spend (hero)
 // ---------------------------------------------------------------------------
 
-export type PaceTone = 'under' | 'on' | 'over'
+export type { PaceTone }
 
 export type SafeToSpendView =
   | { state: 'noBudget' }
@@ -103,14 +106,6 @@ export type SafeToSpendView =
       /** Today's allowance `(B − S) / D`, the reference line in the 7-day chart. */
       dailyAllowance: bigint
     }
-
-function paceOf(delta: bigint, limit: bigint): { tone: PaceTone; label: string } {
-  // Within 1% of the limit reads as on pace; anything finer is noise.
-  const band = limit / 100n
-  if (delta > band) return { tone: 'under', label: `${formatBdtWhole(delta)} under pace` }
-  if (delta < -band) return { tone: 'over', label: `${formatBdtWhole(-delta)} over pace` }
-  return { tone: 'on', label: 'On pace' }
-}
 
 /**
  * Daily safe-to-spend for the Home hero (F19, system-design 5) with month pace. Recalculates at
@@ -429,6 +424,7 @@ export function useHomeScreen() {
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
   const netWorth = useNetWorth()
+  const monthSummary = useMonthSummaryTile()
   const [refreshing, setRefreshing] = useState(false)
 
   const hidden = hide.hidden
@@ -472,6 +468,14 @@ export function useHomeScreen() {
     [recent.rows, hidden],
   )
 
+  const monthSummaryView = useMemo(
+    () =>
+      monthSummary.data && hidden
+        ? { ...monthSummary.data, amountLabel: HIDDEN_AMOUNT }
+        : monthSummary.data,
+    [monthSummary.data, hidden],
+  )
+
   const netWorthView = netWorth.data
     ? {
         totalLabel: hidden ? HIDDEN_AMOUNT : netWorth.data.totalLabel,
@@ -510,6 +514,8 @@ export function useHomeScreen() {
 
     netWorth: netWorthView,
 
+    monthSummary: monthSummaryView,
+
     recent: { ...recent, rows: recentRows },
 
     refreshing,
@@ -522,6 +528,7 @@ export function useHomeScreen() {
         watchlist.refetch(),
         recent.refetch(),
         netWorth.refetch(),
+        monthSummary.refetch(),
       ]).then(() => {
         setRefreshing(false)
         haptics.success()
@@ -532,6 +539,7 @@ export function useHomeScreen() {
       budgets: () => router.push(ROUTES.budgets),
       activity: () => router.push(ROUTES.activity),
       money: () => router.push(ROUTES.money),
+      reports: () => router.push(ROUTES.reports),
     },
   }
 }

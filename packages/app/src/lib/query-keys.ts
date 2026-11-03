@@ -43,4 +43,12 @@ export const queryKeys = {
     ['budgets', userId, 'days', from, to] as const,
   rollovers: (userId: string | undefined, fromMonth: Month) =>
     ['budgets', userId, 'rollovers', fromMonth] as const,
+  /** Report aggregates (F23-F26), under the budgets prefix so ledger writes refresh them. */
+  monthTotals: (userId: string | undefined, from: Month, to: Month) =>
+    ['budgets', userId, 'month-totals', from, to] as const,
+  dayTotals: (userId: string | undefined, from: DayKey, to: DayKey) =>
+    ['budgets', userId, 'day-totals', from, to] as const,
+  /** `version` changes with the month's numbers, so a new insight is asked for after writes. */
+  reportInsight: (userId: string | undefined, month: Month, version: string) =>
+    ['report-insight', userId, month, version] as const,
 }

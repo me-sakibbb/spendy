@@ -1,7 +1,9 @@
 import type {
   CategoryRule,
   CategorySpending,
+  CategoryTotal,
   DayKey,
+  DayTotal,
   EntryKind,
   FeePreset,
   Month,
@@ -239,10 +241,14 @@ export type LedgerRepository = {
   deleteBudget(id: string, updatedAt: string): Promise<boolean>
   /** Spending (expenses + fees) per month and category, months `from` through `to`. */
   listSpending(from: Month, to: Month): Promise<CategorySpending[]>
+  /** Spending (fees folded in) and income per month and category, `from` through `to` (F23-F26). */
+  listMonthTotals(from: Month, to: Month): Promise<CategoryTotal[]>
   /** Spending (expenses + fees) on one Dhaka day. */
   daySpending(day: DayKey): Promise<bigint>
   /** Spending per Dhaka day, `from` through `to`; days without spending are left out. */
   listDaySpending(from: DayKey, to: DayKey): Promise<DaySpending[]>
+  /** Spending (fees folded in) and income per Dhaka day and category, `from` through `to`. */
+  listDayTotals(from: DayKey, to: DayKey): Promise<DayTotal[]>
   /** Rollover choices already made for a finished month. */
   listRolloverDecisions(fromMonth: Month): Promise<RolloverDecision[]>
   /** Carries (or skips) a finished month's leftovers into the next month's budgets. */

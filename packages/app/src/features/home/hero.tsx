@@ -8,13 +8,13 @@ import { HIDDEN_AMOUNT, type PaceTone, type SafeToSpendView } from './hooks'
 const TITLE = 'Safe to spend today'
 const OVER_TITLE = 'Over today’s allowance by'
 
-const PACE_CLASS: Record<PaceTone, string> = {
+export const PACE_CLASS: Record<PaceTone, string> = {
   under: 'text-primary',
   on: 'text-hero-foreground',
   over: 'text-destructive',
 }
 
-function HeroShell({ children, label }: { children: ReactNode; label?: string }) {
+export function HeroShell({ children, label }: { children: ReactNode; label?: string }) {
   return (
     <View aria-label={label} className="bg-hero border-hero-border gap-4 rounded-xl border p-5">
       {children}
@@ -49,7 +49,7 @@ function HeroHeader({
 }
 
 /** Budget used so far, with a tick where an even pace would be by the end of today. */
-function PaceStrip({
+export function PaceStrip({
   percent,
   elapsedPercent,
   over,

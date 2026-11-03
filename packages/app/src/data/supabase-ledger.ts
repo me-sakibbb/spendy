@@ -3,9 +3,12 @@ import {
   monthDate,
   monthOfDate,
   type CategorySpending,
+  type CategoryTotal,
   type DayKey,
+  type DayTotal,
   type EntryKind,
   type FeePreset,
+  type Month,
   type TransactionKind,
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
@@ -96,6 +99,9 @@ function fromDetailRow(row: DetailRow): LedgerTransaction {
 /** Kinds that count as spending against budgets (system-design 4.4). */
 const SPENDING_KINDS = ['expense', 'fee']
 
+/** Kinds that count in spending/income reports (4.4); the aggregates hold only these. */
+const REPORT_KINDS = ['expense', 'fee', 'income']
+
 /** PostgREST returns at most this many rows per request; aggregates are read in pages of it. */
 const MAX_ROWS = 1000
 
@@ -106,6 +112,60 @@ function likePrefix(query: string) {
 
 /** The web (online) ledger: PostgREST reads and the ledger RPCs (system-design 4.4). */
 export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
+  /** Monthly aggregate rows (one per month, category and kind), every page. Signed totals. */
+  async function monthRows(from: Month, to: Month, kinds: readonly string[]) {
+    const rows: { month: Month; categoryId: string; kind: string; totalBase: bigint }[] = []
+    for (let offset = 0; ; offset += MAX_ROWS) {
+      const { data, error } = await supabase
+        .from('monthly_totals')
+        .select('month, category_id, kind, total_base::text')
+        .gte('month', monthDate(from))
+        .lte('month', monthDate(to))
+        .in('kind', kinds)
+        .order('month')
+        .order('category_id')
+        .order('kind')
+        .range(offset, offset + MAX_ROWS - 1)
+      if (error) throw error
+      for (const row of data) {
+        rows.push({
+          month: monthOfDate(row.month),
+          categoryId: row.category_id,
+          kind: row.kind,
+          totalBase: BigInt(row.total_base),
+        })
+      }
+      if (data.length < MAX_ROWS) return rows
+    }
+  }
+
+  /** Daily aggregate rows (one per day, category and kind), every page. Signed totals. */
+  async function dayRows(from: DayKey, to: DayKey, kinds: readonly string[]) {
+    const rows: { day: DayKey; categoryId: string; kind: string; totalBase: bigint }[] = []
+    for (let offset = 0; ; offset += MAX_ROWS) {
+      const { data, error } = await supabase
+        .from('daily_totals')
+        .select('day, category_id, kind, total_base::text')
+        .gte('day', from)
+        .lte('day', to)
+        .in('kind', kinds)
+        .order('day')
+        .order('category_id')
+        .order('kind')
+        .range(offset, offset + MAX_ROWS - 1)
+      if (error) throw error
+      for (const row of data) {
+        rows.push({
+          day: row.day as DayKey,
+          categoryId: row.category_id,
+          kind: row.kind,
+          totalBase: BigInt(row.total_base),
+        })
+      }
+      if (data.length < MAX_ROWS) return rows
+    }
+  }
+
   return {
     async listTransactions(filter, cursor) {
       // Nullable args aren't modelled by the generated types; undefined leaves the SQL default.
@@ -423,29 +483,29 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     async listSpending(from, to) {
       // Expense and fee rows of one category are summed into one spending figure.
       const totals = new Map<string, CategorySpending>()
-      for (let offset = 0; ; offset += MAX_ROWS) {
-        const { data, error } = await supabase
-          .from('monthly_totals')
-          .select('month, category_id, total_base::text')
-          .gte('month', monthDate(from))
-          .lte('month', monthDate(to))
-          .in('kind', SPENDING_KINDS)
-          .order('month')
-          .order('category_id')
-          .order('kind')
-          .range(offset, offset + MAX_ROWS - 1)
-        if (error) throw error
-        for (const row of data) {
-          const month = monthOfDate(row.month)
-          const key = `${month}|${row.category_id}`
-          const spent = -BigInt(row.total_base)
-          const current = totals.get(key)
-          if (current) current.spentBase += spent
-          else totals.set(key, { month, categoryId: row.category_id, spentBase: spent })
-        }
-        if (data.length < MAX_ROWS) break
+      for (const row of await monthRows(from, to, SPENDING_KINDS)) {
+        const key = `${row.month}|${row.categoryId}`
+        const spent = -row.totalBase
+        const current = totals.get(key)
+        if (current) current.spentBase += spent
+        else totals.set(key, { month: row.month, categoryId: row.categoryId, spentBase: spent })
       }
       return [...totals.values()].filter((t) => t.spentBase !== 0n)
+    },
+
+    async listMonthTotals(from, to) {
+      // Fees are spending (4.4), so they fold into the category's expense total.
+      const totals = new Map<string, CategoryTotal>()
+      for (const row of await monthRows(from, to, REPORT_KINDS)) {
+        const kind = row.kind === 'income' ? 'income' : 'expense'
+        const key = `${row.month}|${row.categoryId}|${kind}`
+        const amount = kind === 'income' ? row.totalBase : -row.totalBase
+        const current = totals.get(key)
+        if (current) current.totalBase += amount
+        else
+          totals.set(key, { month: row.month, categoryId: row.categoryId, kind, totalBase: amount })
+      }
+      return [...totals.values()].filter((t) => t.totalBase !== 0n)
     },
 
     async daySpending(day) {
@@ -459,27 +519,25 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     },
 
     async listDaySpending(from, to) {
-      // One row per day, category and kind; summed per day.
       const totals = new Map<DayKey, bigint>()
-      for (let offset = 0; ; offset += MAX_ROWS) {
-        const { data, error } = await supabase
-          .from('daily_totals')
-          .select('day, category_id, kind, total_base::text')
-          .gte('day', from)
-          .lte('day', to)
-          .in('kind', SPENDING_KINDS)
-          .order('day')
-          .order('category_id')
-          .order('kind')
-          .range(offset, offset + MAX_ROWS - 1)
-        if (error) throw error
-        for (const row of data) {
-          const day = row.day as DayKey
-          totals.set(day, (totals.get(day) ?? 0n) - BigInt(row.total_base))
-        }
-        if (data.length < MAX_ROWS) break
+      for (const row of await dayRows(from, to, SPENDING_KINDS)) {
+        totals.set(row.day, (totals.get(row.day) ?? 0n) - row.totalBase)
       }
       return [...totals].map(([day, spentBase]) => ({ day, spentBase }))
+    },
+
+    async listDayTotals(from, to) {
+      // Fees are spending (4.4), so they fold into the category's expense total.
+      const totals = new Map<string, DayTotal>()
+      for (const row of await dayRows(from, to, REPORT_KINDS)) {
+        const kind = row.kind === 'income' ? 'income' : 'expense'
+        const key = `${row.day}|${row.categoryId}|${kind}`
+        const amount = kind === 'income' ? row.totalBase : -row.totalBase
+        const current = totals.get(key)
+        if (current) current.totalBase += amount
+        else totals.set(key, { day: row.day, categoryId: row.categoryId, kind, totalBase: amount })
+      }
+      return [...totals.values()].filter((t) => t.totalBase !== 0n)
     },
 
     async listRolloverDecisions(fromMonth) {

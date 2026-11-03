@@ -6,6 +6,8 @@ export const ROUTES = {
   add: '/add',
   addWithCategory: (categoryId: string) => `/add?category=${encodeURIComponent(categoryId)}`,
   budgets: '/budgets',
+  /** Reports (F23-F26) live in the Budgets tab, behind its Budgets | Reports switch. */
+  reports: '/budgets?view=reports',
   money: '/money',
   settings: '/settings',
   welcome: '/welcome',

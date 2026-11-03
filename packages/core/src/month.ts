@@ -39,6 +39,11 @@ function parseMonth(month: Month) {
   return { year: year ?? 0, monthIndex: (mm ?? 1) - 1 }
 }
 
+/** True for a well-formed `YYYY-MM` month, e.g. from a request body. */
+export function isMonth(value: unknown): value is Month {
+  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+}
+
 /** The current month in Dhaka. */
 export function currentMonth(now: Date = new Date()): Month {
   const d = dhakaDate(now)
@@ -56,6 +61,16 @@ export function shiftMonth(month: Month, delta: number): Month {
 export function formatMonthLabel(month: Month): string {
   const { year, monthIndex } = parseMonth(month)
   return `${MONTH_NAMES[monthIndex] ?? ''} ${year}`
+}
+
+/** "October". */
+export function formatMonthName(month: Month): string {
+  return MONTH_NAMES[parseMonth(month).monthIndex] ?? ''
+}
+
+/** "Oct". */
+export function formatMonthShort(month: Month): string {
+  return formatMonthName(month).slice(0, 3)
 }
 
 /** Today in Dhaka, e.g. "Sun, 25 Oct". */

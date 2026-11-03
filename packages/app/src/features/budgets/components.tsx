@@ -5,7 +5,7 @@ import { Pressable, ScrollView, View } from 'react-native'
 
 import { FormError } from '../auth/components'
 import { CategoryChipGroups } from '../categories/components'
-import type { BudgetRowView, RolloverItem, SuggestionView } from './hooks'
+import type { RolloverItem, SuggestionView } from './hooks'
 import type { BudgetSheetModel } from './sheet-hooks'
 
 /** Spent share of a limit. Mint fill; red once the limit is reached (red means overspend). */
@@ -27,76 +27,6 @@ export function BudgetBar({
         style={{ width: `${percent}%` }}
       />
     </View>
-  )
-}
-
-const LEVEL_LABELS: Record<BudgetLevel, string | null> = {
-  ok: null,
-  warning: '80% used',
-  limit: 'Limit reached',
-}
-
-/** One budget with its spending (budget vs actual, F25), tappable to edit. */
-export function BudgetRow({ row, onPress }: { row: BudgetRowView; onPress: () => void }) {
-  const { progress } = row
-  const over = progress.remaining < 0n
-  const levelLabel = over ? null : LEVEL_LABELS[progress.level]
-
-  return (
-    <Pressable
-      role="button"
-      aria-label={`${row.name} budget: ${row.spentLabel} of ${row.limitLabel}, ${row.remainingLabel}`}
-      onPress={onPress}
-      className={cn(
-        'bg-card border-border gap-3 rounded-lg border px-4 py-3 active:opacity-80',
-        row.nested && 'ml-6',
-      )}
-    >
-      <View className="flex-row items-center gap-3">
-        <AccountMark icon={row.icon} color={row.color || undefined} />
-        <View className="flex-1 gap-0.5">
-          <Text className="font-medium" numberOfLines={1}>
-            {row.name}
-          </Text>
-          {row.subtitle ? (
-            <Text className="text-muted-foreground text-sm" numberOfLines={1}>
-              {row.subtitle}
-            </Text>
-          ) : null}
-        </View>
-        <View className="items-end gap-0.5">
-          <Text className="font-semibold tabular-nums">{row.spentLabel}</Text>
-          <Text className="text-muted-foreground text-xs tabular-nums">of {row.limitLabel}</Text>
-        </View>
-      </View>
-      <BudgetBar percent={progress.percent} level={progress.level} />
-      <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <Text
-          className={cn(
-            'text-sm tabular-nums',
-            over ? 'text-destructive' : 'text-muted-foreground',
-          )}
-        >
-          {row.remainingLabel}
-        </Text>
-        {levelLabel ? (
-          <Text
-            className={cn(
-              'text-sm font-medium',
-              progress.level === 'limit' ? 'text-destructive' : 'text-foreground',
-            )}
-          >
-            {levelLabel}
-          </Text>
-        ) : null}
-      </View>
-      {row.rolloverLabel ? (
-        <Text className="text-muted-foreground text-xs tabular-nums">{row.rolloverLabel}</Text>
-      ) : null}
-      {row.overflowLabel ? (
-        <Text className="text-muted-foreground text-xs">{row.overflowLabel}</Text>
-      ) : null}
-    </Pressable>
   )
 }
 

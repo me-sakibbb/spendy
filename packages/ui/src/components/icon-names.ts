@@ -51,6 +51,8 @@ export const ICON_NAMES = [
   // Interface
   'arrow-left',
   'arrow-left-right',
+  'arrow-down-left',
+  'arrow-up-right',
   'chevron-right',
   'chevron-up',
   'chevron-down',

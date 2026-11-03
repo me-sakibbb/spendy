@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./routes": "./src/lib/routes.ts",
+    "./data": "./src/data/index.ts",
     "./features/*": "./src/features/*/index.ts"
   },
   "scripts": {

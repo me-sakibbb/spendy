@@ -65,8 +65,9 @@ function redirect(request: NextRequest, from: NextResponse, pathname: string) {
 }
 
 export const config = {
-  // Skip static assets, images and PWA files.
+  // Skip static assets, images and PWA files, and /api: route handlers check the bearer token
+  // themselves (Android sends no cookie), so they must never be redirected to /welcome.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|svg|ico|webp)$).*)',
+    '/((?!api/|_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|svg|ico|webp)$).*)',
   ],
 }

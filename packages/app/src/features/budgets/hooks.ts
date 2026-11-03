@@ -1,12 +1,16 @@
 import {
-  BASE_CURRENCY,
   budgetLimit,
   budgetProgress,
+  daysInMonth,
   childBudgetOverflow,
-  FIAT_CURRENCIES,
-  formatMoney,
+  formatBdt,
+  formatBdtWhole,
+  formatSignedBdt,
   formatMonthLabel,
+  formatMonthName,
   indexSpending,
+  monthlyLimit,
+  monthPace,
   rolloverLeftover,
   shiftMonth,
   spentFor,
@@ -15,6 +19,7 @@ import {
   uuidv7,
   type BudgetCategoryRef,
   type BudgetKey,
+  type BudgetLevel,
   type BudgetProgress,
   type BudgetSuggestion,
   type DayKey,
@@ -31,31 +36,32 @@ import type {
   RolloverChoice,
   RolloverDecision,
 } from '../../data/ledger'
+import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
-import { useLedger, useServices } from '../../provider/services'
+import { ROUTES } from '../../lib/routes'
+import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useCategories, type Categories } from '../categories/hooks'
-import { useSelectedMonth, useToday } from '../month/hooks'
+import { useSelectedMonth, useToday, type Today } from '../month/hooks'
 import { useToast } from '../toast/toast'
 
-/** Budgets are kept in BDT (system-design 3: they use base amounts). */
-export function formatBdt(amount: bigint) {
-  return formatMoney(amount, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
-}
-
-/** Whole taka for compact labels, e.g. "৳1,240" (poisha dropped, display only). */
-export function formatBdtWhole(amount: bigint) {
-  return formatBdt(amount - (amount % 100n)).replace(/\.00$/, '')
-}
-
-/** Signed amount with an explicit +/−, e.g. "+৳2,300.00". */
-export function formatSignedBdt(amount: bigint) {
-  return `${amount < 0n ? '−' : '+'}${formatBdt(amount < 0n ? -amount : amount)}`
-}
+// Budgets use base amounts (system-design 3); the formatters live in core so reports share them.
+export { formatBdt, formatBdtWhole, formatSignedBdt }
 
 function keyId(key: BudgetKey) {
   return key ?? 'overall'
+}
+
+export type PaceTone = 'under' | 'on' | 'over'
+
+/** Spending vs an even pace through the month, as a tone and label (Home hero, Budgets hero). */
+export function paceOf(delta: bigint, limit: bigint): { tone: PaceTone; label: string } {
+  // Within 1% of the limit reads as on pace; anything finer is noise.
+  const band = limit / 100n
+  if (delta > band) return { tone: 'under', label: `${formatBdtWhole(delta)} under pace` }
+  if (delta < -band) return { tone: 'over', label: `${formatBdtWhole(-delta)} over pace` }
+  return { tone: 'on', label: 'On pace' }
 }
 
 // ---------------------------------------------------------------------------
@@ -184,15 +190,17 @@ export type BudgetRowView = {
   name: string
   icon: string
   color: string
-  /** "in Food" for a subcategory whose parent has no budget this month. */
+  /** "in Food" for a subcategory. */
   subtitle: string | null
-  /** Shown nested under its parent's row. */
-  nested: boolean
   progress: BudgetProgress
   spentLabel: string
   limitLabel: string
   /** "৳1,200.00 left" or "৳300.00 over". */
   remainingLabel: string
+  /** Whole taka for compact tiles: "৳1,200 left" / "৳300 over". */
+  remainingShortLabel: string
+  /** "৳3,800 of ৳5,000". */
+  usageShortLabel: string
   rolloverLabel: string | null
   /** Set on a parent whose subcategory budgets add up to more than it (4.5). */
   overflowLabel: string | null
@@ -228,7 +236,7 @@ function toRow(
   budget: Budget,
   index: SpendingIndex,
   category: Category | undefined,
-  extra: Pick<BudgetRowView, 'subtitle' | 'nested' | 'overflowLabel'>,
+  extra: Pick<BudgetRowView, 'subtitle' | 'overflowLabel'>,
 ): BudgetRowView {
   const progress = budgetProgress(budgetLimit(budget), spentFor(index, budget.categoryId))
   return {
@@ -244,6 +252,11 @@ function toRow(
       progress.remaining < 0n
         ? `${formatBdt(-progress.remaining)} over`
         : `${formatBdt(progress.remaining)} left`,
+    remainingShortLabel:
+      progress.remaining < 0n
+        ? `${formatBdtWhole(-progress.remaining)} over`
+        : `${formatBdtWhole(progress.remaining)} left`,
+    usageShortLabel: `${formatBdtWhole(progress.spent)} of ${formatBdtWhole(progress.limit)}`,
     rolloverLabel:
       budget.rolloverBase !== 0n ? `${formatSignedBdt(budget.rolloverBase)} carried over` : null,
     ...extra,
@@ -270,7 +283,6 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
       rows.push(
         toRow(parentBudget, index, parent, {
           subtitle: null,
-          nested: false,
           overflowLabel:
             overflow > 0n
               ? `Subcategory budgets are ${formatBdt(overflow)} more than this budget`
@@ -281,8 +293,7 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
     for (const child of childBudgets) {
       rows.push(
         toRow(child.budget, index, child.category, {
-          subtitle: parentBudget ? null : `in ${parent.name}`,
-          nested: Boolean(parentBudget),
+          subtitle: `in ${parent.name}`,
           overflowLabel: null,
         }),
       )
@@ -292,9 +303,7 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
   const shown = new Set(rows.map((r) => r.budget.id))
   for (const budget of budgets) {
     if (budget.categoryId && !shown.has(budget.id)) {
-      rows.push(
-        toRow(budget, index, undefined, { subtitle: null, nested: false, overflowLabel: null }),
-      )
+      rows.push(toRow(budget, index, undefined, { subtitle: null, overflowLabel: null }))
     }
   }
   return rows
@@ -304,7 +313,7 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
 export function budgetRowsFor(budgets: Budget[], index: SpendingIndex, categories: Categories) {
   const overallBudget = budgets.find((b) => b.categoryId === null)
   const overall = overallBudget
-    ? toRow(overallBudget, index, undefined, { subtitle: null, nested: false, overflowLabel: null })
+    ? toRow(overallBudget, index, undefined, { subtitle: null, overflowLabel: null })
     : null
   return { overall, rows: categoryRows(budgets, index, categories) }
 }
@@ -351,6 +360,173 @@ export function rolloverItems({
   })
 }
 
+// ---------------------------------------------------------------------------
+// Budgets view: month hero, unbudgeted spending, starter suggestions
+// ---------------------------------------------------------------------------
+
+export type BudgetHeroView = {
+  /** "November budget". */
+  title: string
+  /** `categories`: no overall budget, so the top-level category budgets add up (as on Home). */
+  source: 'overall' | 'categories'
+  /** Left to spend, or the overspend when `over`; unsigned. */
+  amount: bigint
+  over: boolean
+  /** "of ৳20,000 · 27 days left". */
+  limitLabel: string
+  percent: number
+  level: BudgetLevel
+  /** Share of the month passed (current month), for the pace tick. */
+  elapsedPercent: number | null
+  pace: { tone: PaceTone; label: string } | null
+  stats: { label: string; value: string }[]
+  rolloverLabel: string | null
+}
+
+function budgetHeroFor({
+  budgets,
+  index,
+  refs,
+  month,
+  today,
+}: {
+  budgets: Budget[]
+  index: SpendingIndex
+  refs: BudgetCategoryRef[]
+  month: Month
+  today: Today
+}): BudgetHeroView | null {
+  const limit = monthlyLimit(budgets, refs)
+  if (limit === null) return null
+  const overall = budgets.find((b) => b.categoryId === null)
+  const progress = budgetProgress(limit, index.total)
+  const over = progress.remaining < 0n
+  const current = month === today.month
+  const pace = current
+    ? monthPace({
+        limit,
+        spent: progress.spent,
+        daysInMonth: daysInMonth(month),
+        daysLeft: today.daysLeft,
+      })
+    : null
+  const daysLeft = `${today.daysLeft} ${today.daysLeft === 1 ? 'day' : 'days'} left`
+  const usedPercent = limit > 0n ? Number((progress.spent * 100n) / limit) : 0
+  const perDay = over ? 0n : progress.remaining / BigInt(Math.max(1, today.daysLeft))
+
+  return {
+    title: `${formatMonthName(month)} budget`,
+    source: overall ? 'overall' : 'categories',
+    amount: over ? -progress.remaining : progress.remaining,
+    over,
+    limitLabel: `of ${formatBdtWhole(limit)}${current ? ` · ${daysLeft}` : ''}`,
+    percent: progress.percent,
+    level: progress.level,
+    elapsedPercent: pace?.elapsedPercent ?? null,
+    pace: pace ? paceOf(pace.delta, limit) : null,
+    stats: current
+      ? [
+          { label: 'Daily for the rest', value: `${formatBdtWhole(perDay)} a day` },
+          { label: 'Spent so far', value: formatBdtWhole(progress.spent) },
+        ]
+      : [
+          { label: 'Spent', value: formatBdtWhole(progress.spent) },
+          { label: 'Budget used', value: `${usedPercent}%` },
+        ],
+    rolloverLabel:
+      overall && overall.rolloverBase !== 0n
+        ? `${formatSignedBdt(overall.rolloverBase)} carried over`
+        : null,
+  }
+}
+
+export type UnbudgetedItem = {
+  categoryId: string
+  name: string
+  icon: string
+  color: string
+  spentLabel: string
+  /** "Suggested ৳5,000" (F22); null without enough history. */
+  suggestionLabel: string | null
+  suggestedAmount: bigint | null
+}
+
+/**
+ * Top-level categories with spending this month that no budget covers, largest first. Spending
+ * in subcategories that have their own budget is left out of the parent's amount.
+ */
+function unbudgetedFor({
+  budgets,
+  index,
+  categories,
+  suggestions,
+}: {
+  budgets: Budget[]
+  index: SpendingIndex
+  categories: Categories
+  suggestions: readonly SuggestionView[]
+}): UnbudgetedItem[] {
+  const budgeted = new Set(budgets.flatMap((b) => (b.categoryId ? [b.categoryId] : [])))
+  const expense = categories.all.filter((c) => c.kind === 'expense')
+  const items: { item: UnbudgetedItem; amount: bigint }[] = []
+  for (const parent of expense) {
+    if (parent.parentId || parent.archived || budgeted.has(parent.id)) continue
+    const covered = expense
+      .filter((c) => c.parentId === parent.id && budgeted.has(c.id))
+      .reduce((sum, c) => sum + spentFor(index, c.id), 0n)
+    const amount = spentFor(index, parent.id) - covered
+    if (amount <= 0n) continue
+    const suggestion = suggestions.find((s) => s.categoryId === parent.id)
+    items.push({
+      amount,
+      item: {
+        categoryId: parent.id,
+        name: parent.name,
+        icon: parent.icon,
+        color: parent.color,
+        spentLabel: `${formatBdtWhole(amount)} spent`,
+        suggestionLabel: suggestion ? `Suggested ${formatBdtWhole(suggestion.amountBase)}` : null,
+        suggestedAmount: suggestion?.amountBase ?? null,
+      },
+    })
+  }
+  return items
+    .sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1))
+    .map((entry) => entry.item)
+}
+
+/** Suggestions shown inline while no category budget is set (top few; the sheet has all). */
+const STARTER_SUGGESTIONS = 3
+
+// ---------------------------------------------------------------------------
+// Budgets tab: Budgets | Reports
+// ---------------------------------------------------------------------------
+
+export type BudgetsTabView = 'budgets' | 'reports'
+
+export const BUDGETS_TAB_VIEWS: readonly { value: BudgetsTabView; label: string }[] = [
+  { value: 'budgets', label: 'Budgets' },
+  { value: 'reports', label: 'Reports' },
+]
+
+/**
+ * Which view of the Budgets tab is shown. The URL (?view=reports) is the only state, so Home's
+ * month tile can open Reports directly and the view survives a reload.
+ */
+export function useBudgetsTab() {
+  const router = useAppRouter()
+  const haptics = useHaptics()
+  const view: BudgetsTabView = useSearchParam('view') === 'reports' ? 'reports' : 'budgets'
+  return {
+    view,
+    setView: (next: BudgetsTabView) => {
+      if (next === view) return
+      haptics.tap()
+      router.replace(next === 'reports' ? ROUTES.reports : ROUTES.budgets)
+    },
+  }
+}
+
 /**
  * Everything the Budgets tab shows for the selected month (F18, F21, F22, F25): rows with budget
  * vs actual, the empty-month setup, the month-end rollover prompt and suggestions.
@@ -387,10 +563,8 @@ export function useBudgetsScreen() {
       spending.data.filter((r) => r.month === prevMonth),
       refs,
     )
-    const { overall, rows } = budgetRowsFor(budgets.data, index, cats)
-    const topLevelLimit = rows
-      .filter((r) => !cats.byId.get(r.key ?? '')?.parentId)
-      .reduce((sum, r) => sum + r.progress.limit, 0n)
+    const { rows } = budgetRowsFor(budgets.data, index, cats)
+    const hero = budgetHeroFor({ budgets: budgets.data, index, refs, month, today })
 
     const budgeted = new Set(budgets.data.map((b) => keyId(b.categoryId)))
     const suggestions: SuggestionView[] = suggestBudgets({
@@ -428,17 +602,33 @@ export function useBudgetsScreen() {
           })
         : []
 
+    const openSuggestions = suggestions.filter(
+      (s) => !budgeted.has(keyId(s.categoryId)) && !ignored.has(keyId(s.categoryId)),
+    )
+    const unbudgeted = unbudgetedFor({
+      budgets: budgets.data,
+      index,
+      categories: cats,
+      suggestions: openSuggestions,
+    })
+    const unbudgetedIds = new Set(unbudgeted.map((u) => u.categoryId))
+
     return {
-      overall,
+      hero,
       rows,
-      topLevelLimitLabel: topLevelLimit > 0n ? formatBdt(topLevelLimit) : null,
+      unbudgeted,
+      /** While no category budget is set: suggestions for categories not listed as unbudgeted. */
+      starterSuggestions:
+        rows.length === 0
+          ? openSuggestions
+              .filter((s) => s.categoryId !== null && !unbudgetedIds.has(s.categoryId))
+              .slice(0, STARTER_SUGGESTIONS)
+          : [],
       isEmpty: budgets.data.length === 0,
       copyable,
       suggestions,
       /** Suggestions for keys without a budget this month that weren't ignored. */
-      openSuggestions: suggestions.filter(
-        (s) => !budgeted.has(keyId(s.categoryId)) && !ignored.has(keyId(s.categoryId)),
-      ),
+      openSuggestions,
       rollover,
     }
   }, [
@@ -451,6 +641,7 @@ export function useBudgetsScreen() {
     prevMonth,
     offerRollover,
     ignored,
+    today,
   ])
 
   const draft = (

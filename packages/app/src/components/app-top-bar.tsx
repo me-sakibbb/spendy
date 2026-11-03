@@ -41,7 +41,8 @@ export function AppTopBar({ title, subtitle, action, showMonth }: AppTopBarProps
   )
 }
 
-function AppMonthSwitcher() {
+/** The shared month switcher (useSelectedMonth), also used under stack screen headers. */
+export function AppMonthSwitcher() {
   const { label, prev, next, canNext } = useSelectedMonth()
   return <MonthSwitcher label={label} onPrev={prev} onNext={next} nextDisabled={!canNext} />
 }

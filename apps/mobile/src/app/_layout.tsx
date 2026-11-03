@@ -33,6 +33,7 @@ export default function RootLayout() {
       onSignOut={signOutOfGoogle}
       randomBytes={getRandomBytes}
       haptics={haptics}
+      apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
       <RootNavigator />
       <StatusBar style="auto" />

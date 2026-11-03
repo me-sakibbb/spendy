@@ -6,6 +6,7 @@ import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
 import { ComingSoonTile, SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
+import { MonthTile } from './month-tile'
 import { useHomeScreen } from './hooks'
 import { QuickLog } from './quick-log'
 import { RecentActivity } from './recent'
@@ -65,13 +66,9 @@ export function HomeScreen() {
               </View>
             </Tile>
           </View>
-          <ComingSoonTile
-            className="flex-1"
-            icon="chart-pie"
-            title="This month"
-            description="Income, spending and savings rate."
-            feature="F23"
-          />
+          <View className="flex-1">
+            <MonthTile view={home.monthSummary} onPress={home.go.reports} />
+          </View>
         </View>
       </View>
 
