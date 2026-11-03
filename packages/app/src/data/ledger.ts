@@ -1,4 +1,12 @@
-import type { CategoryRule, EntryKind, TransactionKind } from '@spendy/core'
+import type {
+  CategoryRule,
+  CategorySpending,
+  DayKey,
+  EntryKind,
+  FeePreset,
+  Month,
+  TransactionKind,
+} from '@spendy/core'
 
 /**
  * Where shared hooks read and write the ledger. Web uses the Supabase implementation
@@ -37,6 +45,20 @@ export type LedgerTransaction = {
   updatedAt: string
   deleted: boolean
   tags: Tag[]
+  /** Links the legs of a transfer (out, in, fee). */
+  groupId: string | null
+  /**
+   * In lists, a transfer's other leg (the in leg on an out row, and the reverse). Null for
+   * everything else and on single-row reads.
+   */
+  peer: TransferPeer | null
+}
+
+export type TransferPeer = {
+  accountId: string
+  asset: string
+  /** Signed minor units of `asset`. */
+  amount: bigint
 }
 
 /** Activity filters (F9), already resolved to concrete ids and bounds. */
@@ -44,7 +66,7 @@ export type TransactionFilter = {
   /** ISO instants, `[start, end)`. */
   start: string
   end: string
-  kinds?: EntryKind[]
+  kinds?: TransactionKind[]
   /** Already expanded to include subcategories. */
   categoryIds?: string[]
   accountIds?: string[]
@@ -81,6 +103,39 @@ export type TransactionDraft = {
   updatedAt: string
 }
 
+/** The legs of one transfer group (F16, F17). Deleted legs are included, flagged. */
+export type Transfer = {
+  groupId: string
+  out: LedgerTransaction
+  in: LedgerTransaction
+  /** The live fee leg, if any. */
+  fee: LedgerTransaction | null
+}
+
+/** A whole transfer as written by the Add screen or its edit (F16, F17). */
+export type TransferDraft = {
+  groupId: string
+  /** Leg ids, used only when the legs are first written. */
+  outId: string
+  inId: string
+  feeId: string
+  fromAccountId: string
+  toAccountId: string
+  /** Unsigned minor units of the From account's asset. */
+  amount: bigint
+  /** Unsigned minor units of the To account's asset; equals `amount` for the same asset. */
+  receivedAmount: bigint
+  /** Unsigned minor units of the From account's asset; 0 for no fee. */
+  fee: bigint
+  /** The fee leg's note, e.g. the preset's name. Null for "Transfer fee". */
+  feeNote: string | null
+  occurredAt: string
+  note: string
+  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  /** Client time of this write; last write wins (system-design 6). */
+  updatedAt: string
+}
+
 export type QuickAddDefaults = {
   accountId: string | null
   /** Most recently used category ids per kind, newest first. */
@@ -101,6 +156,41 @@ export type CategoryDraft = {
 /** Fields that can change after creation (F14). `color` is ignored for subcategories. */
 export type CategoryChanges = { name: string; icon: string; color: string }
 
+/** A month's budget (F18): one per category, or the overall budget (`categoryId` null). */
+export type Budget = {
+  id: string
+  month: Month
+  categoryId: string | null
+  /** BDT poisha. */
+  amountBase: bigint
+  /** Accepted carry-over from last month (F21), signed BDT poisha. */
+  rolloverBase: bigint
+  source: BudgetSource
+  updatedAt: string
+}
+
+export type BudgetSource = 'manual' | 'suggestion'
+
+/** A budget as set by the budget sheet, copied from last month or accepted from a suggestion. */
+export type BudgetDraft = {
+  /** Used only when the budget is first created. */
+  id: string
+  categoryId: string | null
+  /** Unsigned BDT poisha. */
+  amountBase: bigint
+  source: BudgetSource
+}
+
+/** A month-end carry-over choice (F21). `amountBase` is the signed leftover the server computed. */
+export type RolloverDecision = {
+  fromMonth: Month
+  categoryId: string | null
+  amountBase: bigint
+  accepted: boolean
+}
+
+export type RolloverChoice = { categoryId: string | null; accepted: boolean }
+
 export const TRANSACTION_PAGE_SIZE = 50
 
 export type LedgerRepository = {
@@ -114,6 +204,15 @@ export type LedgerRepository = {
   saveTransaction(draft: TransactionDraft): Promise<boolean>
   deleteTransaction(id: string, updatedAt: string): Promise<boolean>
   restoreTransaction(id: string, updatedAt: string): Promise<boolean>
+  /** Null when the group doesn't exist or isn't the user's. */
+  getTransfer(groupId: string): Promise<Transfer | null>
+  /** False when a newer edit exists or the transfer was deleted (last write wins). */
+  saveTransfer(draft: TransferDraft): Promise<boolean>
+  /** Deletes every live leg; restore brings back exactly those. */
+  deleteTransfer(groupId: string, updatedAt: string): Promise<boolean>
+  restoreTransfer(groupId: string, updatedAt: string): Promise<boolean>
+  /** Active transfer fee presets from the catalog (F17), in catalog order. */
+  listFeePresets(): Promise<FeePreset[]>
   /** All live categories (archived included, flagged), in display order. */
   listCategories(): Promise<Category[]>
   createCategory(draft: CategoryDraft): Promise<void>
@@ -130,4 +229,18 @@ export type LedgerRepository = {
   findCategoryRules(patterns: string[]): Promise<CategoryRule[]>
   /** Files a saved note's keywords under the category it was saved with (F15 learning). */
   learnCategoryRules(patterns: string[], categoryId: string, usedAt: string): Promise<void>
+  /** A month's live budgets. */
+  listBudgets(month: Month): Promise<Budget[]>
+  /** Sets budgets of one month in one write; a removed budget is revived. Last write wins. */
+  saveBudgets(month: Month, drafts: BudgetDraft[], updatedAt: string): Promise<void>
+  /** False when it was already removed or has a newer edit. */
+  deleteBudget(id: string, updatedAt: string): Promise<boolean>
+  /** Spending (expenses + fees) per month and category, months `from` through `to`. */
+  listSpending(from: Month, to: Month): Promise<CategorySpending[]>
+  /** Spending (expenses + fees) on one Dhaka day. */
+  daySpending(day: DayKey): Promise<bigint>
+  /** Rollover choices already made for a finished month. */
+  listRolloverDecisions(fromMonth: Month): Promise<RolloverDecision[]>
+  /** Carries (or skips) a finished month's leftovers into the next month's budgets. */
+  decideRollovers(fromMonth: Month, choices: RolloverChoice[], updatedAt: string): Promise<void>
 }

@@ -2,8 +2,8 @@ import {
   amountInputSchema,
   dayKey,
   dayStart,
-  ENTRY_KIND_LABELS,
-  ENTRY_KINDS,
+  ACTIVITY_KIND_LABELS,
+  ACTIVITY_KINDS,
   formatDayHeading,
   monthRange,
   parseAmount,
@@ -64,7 +64,7 @@ export function useFilterEditor(tagQuery: string) {
 
   return {
     state,
-    kindOptions: ENTRY_KINDS.map((kind) => ({ kind, label: ENTRY_KIND_LABELS[kind] })),
+    kindOptions: ACTIVITY_KINDS.map((kind) => ({ kind, label: ACTIVITY_KIND_LABELS[kind] })),
     toggleKind: (kind: string) => filters.toggle('kinds', kind),
     accounts: accounts.data ?? [],
     toggleAccount: (id: string) => filters.toggle('accountIds', id),

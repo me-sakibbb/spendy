@@ -36,6 +36,33 @@ export function isEntryKind(kind: string): kind is EntryKind {
   return (ENTRY_KINDS as readonly string[]).includes(kind)
 }
 
+/** Legs written together by upsert_transfer (F16, F17), sharing one `group_id`. */
+export const TRANSFER_KINDS = ['transfer_out', 'transfer_in', 'fee'] as const
+export type TransferKind = (typeof TRANSFER_KINDS)[number]
+
+export function isTransferKind(kind: string): kind is TransferKind {
+  return (TRANSFER_KINDS as readonly string[]).includes(kind)
+}
+
+/** What the user picks in the Add screen's type control and the Activity type filter. */
+export const ACTIVITY_KINDS = ['expense', 'income', 'transfer'] as const
+export type ActivityKind = (typeof ACTIVITY_KINDS)[number]
+
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
+  ...ENTRY_KIND_LABELS,
+  transfer: 'Transfer',
+}
+
+/**
+ * Ledger kinds behind each Activity type filter. Fees are spending (system-design 4.4), so
+ * they show under Expense.
+ */
+export const ACTIVITY_KIND_LEDGER_KINDS: Record<ActivityKind, readonly TransactionKind[]> = {
+  expense: ['expense', 'fee'],
+  income: ['income'],
+  transfer: ['transfer_out', 'transfer_in'],
+}
+
 /** Ledger amounts are signed: expenses take money out of the account (system-design 4.4). */
 export function signedAmount(kind: EntryKind, amount: bigint): bigint {
   const magnitude = amount < 0n ? -amount : amount
@@ -69,8 +96,17 @@ export function normalizeTags(tags: readonly string[]): string[] {
   return result
 }
 
-/** Expense and income can't be dated in the future; the server allows the same 5 min skew. */
+/** Ledger entries can't be dated in the future; the server allows the same 5 min skew. */
 export const FUTURE_SKEW_MS = 5 * 60_000
+
+const occurredAtSchema = z
+  .date()
+  .refine((d) => d.getTime() <= Date.now() + FUTURE_SKEW_MS, 'Date can’t be in the future')
+
+const typedAmountSchema = amountInputSchema.refine(
+  (v) => v.replaceAll(',', '') !== '',
+  'Enter an amount',
+)
 
 /**
  * Quick add / edit (F8, F9). The amount is a typed decimal; it's parsed against the account's
@@ -78,14 +114,12 @@ export const FUTURE_SKEW_MS = 5 * 60_000
  */
 export const transactionFormSchema = z.object({
   kind: z.enum(ENTRY_KINDS),
-  amount: amountInputSchema.refine((v) => v.replaceAll(',', '') !== '', 'Enter an amount'),
+  amount: typedAmountSchema,
   // guid, not uuid: default categories get md5-derived ids (seed_user_categories), which are
   // valid Postgres uuids but not RFC version 4/7, and z.uuid() checks the version.
   accountId: z.guid('Pick an account'),
   categoryId: z.guid('Pick a category'),
-  occurredAt: z
-    .date()
-    .refine((d) => d.getTime() <= Date.now() + FUTURE_SKEW_MS, 'Date can’t be in the future'),
+  occurredAt: occurredAtSchema,
   note: z
     .string()
     .trim()
@@ -103,3 +137,26 @@ export const transactionFormSchema = z.object({
 
 export type TransactionFormInput = z.input<typeof transactionFormSchema>
 export type TransactionFormValues = z.output<typeof transactionFormSchema>
+
+/**
+ * Transfer add / edit (F16, F17). Amounts are typed decimals parsed against each account's scale
+ * on submit. `receivedAmount` only matters when the accounts' assets differ; `fee` is in the
+ * From account's asset and may be empty (no fee). The note is optional.
+ */
+export const transferFormSchema = z
+  .object({
+    fromAccountId: z.guid('Pick an account'),
+    toAccountId: z.guid('Pick an account'),
+    amount: typedAmountSchema,
+    receivedAmount: amountInputSchema,
+    fee: amountInputSchema,
+    occurredAt: occurredAtSchema,
+    note: z.string().trim().max(MAX_NOTE_LENGTH, `Use at most ${MAX_NOTE_LENGTH} characters`),
+  })
+  .refine((v) => v.fromAccountId !== v.toAccountId, {
+    path: ['toAccountId'],
+    message: 'Pick a different account',
+  })
+
+export type TransferFormInput = z.input<typeof transferFormSchema>
+export type TransferFormValues = z.output<typeof transferFormSchema>

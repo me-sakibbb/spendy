@@ -61,7 +61,9 @@ must follow it; change this document first when the design changes.
   budgets and safe-to-spend use `base_amount`, so they never change when rates move (decision:
   rate at transaction time).
 - **No cross-currency transactions.** A transaction's amount is always in its account's asset.
-  USD spending goes through a USD account (decision 2026-10-25).
+  USD spending goes through a USD account (decision 2026-10-25). Transfers (F16) may join accounts
+  of different assets: each leg stays in its own account's asset, the user enters both the sent and
+  the received amount, and each leg gets its own `base_amount` (decision 2026-11-03).
 - **Rates** are stored as `numeric(30,12)` (exact decimals); money never is.
 - **Time.** Timestamps are `timestamptz`. Days and months are computed in `Asia/Dhaka`.
   Budget months are calendar months.
@@ -97,8 +99,12 @@ cloud_ai_enabled, onboarding_completed_at, created_at, updated_at)`. Created by 
 - **assets** `(code, kind ('fiat'|'crypto'), scale, name, binance_symbol)`.
 - **asset_templates** `(id, name, type, icon, color, default_asset, sort_order, active)` (F7).
   `type`: `cash | mobile_wallet | bank | crypto_exchange | custom`.
-- **fee_presets** `(id, template_id, name, kind ('fixed'|'percent'|'tiered'), params jsonb, asset)`
-  (F17). `params`: fixed `{amount}`; percent `{bps, min?, max?}`; tiered `[{up_to, amount?, bps?}]`.
+- **fee_presets** `(id, template_id, name, kind ('fixed'|'percent'|'tiered'), params jsonb, asset,
+sort_order, active)` (F17). Money values are minor units of `asset` as strings, percentages exact
+  decimal strings (1.395% can't be whole basis points): fixed `{amount}`; percent
+  `{percent, min?, max?}`; tiered `[{up_to?, amount | percent}]` (first tier whose inclusive `up_to`
+  covers the amount, else the last). `valid_fee_params` checks the shape. Seeded with bKash, Nagad
+  and Rocket cash-out rates; the transfer form offers the From account's template's presets.
 - **default_categories** `(id, parent_id, kind, name, icon, color, sort_order, system_key)` (F13).
 - **fx_rates** `(base, quote, rate, source, fetched_at)` and **crypto_prices**
   `(symbol, price_usdt, fetched_at)`. Written only by Edge Functions.
@@ -177,8 +183,10 @@ Rules:
   cost in proportion and writes `realized_pnl_base`. Recomputed by the server in `occurred_at` order
   when back-dated rows arrive through sync.
 - Expense, income and fee rows need a category of the matching kind (`fee` uses an expense
-  category). Expense and income rows can't be dated in the future (`occurred_at ≤ now()`, with
-  5 minutes of clock skew allowed).
+  category; transfer fees use the user's `fees` system category). Expense, income, transfer and
+  fee rows can't be dated in the future (`occurred_at ≤ now()`, with 5 minutes of clock skew
+  allowed). `transfer_out` and `fee` amounts are negative, `transfer_in` positive, and transfer
+  legs always carry a `group_id` (`check_transfer_leg`).
 - **tags** `(id, user_id, name)`, unique per user ignoring case, and **transaction_tags**
   `(transaction_id, tag_id, user_id)` with primary key `(transaction_id, tag_id)`. Both carry the
   user-table columns (timestamps, `deleted_at`, `server_seq`) so they sync like any other row.
@@ -197,22 +205,48 @@ rate_to_base?, source, updated_at)`: inserts or updates one expense/income row a
   `sync_push` (6) reuses it.
 - `delete_transaction(id, updated_at)` / `restore_transaction(id, updated_at)`: soft delete and
   undo, with the same last-write-wins check.
+- `upsert_transfer(group_id, out_id, in_id, fee_id, from_account_id, to_account_id, amount,
+received_amount, fee_amount, occurred_at, note, updated_at, fee_note?, from_rate?, to_rate?,
+source)` (F16, F17): writes the out leg, the in leg and (fee > 0) a fee leg on the From account
+  in one transaction. Same asset: received equals amount. The note is optional; the fee leg's note
+  is the preset name or "Transfer fee". Last write wins on the out leg; an edit to fee 0
+  soft-deletes the fee leg, a later fee revives it.
+- `delete_transfer(group_id, updated_at)` / `restore_transfer(group_id, updated_at)`: soft delete
+  every live leg with one `deleted_at`; restore brings back exactly the legs with that `deleted_at`.
 - `quick_add_defaults()`: the last used account and the most recently used categories per kind
   (F8 smart defaults), read from the ledger so every device agrees.
 
 Activity lists come from `list_transactions(start, end, filters…, cursor)`, paged by the keyset
-`(occurred_at desc, id desc)` (50 per page); note search uses a trigram index.
+`(occurred_at desc, id desc)` (50 per page); note search uses a trigram index. A transfer is one
+row: its out leg with the in leg as `peer_*`, or the in leg (out leg as peer) when the account
+filter matches only the destination. Fee legs are ordinary rows; the Expense type filter includes
+them.
 
 ### 4.5 Budgets
 
 - **budgets** `(id, user_id, month (date, 1st), category_id? (null = overall), amount_base,
-rollover_base, source ('manual'|'suggestion'))`, unique per `(user_id, month, category_id)` (F18).
+rollover_base, source ('manual'|'suggestion'))`, one row per `(user_id, month, category_id)`
+  including removed ones (nulls not distinct), so setting a removed budget again revives its row
+  and keeps its accepted rollover (F18). Month and category are fixed after creation
+  (`check_budget`); a category budget needs a live expense category. Effective limit =
+  `amount_base + rollover_base`. Amounts are BDT poisha.
+- **Each month has its own budgets.** Nothing is copied automatically: an empty month offers
+  "Copy last month", "Use suggestions" (F22) or "Start blank". Writes go through
+  `upsert_budgets(month, items[{id, category_id, amount, source}], updated_at)` (one or many,
+  last write wins per row) and `delete_budget(id, updated_at)` (soft delete; undo re-sets it).
 - Budgets can be set at any level. A parent's actual includes its subcategories; a subcategory
   budget is tracked separately and also counts inside its parent. The UI warns when children's
-  budgets add up to more than the parent's.
-- **rollover_decisions** `(user_id, from_month, category_id, amount_base, accepted)` (F21). Nothing
-  rolls over without an accepted decision.
-- **budget_alert_log** `(user_id, budget_id, threshold (80|100), sent_at)`, so each alert fires once (F20).
+  budgets add up to more than the parent's. Actual = expense + fee rows (`budget_spent`).
+- **rollover_decisions** `(user_id, from_month, category_id, amount_base, accepted)` (F21), one per
+  finished month and budget key. Nothing rolls over without an accepted decision. On the current
+  month, once its budgets exist, the Budgets tab lists last month's budgets that have a budget
+  this month: each leftover (positive) or overspend (negative) can be carried or skipped.
+  `decide_rollovers(from_month, items[{category_id, accepted}], updated_at)` computes the leftover
+  on the server and sets the next month's matching budget's `rollover_base` to it.
+- **budget_alert_log** `(user_id, budget_id, threshold (80|100), created_at, sent_at?)`, unique per
+  budget and threshold, so each alert fires once (F20). Triggers on the ledger and on budgets queue
+  a row (`sent_at` null) when the current month's spending reaches a threshold; the push job
+  (system-design 8) sends and stamps them. Raising a budget later doesn't re-arm an alert.
 
 ### 4.6 Recurring, loans, contacts
 
@@ -244,6 +278,9 @@ Maintained by triggers in the same transaction as the ledger write:
 - **daily_totals** `(user_id, day, category_id, kind, total_base)`: daily summary, heatmap (F40).
 - **monthly_totals** `(user_id, month, category_id, kind, total_base)`: reports (F23-F26),
   budgets vs actual, suggestions (F22).
+- `total_base` is the signed sum of live rows' `base_amount` (spending negative), keyed by Dhaka
+  day/month. Only `expense`, `income` and `fee` rows (the kinds that carry a category) are
+  aggregated; interest kinds join with F43. Clients can only read them.
 
 Reports read these tables, never scan the ledger.
 
@@ -255,7 +292,8 @@ the server must compute (alerts, summaries).
 - **Safe to spend today (F19).** With overall budget `B` (+ accepted rollover), spending before
   today `S`, spending today `T` and days left including today `D`:
   `daily_allowance = (B − S) / D`, `safe_today = daily_allowance − T`.
-  The allowance is fixed for the day, so the number only moves when the user spends. Below zero,
+  The allowance is fixed for the day, so the number only moves when the user spends. Rounded
+  down to the poisha; the Home card recalculates at Dhaka midnight. Below zero,
   the home card shows the overspend and tomorrow's reduced allowance. Without an overall budget,
   the sum of top-level category budgets is used; with no budgets, the card asks the user to set one.
 - **Net worth (F6).** Sum of `account_balances` valued in BDT (fiat via latest FX, crypto via
@@ -263,8 +301,11 @@ the server must compute (alerts, summaries).
   repaying never change it.
 - **Fees (F17).** `fee(amount, preset)` handles fixed, percent (with min/max) and tiered presets,
   rounding half-up to the minor unit.
-- **Budget suggestions (F22).** Median of the last 3-6 complete months per category, rounded to a
-  sensible step (৳50/৳100/৳500 by size).
+- **Budget suggestions (F22).** Median of the complete months before the budget month, at most 6
+  and starting from the user's first month with spending (so one month of history is enough).
+  Months without spending in a category count as zero; a zero median gives no suggestion.
+  Overall and top-level categories (including their subcategories) only. Rounded half up to
+  ৳50 below ৳2,000, ৳100 below ৳10,000, else ৳500. Each is accepted, edited or ignored.
 
 ## 6. Offline sync (Android)
 
@@ -358,3 +399,13 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-01 | Category kind/parent fixed after creation; system ones never archived      |
 | 2026-11-01 | Subcategories use parent color; archiving a parent archives its children   |
 | 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)          |
+| 2026-11-03 | Transfers may cross currencies; user enters sent and received amounts      |
+| 2026-11-03 | Transfer fee is a `fee` leg on the From account under Fees & Charges       |
+| 2026-11-03 | Fee presets use decimal percentages; users pick a preset or type the fee   |
+| 2026-11-03 | Transfer note is optional; transfers can't be future-dated                 |
+| 2026-11-03 | Activity shows one row per transfer plus its fee row; either edits all     |
+| 2026-11-03 | Budgets are per month; an empty month offers copy, suggestions or blank    |
+| 2026-11-03 | Rollover offers leftovers and overspends, chosen per budget, on the server |
+| 2026-11-03 | Suggestions need 1+ complete month (median of up to 6); top-level only     |
+| 2026-11-03 | Budget alerts are queued in SQL now; push delivery and daily summary later |
+| 2026-11-03 | Budgets and safe-to-spend are shown in BDT (base amounts)                  |

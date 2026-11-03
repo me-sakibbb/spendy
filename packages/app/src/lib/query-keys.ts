@@ -1,3 +1,5 @@
+import type { DayKey, Month } from '@spendy/core'
+
 import type { TransactionFilter } from '../data/ledger'
 
 /** TanStack Query keys. User-scoped keys include the user id so accounts never share cache. */
@@ -5,6 +7,7 @@ export const queryKeys = {
   profile: (userId: string | undefined) => ['profile', userId] as const,
   accounts: (userId: string | undefined) => ['accounts', userId] as const,
   assetTemplates: ['asset-templates'] as const,
+  feePresets: ['fee-presets'] as const,
   rates: ['rates'] as const,
   preferencesDraft: ['preferences-draft'] as const,
   categories: (userId: string | undefined) => ['categories', userId] as const,
@@ -24,4 +27,16 @@ export const queryKeys = {
     ] as const,
   transaction: (userId: string | undefined, id: string | undefined) =>
     ['transactions', userId, 'detail', id] as const,
+  transfer: (userId: string | undefined, groupId: string | undefined) =>
+    ['transactions', userId, 'transfer', groupId] as const,
+  /** Prefix of every budget, spending total and rollover query (F18-F22). */
+  budgetsAll: (userId: string | undefined) => ['budgets', userId] as const,
+  budgets: (userId: string | undefined, month: Month) =>
+    ['budgets', userId, 'month', month] as const,
+  spending: (userId: string | undefined, from: Month, to: Month) =>
+    ['budgets', userId, 'spending', from, to] as const,
+  daySpending: (userId: string | undefined, day: DayKey) =>
+    ['budgets', userId, 'day', day] as const,
+  rollovers: (userId: string | undefined, fromMonth: Month) =>
+    ['budgets', userId, 'rollovers', fromMonth] as const,
 }

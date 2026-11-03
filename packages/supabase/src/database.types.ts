@@ -218,6 +218,91 @@ export type Database = {
         }
         Relationships: []
       }
+      budget_alert_log: {
+        Row: {
+          budget_id: string
+          created_at: string
+          id: number
+          sent_at: string | null
+          threshold: number
+          user_id: string
+        }
+        Insert: {
+          budget_id: string
+          created_at?: string
+          id?: never
+          sent_at?: string | null
+          threshold: number
+          user_id: string
+        }
+        Update: {
+          budget_id?: string
+          created_at?: string
+          id?: never
+          sent_at?: string | null
+          threshold?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_alert_log_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      budgets: {
+        Row: {
+          amount_base: number
+          category_id: string | null
+          created_at: string
+          deleted_at: string | null
+          id: string
+          month: string
+          rollover_base: number
+          server_seq: number
+          source: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_base: number
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          month: string
+          rollover_base?: number
+          server_seq: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          amount_base?: number
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          month?: string
+          rollover_base?: number
+          server_seq?: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budgets_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           archived_at: string | null
@@ -342,6 +427,41 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_totals: {
+        Row: {
+          category_id: string
+          day: string
+          kind: string
+          total_base: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          category_id: string
+          day: string
+          kind: string
+          total_base?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category_id?: string
+          day?: string
+          kind?: string
+          total_base?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "daily_totals_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       default_categories: {
         Row: {
           color: string
@@ -383,6 +503,60 @@ export type Database = {
           },
         ]
       }
+      fee_presets: {
+        Row: {
+          active: boolean
+          asset: string
+          created_at: string
+          id: string
+          kind: string
+          name: string
+          params: Json
+          sort_order: number
+          template_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          asset: string
+          created_at?: string
+          id?: string
+          kind: string
+          name: string
+          params: Json
+          sort_order?: number
+          template_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          asset?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          name?: string
+          params?: Json
+          sort_order?: number
+          template_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fee_presets_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "fee_presets_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "asset_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fx_rates: {
         Row: {
           base: string
@@ -406,6 +580,41 @@ export type Database = {
           source?: string
         }
         Relationships: []
+      }
+      monthly_totals: {
+        Row: {
+          category_id: string
+          kind: string
+          month: string
+          total_base: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          category_id: string
+          kind: string
+          month: string
+          total_base?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category_id?: string
+          kind?: string
+          month?: string
+          total_base?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "monthly_totals_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -439,6 +648,53 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      rollover_decisions: {
+        Row: {
+          accepted: boolean
+          amount_base: number
+          category_id: string | null
+          created_at: string
+          deleted_at: string | null
+          from_month: string
+          id: string
+          server_seq: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          accepted: boolean
+          amount_base: number
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          from_month: string
+          id?: string
+          server_seq: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          accepted?: boolean
+          amount_base?: number
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          from_month?: string
+          id?: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rollover_decisions_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tags: {
         Row: {
@@ -606,11 +862,25 @@ export type Database = {
     }
     Functions: {
       base_rate: { Args: { p_asset: string }; Returns: number }
+      budget_spent: {
+        Args: { p_category_id: string; p_month: string; p_user_id: string }
+        Returns: number
+      }
       bump_account_balance: {
         Args: {
           p_account_id: string
           p_asset: string
           p_delta: number
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      bump_totals: {
+        Args: {
+          p_at: string
+          p_category_id: string
+          p_delta: number
+          p_kind: string
           p_user_id: string
         }
         Returns: undefined
@@ -650,10 +920,24 @@ export type Database = {
         }
         Returns: string
       }
+      decide_rollovers: {
+        Args: { p_from_month: string; p_items: Json; p_updated_at: string }
+        Returns: undefined
+      }
+      delete_budget: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       delete_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      delete_transfer: {
+        Args: { p_group_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      dhaka_day: { Args: { p_at: string }; Returns: string }
+      dhaka_month: { Args: { p_at: string }; Returns: string }
       invoke_refresh_rates: { Args: { p_only: string }; Returns: undefined }
       is_admin: { Args: never; Returns: boolean }
       learn_category_rules: {
@@ -681,15 +965,23 @@ export type Database = {
           asset: string
           base_amount: string
           category_id: string
+          group_id: string
           id: string
           kind: string
           note: string
           occurred_at: string
+          peer_account_id: string
+          peer_amount: string
+          peer_asset: string
           rate_to_base: string
           source: string
           tags: Json
           updated_at: string
         }[]
+      }
+      queue_budget_alerts: {
+        Args: { p_category_id: string; p_user_id: string }
+        Returns: undefined
       }
       quick_add_defaults: {
         Args: never
@@ -708,8 +1000,16 @@ export type Database = {
       }
       reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
+      resolve_rate_to_base: {
+        Args: { p_asset: string; p_rate: string }
+        Returns: number
+      }
       restore_transaction: {
         Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_transfer: {
+        Args: { p_group_id: string; p_updated_at: string }
         Returns: boolean
       }
       seed_user_categories: { Args: { p_user_id: string }; Returns: undefined }
@@ -734,6 +1034,10 @@ export type Database = {
         Args: { p_color: string; p_icon: string; p_id: string; p_name: string }
         Returns: undefined
       }
+      upsert_budgets: {
+        Args: { p_items: Json; p_month: string; p_updated_at: string }
+        Returns: undefined
+      }
       upsert_transaction: {
         Args: {
           p_account_id: string
@@ -748,6 +1052,31 @@ export type Database = {
           p_tags: string[]
           p_updated_at: string
         }
+        Returns: boolean
+      }
+      upsert_transfer: {
+        Args: {
+          p_amount: string
+          p_fee_amount: string
+          p_fee_id: string
+          p_fee_note?: string
+          p_from_account_id: string
+          p_from_rate?: string
+          p_group_id: string
+          p_in_id: string
+          p_note: string
+          p_occurred_at: string
+          p_out_id: string
+          p_received_amount: string
+          p_source?: string
+          p_to_account_id: string
+          p_to_rate?: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
+      valid_fee_params: {
+        Args: { p_kind: string; p_params: Json }
         Returns: boolean
       }
     }

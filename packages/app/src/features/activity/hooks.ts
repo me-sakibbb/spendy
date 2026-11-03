@@ -7,6 +7,7 @@ import {
   formatMoney,
   formatTime,
   isEntryKind,
+  isTransferKind,
 } from '@spendy/core'
 import { useMemo, useState } from 'react'
 
@@ -16,6 +17,7 @@ import { useCategories, type Categories } from '../categories/hooks'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useDeleteTransaction, useTransactionList } from '../transactions/hooks'
+import { useDeleteTransfer } from '../transfers/hooks'
 import type { AmountTone } from './amount-tone'
 import { useActivityQuery } from './filters'
 
@@ -34,12 +36,44 @@ export type ActivityItem =
       icon: string
       /** Category color; none for rows without a category. */
       color?: string
-      /** Expense and income can be edited; adjustments etc. are owned by other features. */
+      /** Expense, income and transfers can be edited; adjustments etc. belong to other features. */
       editable: boolean
     }
 
 const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
   adjustment: { title: 'Balance adjustment', icon: 'scale' },
+  transfer_out: { title: 'Transfer', icon: 'arrow-left-right' },
+  transfer_in: { title: 'Transfer', icon: 'arrow-left-right' },
+  fee: { title: 'Transfer fee', icon: 'receipt-text' },
+}
+
+/** The transfer's direction as account names, e.g. "bKash → Cash"; null for other rows. */
+function transferRoute(t: LedgerTransaction, accounts: Account[]) {
+  if (t.kind !== 'transfer_out' && t.kind !== 'transfer_in') return null
+  const name = (id: string | undefined) =>
+    accounts.find((a) => a.id === id)?.name ?? 'Unknown account'
+  const [fromId, toId] =
+    t.kind === 'transfer_out' ? [t.accountId, t.peer?.accountId] : [t.peer?.accountId, t.accountId]
+  return `${name(fromId)} → ${name(toId)}`
+}
+
+/** The other side of a cross-currency transfer, e.g. "Received ৳12,245.00"; null otherwise. */
+function peerAmountLabel(t: LedgerTransaction, accounts: Account[]) {
+  if (!t.peer || t.peer.asset === t.asset) return null
+  const scale = assetScale(
+    accounts.find((a) => a.id === t.peer?.accountId),
+    t.peer.asset,
+  )
+  return `${t.kind === 'transfer_out' ? 'Received' : 'Sent'} ${formatMoney(
+    t.peer.amount < 0n ? -t.peer.amount : t.peer.amount,
+    t.peer.asset,
+    scale,
+  )}`
+}
+
+/** Transfer and fee legs are edited and deleted as one group (F16). */
+function isGroupRow(t: LedgerTransaction) {
+  return isTransferKind(t.kind) && t.groupId !== null
 }
 
 /** Decimals of the asset a row moved, from the account that holds it. */
@@ -67,19 +101,28 @@ function toRow(
   const other = NON_ENTRY_TITLES[t.kind]
   const name = category?.name ?? other?.title ?? 'Transaction'
   const note = t.note?.trim()
+  const route = transferRoute(t, accounts)
 
   return {
     type: 'row',
     key: t.id,
     id: t.id,
-    title: note || name,
-    subtitle: [note ? name : null, account?.name].filter(Boolean).join(' · '),
+    title: note || route || name,
+    subtitle: route
+      ? [note ? route : 'Transfer', peerAmountLabel(t, accounts)].filter(Boolean).join(' · ')
+      : [note ? name : null, account?.name].filter(Boolean).join(' · '),
     time: formatTime(t.occurredAt),
     amountLabel: signedLabel(t.amount, t.asset, scale),
-    tone: t.kind === 'income' ? 'income' : t.kind === 'expense' ? 'expense' : 'neutral',
+    // Fees are spending (system-design 4.4), so they read like expenses.
+    tone:
+      t.kind === 'income'
+        ? 'income'
+        : t.kind === 'expense' || t.kind === 'fee'
+          ? 'expense'
+          : 'neutral',
     icon: category?.icon ?? other?.icon ?? 'receipt',
     color: category?.color,
-    editable: entry,
+    editable: entry || isGroupRow(t),
   }
 }
 
@@ -105,6 +148,8 @@ export type TransactionDetails = {
   icon: string
   color?: string
   accountName: string
+  /** The other side of a cross-currency transfer. */
+  peerAmountLabel: string | null
   dateLabel: string
   tags: string[]
   sourceLabel: string
@@ -135,7 +180,8 @@ function toDetails(
     categoryLabel: category ? (parent ? `${parent.name} › ${category.name}` : category.name) : null,
     icon: row.icon,
     color: row.color,
-    accountName: account?.name ?? 'Unknown account',
+    accountName: transferRoute(t, accounts) ?? account?.name ?? 'Unknown account',
+    peerAmountLabel: peerAmountLabel(t, accounts),
     dateLabel: `${formatDayHeading(dayKey(t.occurredAt))}, ${formatTime(t.occurredAt)}`,
     tags: t.tags.map((tag) => tag.name),
     sourceLabel: SOURCE_LABELS[t.source] ?? t.source,
@@ -151,16 +197,25 @@ export function useActivity() {
   const categories = useCategories()
   const router = useAppRouter()
   const deletion = useDeleteTransaction()
+  const transferDeletion = useDeleteTransfer()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const selected = useMemo(() => {
+  const selectedTransaction = useMemo(() => {
     if (!selectedId) return null
     for (const page of list.data?.pages ?? []) {
       const t = page.items.find((item) => item.id === selectedId)
-      if (t) return toDetails(t, accounts.data ?? [], categories.data)
+      if (t) return t
     }
     return null
-  }, [selectedId, list.data, accounts.data, categories.data])
+  }, [selectedId, list.data])
+
+  const selected = useMemo(
+    () =>
+      selectedTransaction
+        ? toDetails(selectedTransaction, accounts.data ?? [], categories.data)
+        : null,
+    [selectedTransaction, accounts.data, categories.data],
+  )
 
   const items = useMemo<ActivityItem[]>(() => {
     const result: ActivityItem[] = []
@@ -200,9 +255,12 @@ export function useActivity() {
       router.push(ROUTES.transaction(selectedId))
     },
     deleteSelected: () => {
-      if (!selectedId) return
+      const t = selectedTransaction
+      if (!t) return
       setSelectedId(null)
-      deletion.remove(selectedId).catch(() => {})
+      const removal =
+        isGroupRow(t) && t.groupId ? transferDeletion.remove(t.groupId) : deletion.remove(t.id)
+      removal.catch(() => {})
     },
   }
 }

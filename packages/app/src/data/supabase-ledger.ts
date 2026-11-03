@@ -1,18 +1,28 @@
-import type { EntryKind, TransactionKind } from '@spendy/core'
+import {
+  feePresetRuleSchema,
+  monthDate,
+  monthOfDate,
+  type CategorySpending,
+  type EntryKind,
+  type FeePreset,
+  type TransactionKind,
+} from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
 
 import {
   TRANSACTION_PAGE_SIZE,
+  type BudgetSource,
   type Category,
   type LedgerRepository,
   type LedgerTransaction,
   type Tag,
+  type TransferPeer,
 } from './ledger'
 
 // Money columns are cast to text so bigint never passes through a JS number (T1).
 const TRANSACTION_COLUMNS = `
   id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text, category_id,
-  occurred_at, note, source, updated_at, deleted_at,
+  occurred_at, note, source, updated_at, deleted_at, group_id,
   tags:transaction_tags(deleted_at, tag:tags(id, name, deleted_at))
 `
 
@@ -37,9 +47,23 @@ type ListRow = {
   note: string | null
   source: string
   updated_at: string
+  group_id: string | null
 }
 
-function toTransaction(row: ListRow, tags: Tag[], deleted: boolean): LedgerTransaction {
+type DetailRow = ListRow & {
+  deleted_at: string | null
+  tags: {
+    deleted_at: string | null
+    tag: { id: string; name: string; deleted_at: string | null }
+  }[]
+}
+
+function toTransaction(
+  row: ListRow,
+  tags: Tag[],
+  deleted: boolean,
+  peer: TransferPeer | null = null,
+): LedgerTransaction {
   return {
     id: row.id,
     kind: row.kind as TransactionKind,
@@ -55,8 +79,24 @@ function toTransaction(row: ListRow, tags: Tag[], deleted: boolean): LedgerTrans
     updatedAt: row.updated_at,
     deleted,
     tags,
+    groupId: row.group_id,
+    peer,
   }
 }
+
+function fromDetailRow(row: DetailRow): LedgerTransaction {
+  const tags = row.tags
+    .filter((t) => !t.deleted_at && !t.tag.deleted_at)
+    .map((t) => ({ id: t.tag.id, name: t.tag.name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return toTransaction(row, tags, Boolean(row.deleted_at))
+}
+
+/** Kinds that count as spending against budgets (system-design 4.4). */
+const SPENDING_KINDS = ['expense', 'fee']
+
+/** PostgREST returns at most this many rows per request; aggregates are read in pages of it. */
+const MAX_ROWS = 1000
 
 /** Escapes LIKE wildcards so a typed prefix matches literally. */
 function likePrefix(query: string) {
@@ -83,7 +123,20 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_limit: TRANSACTION_PAGE_SIZE,
       })
       if (error) throw error
-      const items = data.map((row) => toTransaction(row, toTags(row.tags), false))
+      const items = data.map((row) =>
+        toTransaction(
+          row,
+          toTags(row.tags),
+          false,
+          row.peer_account_id && row.peer_asset && row.peer_amount
+            ? {
+                accountId: row.peer_account_id,
+                asset: row.peer_asset,
+                amount: BigInt(row.peer_amount),
+              }
+            : null,
+        ),
+      )
       const last = items.at(-1)
       return {
         items,
@@ -101,12 +154,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         .eq('id', id)
         .maybeSingle()
       if (error) throw error
-      if (!data) return null
-      const tags = data.tags
-        .filter((t) => !t.deleted_at && !t.tag.deleted_at)
-        .map((t) => ({ id: t.tag.id, name: t.tag.name }))
-        .sort((a, b) => a.name.localeCompare(b.name))
-      return toTransaction(data, tags, Boolean(data.deleted_at))
+      return data ? fromDetailRow(data) : null
     },
 
     async saveTransaction(draft) {
@@ -143,6 +191,88 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       })
       if (error) throw error
       return data
+    },
+
+    async getTransfer(groupId) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select(TRANSACTION_COLUMNS)
+        .eq('group_id', groupId)
+        .in('kind', ['transfer_out', 'transfer_in', 'fee'])
+      if (error) throw error
+      const legs = data.map(fromDetailRow)
+      const out = legs.find((l) => l.kind === 'transfer_out')
+      const inLeg = legs.find((l) => l.kind === 'transfer_in')
+      if (!out || !inLeg) return null
+      return {
+        groupId,
+        out,
+        in: inLeg,
+        fee: legs.find((l) => l.kind === 'fee' && !l.deleted) ?? null,
+      }
+    },
+
+    async saveTransfer(draft) {
+      const { data, error } = await supabase.rpc('upsert_transfer', {
+        p_group_id: draft.groupId,
+        p_out_id: draft.outId,
+        p_in_id: draft.inId,
+        p_fee_id: draft.feeId,
+        p_from_account_id: draft.fromAccountId,
+        p_to_account_id: draft.toAccountId,
+        p_amount: draft.amount.toString(),
+        p_received_amount: draft.receivedAmount.toString(),
+        p_fee_amount: draft.fee.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note,
+        p_updated_at: draft.updatedAt,
+        p_fee_note: draft.feeNote ?? undefined,
+        p_source: draft.source,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteTransfer(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_transfer', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreTransfer(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_transfer', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async listFeePresets() {
+      const { data, error } = await supabase
+        .from('fee_presets')
+        .select('id, template_id, name, kind, params, asset')
+        .eq('active', true)
+        .order('sort_order')
+        .order('name')
+      if (error) throw error
+      // Rows the client can't read (a future kind, bad params) are skipped, never guessed at.
+      return data.flatMap((row): FeePreset[] => {
+        const rule = feePresetRuleSchema.safeParse({ kind: row.kind, params: row.params })
+        if (!rule.success) return []
+        return [
+          {
+            ...rule.data,
+            id: row.id,
+            templateId: row.template_id,
+            name: row.name,
+            asset: row.asset,
+          },
+        ]
+      })
     },
 
     async listCategories() {
@@ -242,6 +372,111 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_patterns: patterns,
         p_category_id: categoryId,
         p_used_at: usedAt,
+      })
+      if (error) throw error
+    },
+
+    async listBudgets(month) {
+      const { data, error } = await supabase
+        .from('budgets')
+        .select(
+          'id, month, category_id, amount_base::text, rollover_base::text, source, updated_at',
+        )
+        .eq('month', monthDate(month))
+        .is('deleted_at', null)
+      if (error) throw error
+      return data.map((row) => ({
+        id: row.id,
+        month: monthOfDate(row.month),
+        categoryId: row.category_id,
+        amountBase: BigInt(row.amount_base),
+        rolloverBase: BigInt(row.rollover_base),
+        source: row.source as BudgetSource,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async saveBudgets(month, drafts, updatedAt) {
+      const { error } = await supabase.rpc('upsert_budgets', {
+        p_month: monthDate(month),
+        p_items: drafts.map((d) => ({
+          id: d.id,
+          category_id: d.categoryId,
+          amount: d.amountBase.toString(),
+          source: d.source,
+        })),
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+    },
+
+    async deleteBudget(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_budget', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async listSpending(from, to) {
+      // Expense and fee rows of one category are summed into one spending figure.
+      const totals = new Map<string, CategorySpending>()
+      for (let offset = 0; ; offset += MAX_ROWS) {
+        const { data, error } = await supabase
+          .from('monthly_totals')
+          .select('month, category_id, total_base::text')
+          .gte('month', monthDate(from))
+          .lte('month', monthDate(to))
+          .in('kind', SPENDING_KINDS)
+          .order('month')
+          .order('category_id')
+          .order('kind')
+          .range(offset, offset + MAX_ROWS - 1)
+        if (error) throw error
+        for (const row of data) {
+          const month = monthOfDate(row.month)
+          const key = `${month}|${row.category_id}`
+          const spent = -BigInt(row.total_base)
+          const current = totals.get(key)
+          if (current) current.spentBase += spent
+          else totals.set(key, { month, categoryId: row.category_id, spentBase: spent })
+        }
+        if (data.length < MAX_ROWS) break
+      }
+      return [...totals.values()].filter((t) => t.spentBase !== 0n)
+    },
+
+    async daySpending(day) {
+      const { data, error } = await supabase
+        .from('daily_totals')
+        .select('total_base::text')
+        .eq('day', day)
+        .in('kind', SPENDING_KINDS)
+      if (error) throw error
+      return data.reduce((sum, row) => sum - BigInt(row.total_base), 0n)
+    },
+
+    async listRolloverDecisions(fromMonth) {
+      const { data, error } = await supabase
+        .from('rollover_decisions')
+        .select('from_month, category_id, amount_base::text, accepted')
+        .eq('from_month', monthDate(fromMonth))
+        .is('deleted_at', null)
+      if (error) throw error
+      return data.map((row) => ({
+        fromMonth: monthOfDate(row.from_month),
+        categoryId: row.category_id,
+        amountBase: BigInt(row.amount_base),
+        accepted: row.accepted,
+      }))
+    },
+
+    async decideRollovers(fromMonth, choices, updatedAt) {
+      const { error } = await supabase.rpc('decide_rollovers', {
+        p_from_month: monthDate(fromMonth),
+        p_items: choices.map((c) => ({ category_id: c.categoryId, accepted: c.accepted })),
+        p_updated_at: updatedAt,
       })
       if (error) throw error
     },

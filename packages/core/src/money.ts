@@ -75,6 +75,26 @@ function parseRate(rate: string) {
   return { numerator: BigInt(whole + fraction), scale: fraction.length }
 }
 
+/**
+ * Major units of the received asset per one major unit of the sent asset, e.g. $100 sent and
+ * ৳12,245 received -> "122.45". At most `decimals` places, trailing zeros dropped. Null unless
+ * both amounts are positive.
+ */
+export function impliedRate(
+  sent: bigint,
+  sentScale: number,
+  received: bigint,
+  receivedScale: number,
+  decimals = 4,
+): string | null {
+  if (sent <= 0n || received <= 0n) return null
+  const scaled = divRound(
+    received * 10n ** BigInt(sentScale + decimals),
+    sent * 10n ** BigInt(receivedScale),
+  )
+  return formatMinorUnits(scaled, decimals).replace(/\.?0+$/, '')
+}
+
 /** Multiplies two decimal-string rates exactly, e.g. a coin's USDT price by USD/BDT. */
 export function multiplyRates(a: string, b: string): string {
   const scale = 12

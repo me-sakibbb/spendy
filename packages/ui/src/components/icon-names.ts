@@ -50,6 +50,7 @@ export const ICON_NAMES = [
   'rotate-ccw',
   // Interface
   'arrow-left',
+  'arrow-left-right',
   'chevron-right',
   'chevron-up',
   'chevron-down',

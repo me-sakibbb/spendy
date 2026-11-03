@@ -7,6 +7,7 @@ import {
   formatMinorUnits,
   formatMoney,
   formatTypedAmount,
+  impliedRate,
   multiplyRates,
   parseAmount,
   toTypedAmount,
@@ -158,5 +159,19 @@ describe('toTypedAmount', () => {
     expect(toTypedAmount(-125050n, 2)).toBe('1250.5')
     expect(toTypedAmount(125000n, 2)).toBe('1250')
     expect(toTypedAmount(5n, 0)).toBe('5')
+  })
+})
+
+describe('impliedRate', () => {
+  it('gives received major units per sent major unit', () => {
+    expect(impliedRate(10000n, 2, 1224500n, 2)).toBe('122.45')
+    expect(impliedRate(1224500n, 2, 10000n, 2)).toBe('0.0082')
+    expect(impliedRate(10000n, 2, 100000000n, 6)).toBe('1')
+    expect(impliedRate(10000n, 2, 1000000n, 2)).toBe('100')
+  })
+
+  it('is null without two positive amounts', () => {
+    expect(impliedRate(0n, 2, 100n, 2)).toBeNull()
+    expect(impliedRate(100n, 2, 0n, 2)).toBeNull()
   })
 })

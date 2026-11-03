@@ -3,9 +3,11 @@
 
 export * from './accounts'
 export * from './auth'
+export * from './budgets'
 export * from './categories'
 export * from './categorize'
 export * from './constants'
+export * from './fees'
 export * from './money'
 export * from './month'
 export * from './net-worth'

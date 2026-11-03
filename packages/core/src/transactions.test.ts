@@ -5,7 +5,9 @@ import {
   signedAmount,
   toBaseAmount,
   transactionFormSchema,
+  transferFormSchema,
   type TransactionFormInput,
+  type TransferFormInput,
 } from './transactions'
 
 describe('signedAmount', () => {
@@ -88,5 +90,34 @@ describe('transactionFormSchema', () => {
     expect(transactionFormSchema.safeParse({ ...valid, tags: ['x'.repeat(31)] }).success).toBe(
       false,
     )
+  })
+})
+
+const transfer: TransferFormInput = {
+  fromAccountId: '0190f5c2-3b4a-7c1d-8e2f-0a1b2c3d4e5f',
+  toAccountId: '0190f5c2-3b4a-7c1d-8e2f-0a1b2c3d4e61',
+  amount: '1,000',
+  receivedAmount: '',
+  fee: '18.50',
+  occurredAt: new Date(Date.now() - 60_000),
+  note: '  ',
+}
+
+describe('transferFormSchema', () => {
+  it('accepts a transfer with an empty note', () => {
+    expect(transferFormSchema.parse(transfer).note).toBe('')
+  })
+
+  it('needs two different accounts and an amount', () => {
+    expect(
+      transferFormSchema.safeParse({ ...transfer, toAccountId: transfer.fromAccountId }).success,
+    ).toBe(false)
+    expect(transferFormSchema.safeParse({ ...transfer, amount: '' }).success).toBe(false)
+    expect(transferFormSchema.safeParse({ ...transfer, fee: 'x' }).success).toBe(false)
+  })
+
+  it('rejects future dates beyond the clock skew', () => {
+    const future = new Date(Date.now() + 10 * 60_000)
+    expect(transferFormSchema.safeParse({ ...transfer, occurredAt: future }).success).toBe(false)
   })
 })

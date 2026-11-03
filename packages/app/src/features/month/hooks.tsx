@@ -1,5 +1,14 @@
-import { currentMonth, formatMonthLabel, shiftMonth, type Month } from '@spendy/core'
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import {
+  currentMonth,
+  dayKey,
+  daysLeftInMonth,
+  formatMonthLabel,
+  msUntilNextDay,
+  shiftMonth,
+  type DayKey,
+  type Month,
+} from '@spendy/core'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 type SelectedMonth = {
   month: Month
@@ -35,4 +44,29 @@ export function useSelectedMonth() {
   const value = useContext(SelectedMonthContext)
   if (!value) throw new Error('useSelectedMonth must be used inside <SpendyProvider>')
   return value
+}
+
+export type Today = {
+  day: DayKey
+  month: Month
+  /** Days left in the month, today included. */
+  daysLeft: number
+}
+
+function readToday(): Today {
+  const now = new Date()
+  return { day: dayKey(now), month: currentMonth(now), daysLeft: daysLeftInMonth(now) }
+}
+
+/** Today in Dhaka; re-renders at midnight so day-based numbers (safe-to-spend) recalculate. */
+export function useToday(): Today {
+  const [today, setToday] = useState(readToday)
+
+  useEffect(() => {
+    // +1s so the timer never fires a hair before midnight and reads the old day.
+    const timer = setTimeout(() => setToday(readToday()), msUntilNextDay() + 1000)
+    return () => clearTimeout(timer)
+  }, [today.day])
+
+  return today
 }

@@ -135,3 +135,32 @@ export function dayStart(day: DayKey): Date {
   const [year = 0, mm = 1, dd = 1] = day.split('-').map(Number)
   return dhakaMidnight(year, mm - 1, dd)
 }
+
+/** Number of days in a month, e.g. 30 for "2026-11". */
+export function daysInMonth(month: Month): number {
+  const { year, monthIndex } = parseMonth(month)
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
+}
+
+/** Days left in the current Dhaka month, today included (safe-to-spend divisor, F19). */
+export function daysLeftInMonth(now: Date = new Date()): number {
+  const d = dhakaDate(now)
+  return daysInMonth(currentMonth(now)) - d.getUTCDate() + 1
+}
+
+/** A month as the SQL `date` of its 1st, e.g. "2026-11" -> "2026-11-01". */
+export function monthDate(month: Month): string {
+  return `${month}-01`
+}
+
+/** The month of a SQL `date` (or `YYYY-MM-DD` day), e.g. "2026-11-01" -> "2026-11". */
+export function monthOfDate(date: string): Month {
+  return date.slice(0, 7) as Month
+}
+
+/** Milliseconds until the next Dhaka midnight, for refreshing day-based numbers. */
+export function msUntilNextDay(now: Date = new Date()): number {
+  const d = dhakaDate(now)
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1)
+  return next - d.getTime()
+}

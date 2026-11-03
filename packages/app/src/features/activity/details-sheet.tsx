@@ -13,7 +13,10 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** A transaction's details (F9), opened from Activity; Edit and Delete for expense/income. */
+/**
+ * A transaction's details (F9), opened from Activity; Edit and Delete for expense/income and
+ * transfers (a transfer's fee row edits and deletes the whole transfer).
+ */
 export function TransactionDetailsSheet({
   details,
   onClose,
@@ -56,6 +59,9 @@ export function TransactionDetailsSheet({
               <DetailRow label="Category" value={details.categoryLabel} />
             ) : null}
             <DetailRow label="Account" value={details.accountName} />
+            {details.peerAmountLabel ? (
+              <DetailRow label="Other side" value={details.peerAmountLabel} />
+            ) : null}
             <DetailRow label="Date" value={details.dateLabel} />
             <DetailRow label="Added" value={details.sourceLabel} />
           </View>

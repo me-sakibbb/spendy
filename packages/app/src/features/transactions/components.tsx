@@ -11,6 +11,7 @@ import {
   TagInput,
   Text,
 } from '@spendy/ui'
+import { ACTIVITY_KIND_LABELS, ACTIVITY_KINDS, type ActivityKind } from '@spendy/core'
 import type { ReactNode } from 'react'
 import { ScrollView, View } from 'react-native'
 
@@ -19,18 +20,84 @@ import { FormInput } from '../../components/form-input'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
 import { CategoryChip, CategoryChipGroups } from '../categories/components'
+import type { Account } from '../accounts/hooks'
 import { KIND_OPTIONS, type TransactionEditor } from './form-hooks'
+
+const ACTIVITY_KIND_OPTIONS = ACTIVITY_KINDS.map((kind) => ({
+  value: kind,
+  label: ACTIVITY_KIND_LABELS[kind],
+}))
+
+/**
+ * The Add screen's type switch. With Transfer (F16) it offers all three types; edits only switch
+ * between expense and income.
+ */
+export function TypeControl({
+  value,
+  onChange,
+  withTransfer,
+}: {
+  value: ActivityKind
+  onChange: (kind: ActivityKind) => void
+  withTransfer: boolean
+}) {
+  return (
+    <SegmentedControl
+      label="Type"
+      options={withTransfer ? ACTIVITY_KIND_OPTIONS : KIND_OPTIONS}
+      value={value}
+      onChange={onChange}
+    />
+  )
+}
+
+/** A horizontal row of account chips for picking one account. */
+export function AccountChips({
+  accounts,
+  selectedId,
+  onPick,
+}: {
+  accounts: Account[]
+  selectedId: string
+  onPick: (id: string) => void
+}) {
+  if (accounts.length === 0) {
+    return <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
+  }
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+      {accounts.map((account) => (
+        <Chip
+          key={account.id}
+          label={account.name}
+          selected={account.id === selectedId}
+          onPress={() => onPick(account.id)}
+          leading={
+            <AccountMark
+              icon={account.icon}
+              color={account.color}
+              className="h-6 w-6 rounded-full"
+            />
+          }
+        />
+      ))}
+    </ScrollView>
+  )
+}
 
 /** Quick add (F8) and edit (F9) form body; all state comes from useTransactionEditor. */
 export function TransactionForm({
   title,
   headerAction,
   onBack,
+  onTransfer,
   editor,
 }: {
   title: string
   headerAction?: ReactNode
   onBack?: () => void
+  /** Offers Transfer in the type switch (Add screen only). */
+  onTransfer?: () => void
   editor: TransactionEditor
 }) {
   const { errors } = editor.form.formState
@@ -53,11 +120,10 @@ export function TransactionForm({
         <LoadingBlock />
       ) : (
         <>
-          <SegmentedControl
-            label="Type"
-            options={KIND_OPTIONS}
+          <TypeControl
             value={editor.kind}
-            onChange={editor.setKind}
+            withTransfer={Boolean(onTransfer)}
+            onChange={(kind) => (kind === 'transfer' ? onTransfer?.() : editor.setKind(kind))}
           />
 
           <View className="items-center gap-1 py-2">
@@ -98,31 +164,11 @@ export function TransactionForm({
           />
 
           <Field label="Account" error={errors.accountId?.message}>
-            {editor.accountOptions.length === 0 ? (
-              <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
-            ) : (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerClassName="gap-2"
-              >
-                {editor.accountOptions.map((account) => (
-                  <Chip
-                    key={account.id}
-                    label={account.name}
-                    selected={account.id === editor.accountId}
-                    onPress={() => editor.pickAccount(account.id)}
-                    leading={
-                      <AccountMark
-                        icon={account.icon}
-                        color={account.color}
-                        className="h-6 w-6 rounded-full"
-                      />
-                    }
-                  />
-                ))}
-              </ScrollView>
-            )}
+            <AccountChips
+              accounts={editor.accountOptions}
+              selectedId={editor.accountId}
+              onPick={editor.pickAccount}
+            />
           </Field>
 
           <Field
