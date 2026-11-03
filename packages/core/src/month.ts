@@ -76,6 +76,21 @@ export function dayKey(at: Date | string): DayKey {
   return `${d.getUTCFullYear()}-${mm}-${dd}`
 }
 
+/** `day` moved by `delta` calendar days (negative goes back). */
+export function shiftDay(day: DayKey, delta: number): DayKey {
+  const [year = 0, mm = 1, dd = 1] = day.split('-').map(Number)
+  const d = new Date(Date.UTC(year, mm - 1, dd + delta))
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const date = String(d.getUTCDate()).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${m}-${date}`
+}
+
+/** Short weekday of a Dhaka day, e.g. "Tue". */
+export function formatWeekdayShort(day: DayKey): string {
+  const [year = 0, mm = 1, dd = 1] = day.split('-').map(Number)
+  return WEEKDAY_SHORT[new Date(Date.UTC(year, mm - 1, dd)).getUTCDay()] ?? ''
+}
+
 /** UTC instant of Dhaka midnight at the start of a calendar day. */
 function dhakaMidnight(year: number, monthIndex: number, day: number) {
   return new Date(Date.UTC(year, monthIndex, day) - DHAKA_OFFSET_MS)

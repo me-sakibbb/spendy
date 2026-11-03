@@ -73,6 +73,12 @@ export const ICON_NAMES = [
   'calendar',
   'tag',
   'trash',
+  'eye',
+  'eye-off',
+  'calendar-clock',
+  'hand-coins',
+  'target',
+  'lightbulb',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]

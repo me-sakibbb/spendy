@@ -3,6 +3,7 @@ import {
   monthDate,
   monthOfDate,
   type CategorySpending,
+  type DayKey,
   type EntryKind,
   type FeePreset,
   type TransactionKind,
@@ -455,6 +456,30 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         .in('kind', SPENDING_KINDS)
       if (error) throw error
       return data.reduce((sum, row) => sum - BigInt(row.total_base), 0n)
+    },
+
+    async listDaySpending(from, to) {
+      // One row per day, category and kind; summed per day.
+      const totals = new Map<DayKey, bigint>()
+      for (let offset = 0; ; offset += MAX_ROWS) {
+        const { data, error } = await supabase
+          .from('daily_totals')
+          .select('day, category_id, kind, total_base::text')
+          .gte('day', from)
+          .lte('day', to)
+          .in('kind', SPENDING_KINDS)
+          .order('day')
+          .order('category_id')
+          .order('kind')
+          .range(offset, offset + MAX_ROWS - 1)
+        if (error) throw error
+        for (const row of data) {
+          const day = row.day as DayKey
+          totals.set(day, (totals.get(day) ?? 0n) - BigInt(row.total_base))
+        }
+        if (data.length < MAX_ROWS) break
+      }
+      return [...totals].map(([day, spentBase]) => ({ day, spentBase }))
     },
 
     async listRolloverDecisions(fromMonth) {

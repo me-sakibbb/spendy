@@ -21,6 +21,8 @@ import { useDeleteTransfer } from '../transfers/hooks'
 import type { AmountTone } from './amount-tone'
 import { useActivityQuery } from './filters'
 
+export type ActivityRowItem = Extract<ActivityItem, { type: 'row' }>
+
 export type ActivityItem =
   | { type: 'day'; key: string; label: string }
   | {
@@ -93,7 +95,7 @@ function toRow(
   t: LedgerTransaction,
   accounts: Account[],
   categories: Categories | undefined,
-): Extract<ActivityItem, { type: 'row' }> {
+): ActivityRowItem {
   const account = accounts.find((a) => a.id === t.accountId)
   const scale = assetScale(account, t.asset)
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
@@ -189,10 +191,21 @@ function toDetails(
   }
 }
 
-/** Activity tab (F9): the filtered list as day headings and rows, loaded page by page. */
-export function useActivity() {
-  const { filter, chips, rangeActive } = useActivityQuery()
-  const list = useTransactionList(filter)
+/** Transaction rows for lists, with category and account names resolved. */
+export function useTransactionRows(transactions: readonly LedgerTransaction[]) {
+  const accounts = useAccounts()
+  const categories = useCategories()
+  return useMemo(
+    () => transactions.map((t) => toRow(t, accounts.data ?? [], categories.data)),
+    [transactions, accounts.data, categories.data],
+  )
+}
+
+/**
+ * The details sheet over a list of loaded transactions (F9): open by id, then edit or delete.
+ * Activity and Home both use it.
+ */
+export function useTransactionDetails(transactions: readonly LedgerTransaction[]) {
   const accounts = useAccounts()
   const categories = useCategories()
   const router = useAppRouter()
@@ -200,14 +213,10 @@ export function useActivity() {
   const transferDeletion = useDeleteTransfer()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const selectedTransaction = useMemo(() => {
-    if (!selectedId) return null
-    for (const page of list.data?.pages ?? []) {
-      const t = page.items.find((item) => item.id === selectedId)
-      if (t) return t
-    }
-    return null
-  }, [selectedId, list.data])
+  const selectedTransaction = useMemo(
+    () => (selectedId ? (transactions.find((t) => t.id === selectedId) ?? null) : null),
+    [selectedId, transactions],
+  )
 
   const selected = useMemo(
     () =>
@@ -217,35 +226,7 @@ export function useActivity() {
     [selectedTransaction, accounts.data, categories.data],
   )
 
-  const items = useMemo<ActivityItem[]>(() => {
-    const result: ActivityItem[] = []
-    let currentDay: string | null = null
-    for (const page of list.data?.pages ?? []) {
-      for (const t of page.items) {
-        const day = dayKey(t.occurredAt)
-        if (day !== currentDay) {
-          currentDay = day
-          result.push({ type: 'day', key: `day:${day}`, label: formatDayHeading(day) })
-        }
-        result.push(toRow(t, accounts.data ?? [], categories.data))
-      }
-    }
-    return result
-  }, [list.data, accounts.data, categories.data])
-
   return {
-    items,
-    chips,
-    rangeActive,
-    hasFilters: chips.length > 0 || filter.search !== '',
-    isPending: list.isPending,
-    isError: list.isError,
-    refetch: () => void list.refetch(),
-    loadMore: () => {
-      if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage()
-    },
-    isLoadingMore: list.isFetchingNextPage,
-    /** Details sheet: opened by tapping a row. */
     selected,
     openDetails: (id: string) => setSelectedId(id),
     closeDetails: () => setSelectedId(null),
@@ -262,5 +243,48 @@ export function useActivity() {
         isGroupRow(t) && t.groupId ? transferDeletion.remove(t.groupId) : deletion.remove(t.id)
       removal.catch(() => {})
     },
+  }
+}
+
+/** Activity tab (F9): the filtered list as day headings and rows, loaded page by page. */
+export function useActivity() {
+  const { filter, chips, rangeActive } = useActivityQuery()
+  const list = useTransactionList(filter)
+  const transactions = useMemo(
+    () => (list.data?.pages ?? []).flatMap((page) => page.items),
+    [list.data],
+  )
+  const rows = useTransactionRows(transactions)
+  const details = useTransactionDetails(transactions)
+
+  const items = useMemo<ActivityItem[]>(() => {
+    const result: ActivityItem[] = []
+    let currentDay: string | null = null
+    transactions.forEach((t, i) => {
+      const day = dayKey(t.occurredAt)
+      if (day !== currentDay) {
+        currentDay = day
+        result.push({ type: 'day', key: `day:${day}`, label: formatDayHeading(day) })
+      }
+      const row = rows[i]
+      if (row) result.push(row)
+    })
+    return result
+  }, [transactions, rows])
+
+  return {
+    items,
+    chips,
+    rangeActive,
+    hasFilters: chips.length > 0 || filter.search !== '',
+    isPending: list.isPending,
+    isError: list.isError,
+    refetch: () => void list.refetch(),
+    loadMore: () => {
+      if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage()
+    },
+    isLoadingMore: list.isFetchingNextPage,
+    /** Details sheet: opened by tapping a row. */
+    ...details,
   }
 }

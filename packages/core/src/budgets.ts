@@ -139,6 +139,36 @@ export function safeToSpend({
   }
 }
 
+export type MonthPaceInput = {
+  limit: bigint
+  /** Spent this month so far, today included. */
+  spent: bigint
+  daysInMonth: number
+  /** Days left in the month including today (as safe-to-spend uses). */
+  daysLeft: number
+}
+
+export type MonthPace = {
+  /** Even-pace spending by the end of today: `limit × elapsed / days`, rounded down. */
+  expected: bigint
+  /** `expected − spent`: positive is under pace, negative over. */
+  delta: bigint
+  /** Share of the month passed by the end of today, 0-100. */
+  elapsedPercent: number
+}
+
+/** Spending against an even pace through the month (Home pace strip). */
+export function monthPace({ limit, spent, daysInMonth, daysLeft }: MonthPaceInput): MonthPace {
+  const days = Math.max(1, daysInMonth)
+  const elapsed = Math.min(days, Math.max(1, days - daysLeft + 1))
+  const expected = floorDiv(limit * BigInt(elapsed), BigInt(days))
+  return {
+    expected,
+    delta: expected - spent,
+    elapsedPercent: Math.round((elapsed / days) * 100),
+  }
+}
+
 /** One budget row as far as limits go. */
 export type BudgetLimit = {
   categoryId: BudgetKey

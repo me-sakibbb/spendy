@@ -66,6 +66,12 @@ import {
   Wrench,
   X,
   Zap,
+  Eye,
+  EyeOff,
+  CalendarClock,
+  HandCoins,
+  Target,
+  Lightbulb,
   type LucideIcon,
 } from 'lucide-react-native'
 import { cssInterop } from 'nativewind'
@@ -73,6 +79,12 @@ import { cssInterop } from 'nativewind'
 import { isIconName, type IconName, type IconProps } from './icon-names'
 
 const ICONS: Record<IconName, LucideIcon> = {
+  eye: Eye,
+  'eye-off': EyeOff,
+  'calendar-clock': CalendarClock,
+  'hand-coins': HandCoins,
+  target: Target,
+  lightbulb: Lightbulb,
   wallet: Wallet,
   smartphone: Smartphone,
   landmark: Landmark,

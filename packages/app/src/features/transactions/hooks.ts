@@ -6,11 +6,20 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query'
 
-import type { LedgerTransaction, TransactionFilter, TransactionPage } from '../../data/ledger'
+import type { EntryKind } from '@spendy/core'
+
+import type {
+  Category,
+  LedgerTransaction,
+  QuickAddDefaults,
+  TransactionFilter,
+  TransactionPage,
+} from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useLedger } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
+import type { Categories } from '../categories/hooks'
 import { useToast } from '../toast/toast'
 
 /**
@@ -123,4 +132,22 @@ export function useDeleteTransaction() {
   })
 
   return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
+/**
+ * Most recently used categories of a kind that are still live, else the top-level ones, for
+ * quick add's chips and Home's quick log (F8).
+ */
+export function quickCategories(
+  categories: Categories | undefined,
+  defaults: QuickAddDefaults | undefined,
+  kind: EntryKind,
+  count: number,
+): Category[] {
+  const groups = categories?.groups[kind] ?? []
+  const liveById = new Map(groups.flatMap((g) => [g.parent, ...g.children]).map((c) => [c.id, c]))
+  const recent = (defaults?.recentCategoryIds[kind] ?? [])
+    .map((id) => liveById.get(id))
+    .filter((c): c is Category => Boolean(c))
+  return (recent.length > 0 ? recent : groups.map((g) => g.parent)).slice(0, count)
 }

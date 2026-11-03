@@ -41,6 +41,6 @@ export function SpendyProvider({ children, ...services }: SpendyProviderProps) {
   )
 }
 
-export { useLedger, useServices, useSupabase } from './services'
-export type { DeviceStorage, GoogleSignInResult, PlatformServices } from './services'
+export { useHaptics, useLedger, useServices, useSupabase } from './services'
+export type { DeviceStorage, GoogleSignInResult, Haptics, PlatformServices } from './services'
 export type { LedgerRepository } from '../data/ledger'

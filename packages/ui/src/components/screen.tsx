@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native'
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { cn } from '../lib/utils'
@@ -14,13 +14,23 @@ type ScreenProps = {
    * must not sit inside a ScrollView. Children then fill the column without padding.
    */
   scroll?: boolean
+  /** Pull to refresh on the scrolling screen (Android; ignored on web). */
+  refreshing?: boolean
+  onRefresh?: () => void
 }
 
 /**
  * Full-height screen with safe areas, keyboard avoidance and the 20px gutter.
  * Content is capped to a phone-sized column on wide web screens.
  */
-function Screen({ children, footer, className, scroll = true }: ScreenProps) {
+function Screen({
+  children,
+  footer,
+  className,
+  scroll = true,
+  refreshing = false,
+  onRefresh,
+}: ScreenProps) {
   return (
     <SafeAreaView className="bg-background flex-1">
       <KeyboardAvoidingView
@@ -32,6 +42,11 @@ function Screen({ children, footer, className, scroll = true }: ScreenProps) {
             className="flex-1"
             contentContainerClassName="grow"
             keyboardShouldPersistTaps="handled"
+            refreshControl={
+              onRefresh ? (
+                <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+              ) : undefined
+            }
           >
             <View className={cn('w-full max-w-md flex-1 self-center px-5 py-6', className)}>
               {children}

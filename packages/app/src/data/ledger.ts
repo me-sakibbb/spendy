@@ -191,6 +191,8 @@ export type RolloverDecision = {
 
 export type RolloverChoice = { categoryId: string | null; accepted: boolean }
 
+export type DaySpending = { day: DayKey; spentBase: bigint }
+
 export const TRANSACTION_PAGE_SIZE = 50
 
 export type LedgerRepository = {
@@ -239,6 +241,8 @@ export type LedgerRepository = {
   listSpending(from: Month, to: Month): Promise<CategorySpending[]>
   /** Spending (expenses + fees) on one Dhaka day. */
   daySpending(day: DayKey): Promise<bigint>
+  /** Spending per Dhaka day, `from` through `to`; days without spending are left out. */
+  listDaySpending(from: DayKey, to: DayKey): Promise<DaySpending[]>
   /** Rollover choices already made for a finished month. */
   listRolloverDecisions(fromMonth: Month): Promise<RolloverDecision[]>
   /** Carries (or skips) a finished month's leftovers into the next month's budgets. */

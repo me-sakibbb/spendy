@@ -4,6 +4,7 @@ export const ROUTES = {
   activity: '/activity',
   activityFilters: '/activity/filters',
   add: '/add',
+  addWithCategory: (categoryId: string) => `/add?category=${encodeURIComponent(categoryId)}`,
   budgets: '/budgets',
   money: '/money',
   settings: '/settings',

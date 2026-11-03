@@ -10,6 +10,8 @@ export const queryKeys = {
   feePresets: ['fee-presets'] as const,
   rates: ['rates'] as const,
   preferencesDraft: ['preferences-draft'] as const,
+  /** Device-only Home setting (hide amounts), per device not per user. */
+  hideAmounts: ['device', 'hideAmounts'] as const,
   categories: (userId: string | undefined) => ['categories', userId] as const,
   tags: (userId: string | undefined, query: string) => ['tags', userId, query] as const,
   quickAddDefaults: (userId: string | undefined) => ['quick-add-defaults', userId] as const,
@@ -37,6 +39,8 @@ export const queryKeys = {
     ['budgets', userId, 'spending', from, to] as const,
   daySpending: (userId: string | undefined, day: DayKey) =>
     ['budgets', userId, 'day', day] as const,
+  daySpendingRange: (userId: string | undefined, from: DayKey, to: DayKey) =>
+    ['budgets', userId, 'days', from, to] as const,
   rollovers: (userId: string | undefined, fromMonth: Month) =>
     ['budgets', userId, 'rollovers', fromMonth] as const,
 }

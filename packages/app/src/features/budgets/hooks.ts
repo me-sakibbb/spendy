@@ -24,7 +24,13 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
-import type { Budget, BudgetDraft, Category, RolloverChoice } from '../../data/ledger'
+import type {
+  Budget,
+  BudgetDraft,
+  Category,
+  RolloverChoice,
+  RolloverDecision,
+} from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useLedger, useServices } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
@@ -36,6 +42,11 @@ import { useToast } from '../toast/toast'
 /** Budgets are kept in BDT (system-design 3: they use base amounts). */
 export function formatBdt(amount: bigint) {
   return formatMoney(amount, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
+}
+
+/** Whole taka for compact labels, e.g. "৳1,240" (poisha dropped, display only). */
+export function formatBdtWhole(amount: bigint) {
+  return formatBdt(amount - (amount % 100n)).replace(/\.00$/, '')
 }
 
 /** Signed amount with an explicit +/−, e.g. "+৳2,300.00". */
@@ -87,7 +98,7 @@ export function useDaySpending(day: DayKey) {
   })
 }
 
-function useRolloverDecisions(fromMonth: Month, enabled: boolean) {
+export function useRolloverDecisions(fromMonth: Month, enabled: boolean) {
   const ledger = useLedger()
   const userId = useSession().session?.user.id
 
@@ -289,6 +300,57 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
   return rows
 }
 
+/** The overall row and category rows of a month's budgets, with budget vs actual (F25). */
+export function budgetRowsFor(budgets: Budget[], index: SpendingIndex, categories: Categories) {
+  const overallBudget = budgets.find((b) => b.categoryId === null)
+  const overall = overallBudget
+    ? toRow(overallBudget, index, undefined, { subtitle: null, nested: false, overflowLabel: null })
+    : null
+  return { overall, rows: categoryRows(budgets, index, categories) }
+}
+
+/**
+ * Last month's leftovers still waiting for a carry-over choice (F21): only keys budgeted this
+ * month and not decided yet.
+ */
+export function rolloverItems({
+  month,
+  prevBudgets,
+  prevIndex,
+  decisions,
+  budgets,
+  categories,
+}: {
+  month: Month
+  prevBudgets: Budget[]
+  prevIndex: SpendingIndex
+  decisions: RolloverDecision[]
+  budgets: Budget[]
+  categories: Categories
+}): RolloverItem[] {
+  const budgeted = new Set(budgets.map((b) => keyId(b.categoryId)))
+  const decided = new Set(decisions.map((d) => keyId(d.categoryId)))
+  return prevBudgets.flatMap((b): RolloverItem[] => {
+    const key = keyId(b.categoryId)
+    if (decided.has(key) || !budgeted.has(key)) return []
+    const leftover = rolloverLeftover(b, prevIndex)
+    if (leftover === 0n) return []
+    const amount = formatBdt(leftover < 0n ? -leftover : leftover)
+    return [
+      {
+        key: b.categoryId,
+        name: b.categoryId === null ? 'Overall' : categoryName(categories.byId.get(b.categoryId)),
+        leftover,
+        leftoverLabel: leftover > 0n ? `${amount} left` : `${amount} over`,
+        effectLabel:
+          leftover > 0n
+            ? `Adds ${amount} to ${formatMonthLabel(month)}`
+            : `Takes ${amount} off ${formatMonthLabel(month)}`,
+      },
+    ]
+  })
+}
+
 /**
  * Everything the Budgets tab shows for the selected month (F18, F21, F22, F25): rows with budget
  * vs actual, the empty-month setup, the month-end rollover prompt and suggestions.
@@ -325,15 +387,7 @@ export function useBudgetsScreen() {
       spending.data.filter((r) => r.month === prevMonth),
       refs,
     )
-    const overallBudget = budgets.data.find((b) => b.categoryId === null)
-    const overall = overallBudget
-      ? toRow(overallBudget, index, undefined, {
-          subtitle: null,
-          nested: false,
-          overflowLabel: null,
-        })
-      : null
-    const rows = categoryRows(budgets.data, index, cats)
+    const { overall, rows } = budgetRowsFor(budgets.data, index, cats)
     const topLevelLimit = rows
       .filter((r) => !cats.byId.get(r.key ?? '')?.parentId)
       .reduce((sum, r) => sum + r.progress.limit, 0n)
@@ -362,27 +416,15 @@ export function useBudgetsScreen() {
         (cats.byId.get(b.categoryId) && !cats.byId.get(b.categoryId)?.archived),
     )
 
-    const decided = new Set((decisions.data ?? []).map((d) => keyId(d.categoryId)))
-    const rollover: RolloverItem[] =
+    const rollover =
       offerRollover && decisions.data
-        ? (prevBudgets.data ?? []).flatMap((b): RolloverItem[] => {
-            const key = keyId(b.categoryId)
-            if (decided.has(key) || !budgeted.has(key)) return []
-            const leftover = rolloverLeftover(b, prevIndex)
-            if (leftover === 0n) return []
-            const amount = formatBdt(leftover < 0n ? -leftover : leftover)
-            return [
-              {
-                key: b.categoryId,
-                name: b.categoryId === null ? 'Overall' : categoryName(cats.byId.get(b.categoryId)),
-                leftover,
-                leftoverLabel: leftover > 0n ? `${amount} left` : `${amount} over`,
-                effectLabel:
-                  leftover > 0n
-                    ? `Adds ${amount} to ${formatMonthLabel(month)}`
-                    : `Takes ${amount} off ${formatMonthLabel(month)}`,
-              },
-            ]
+        ? rolloverItems({
+            month,
+            prevBudgets: prevBudgets.data ?? [],
+            prevIndex,
+            decisions: decisions.data,
+            budgets: budgets.data,
+            categories: cats,
           })
         : []
 

@@ -13,6 +13,7 @@ import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
 
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
+import { haptics } from '../lib/haptics'
 import { supabase } from '../lib/supabase'
 
 const deviceStorage: DeviceStorage = {
@@ -31,6 +32,7 @@ export default function RootLayout() {
       signInWithGoogle={signInWithGoogle}
       onSignOut={signOutOfGoogle}
       randomBytes={getRandomBytes}
+      haptics={haptics}
     >
       <RootNavigator />
       <StatusBar style="auto" />

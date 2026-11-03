@@ -1,15 +1,83 @@
-import { indexSpending, monthlyLimit, safeToSpend } from '@spendy/core'
-import { useMemo } from 'react'
-
-import { useCategories } from '../categories/hooks'
 import {
+  daysInMonth,
+  formatMonthLabel,
+  formatWeekdayShort,
+  indexSpending,
+  monthlyLimit,
+  monthPace,
+  monthRange,
+  safeToSpend,
+  shiftDay,
+  shiftMonth,
+  type BudgetLevel,
+} from '@spendy/core'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+
+import { queryKeys } from '../../lib/query-keys'
+import { useAppRouter } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
+import { useHaptics, useLedger, useServices } from '../../provider/services'
+import { useNetWorth } from '../accounts/hooks'
+import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
+import { useSession } from '../auth/session'
+import {
+  budgetRowsFor,
   expenseCategoryRefs,
   formatBdt,
+  formatBdtWhole,
+  rolloverItems,
   useBudgets,
   useDaySpending,
+  useRolloverDecisions,
   useSpending,
 } from '../budgets/hooks'
+import { useCategories } from '../categories/hooks'
 import { useToday } from '../month/hooks'
+import { useProfile } from '../profile/hooks'
+import { quickCategories, useQuickAddDefaults, useTransactionList } from '../transactions/hooks'
+
+/** Shown in place of every amount while amounts are hidden. */
+export const HIDDEN_AMOUNT = '৳ ••••'
+
+const QUICK_LOG_COUNT = 6
+const RECENT_COUNT = 5
+const WATCHLIST_COUNT = 3
+const RHYTHM_DAYS = 7
+const HIDE_AMOUNTS_KEY = 'spendy.home.hideAmounts'
+
+// ---------------------------------------------------------------------------
+// Hide amounts (device setting)
+// ---------------------------------------------------------------------------
+
+/** Hides every amount on Home (in public). Remembered on this device only. */
+export function useHideAmounts() {
+  const { storage } = useServices()
+  const queryClient = useQueryClient()
+
+  const query = useQuery({
+    queryKey: queryKeys.hideAmounts,
+    staleTime: Infinity,
+    queryFn: async () => (await storage.getItem(HIDE_AMOUNTS_KEY).catch(() => null)) === '1',
+  })
+
+  const save = useMutation({
+    mutationFn: async (hidden: boolean) => {
+      // Flip at once; persisting is best effort.
+      queryClient.setQueryData(queryKeys.hideAmounts, hidden)
+      await storage.setItem(HIDE_AMOUNTS_KEY, hidden ? '1' : '0').catch(() => undefined)
+    },
+  })
+
+  const hidden = query.data ?? false
+  return { hidden, toggle: () => save.mutate(!hidden) }
+}
+
+// ---------------------------------------------------------------------------
+// Safe to spend (hero)
+// ---------------------------------------------------------------------------
+
+export type PaceTone = 'under' | 'on' | 'over'
 
 export type SafeToSpendView =
   | { state: 'noBudget' }
@@ -17,31 +85,43 @@ export type SafeToSpendView =
       state: 'ready'
       /** False once today's spending passes the day's allowance. */
       withinToday: boolean
-      /** Safe to spend today, or today's overspend. */
-      amountLabel: string
+      /** Safe to spend today, or today's overspend (positive), for the count-up. */
+      amount: bigint
+      /** Spent share of the month's limit, 0-100. */
       percent: number
+      /** Share of the month passed by the end of today, 0-100 (pace tick). */
+      elapsedPercent: number
       overMonth: boolean
-      /** "৳18,600.00 left this month · 15 days to go". */
+      paceTone: PaceTone
+      /** "৳1,240 under pace", "On pace", "৳800 over pace". */
+      paceLabel: string
+      /** "৳18,600 left of ৳30,000" or "৳1,200 over ৳30,000". */
       monthLabel: string
-      /** "Spent today ৳250.00". */
       spentTodayLabel: string
-      /** "Tomorrow: ৳1,180.00 a day"; null on the month's last day. */
+      /** Tomorrow's daily allowance; null on the month's last day. */
       tomorrowLabel: string | null
+      /** Today's allowance `(B − S) / D`, the reference line in the 7-day chart. */
+      dailyAllowance: bigint
     }
 
-function daysLabel(days: number) {
-  return days === 1 ? 'last day' : `${days} days to go`
+function paceOf(delta: bigint, limit: bigint): { tone: PaceTone; label: string } {
+  // Within 1% of the limit reads as on pace; anything finer is noise.
+  const band = limit / 100n
+  if (delta > band) return { tone: 'under', label: `${formatBdtWhole(delta)} under pace` }
+  if (delta < -band) return { tone: 'over', label: `${formatBdtWhole(-delta)} over pace` }
+  return { tone: 'on', label: 'On pace' }
 }
 
 /**
- * Daily safe-to-spend for the Home card (F19, system-design 5). Recalculates at Dhaka midnight
- * (useToday) and after every ledger or budget write (cache invalidation).
+ * Daily safe-to-spend for the Home hero (F19, system-design 5) with month pace. Recalculates at
+ * Dhaka midnight (useToday) and after every ledger or budget write (cache invalidation).
  */
 export function useSafeToSpend() {
   const today = useToday()
   const categories = useCategories()
   const budgets = useBudgets(today.month)
-  const spending = useSpending(today.month, today.month)
+  // Last month too, so the watchlist's rollover check shares this query.
+  const spending = useSpending(shiftMonth(today.month, -1), today.month)
   const spentToday = useDaySpending(today.day)
 
   const data = useMemo((): SafeToSpendView | null => {
@@ -52,39 +132,51 @@ export function useSafeToSpend() {
     const limit = monthlyLimit(budgets.data, refs)
     if (limit === null) return { state: 'noBudget' }
 
-    const spentMonth = indexSpending(spending.data, refs).total
+    const spentMonth = indexSpending(
+      spending.data.filter((r) => r.month === today.month),
+      refs,
+    ).total
     const result = safeToSpend({
       limit,
       spentBeforeToday: spentMonth - spentToday.data,
       spentToday: spentToday.data,
       daysLeft: today.daysLeft,
     })
+    const pace = monthPace({
+      limit,
+      spent: spentMonth,
+      daysInMonth: daysInMonth(today.month),
+      daysLeft: today.daysLeft,
+    })
+    const { tone, label } = paceOf(pace.delta, limit)
     const withinToday = result.safeToday >= 0n
     const overMonth = result.remainingMonth < 0n
     return {
       state: 'ready',
       withinToday,
-      amountLabel: formatBdt(withinToday ? result.safeToday : -result.safeToday),
+      amount: withinToday ? result.safeToday : -result.safeToday,
       percent: result.percent,
+      elapsedPercent: pace.elapsedPercent,
       overMonth,
+      paceTone: tone,
+      paceLabel: label,
       monthLabel: overMonth
-        ? `${formatBdt(-result.remainingMonth)} over this month · ${daysLabel(today.daysLeft)}`
-        : `${formatBdt(result.remainingMonth)} left this month · ${daysLabel(today.daysLeft)}`,
-      spentTodayLabel: `Spent today ${formatBdt(spentToday.data)}`,
+        ? `${formatBdtWhole(-result.remainingMonth)} over ${formatBdtWhole(limit)}`
+        : `${formatBdtWhole(result.remainingMonth)} left of ${formatBdtWhole(limit)}`,
+      spentTodayLabel: formatBdt(spentToday.data),
       tomorrowLabel:
         result.tomorrowAllowance === null
           ? null
-          : result.tomorrowAllowance <= 0n
-            ? 'Nothing left for the rest of the month'
-            : `Tomorrow: ${formatBdt(result.tomorrowAllowance)} a day`,
+          : formatBdt(result.tomorrowAllowance < 0n ? 0n : result.tomorrowAllowance),
+      dailyAllowance: result.dailyAllowance,
     }
-  }, [categories.data, budgets.data, spending.data, spentToday.data, today.daysLeft])
+  }, [categories.data, budgets.data, spending.data, spentToday.data, today.month, today.daysLeft])
 
   return {
     data,
     isError: categories.isError || budgets.isError || spending.isError || spentToday.isError,
     refetch: () =>
-      void Promise.all([
+      Promise.all([
         categories.refetch(),
         budgets.refetch(),
         spending.refetch(),
@@ -92,3 +184,356 @@ export function useSafeToSpend() {
       ]),
   }
 }
+
+// ---------------------------------------------------------------------------
+// Quick log
+// ---------------------------------------------------------------------------
+
+export type QuickLogItem = { id: string; name: string; icon: string; color: string }
+
+/** Recent expense categories; a tap opens quick add with the category picked (F8). */
+export function useQuickLog() {
+  const categories = useCategories()
+  const defaults = useQuickAddDefaults()
+
+  const items = useMemo(
+    (): QuickLogItem[] | null =>
+      categories.data && defaults.data
+        ? quickCategories(categories.data, defaults.data, 'expense', QUICK_LOG_COUNT).map((c) => ({
+            id: c.id,
+            name: c.name,
+            icon: c.icon,
+            color: c.color,
+          }))
+        : null,
+    [categories.data, defaults.data],
+  )
+
+  return { items, refetch: () => Promise.all([categories.refetch(), defaults.refetch()]) }
+}
+
+// ---------------------------------------------------------------------------
+// Last 7 days
+// ---------------------------------------------------------------------------
+
+export type RhythmBar = {
+  day: string
+  label: string
+  /** Bar height as a share of the chart, 0-100. */
+  heightPercent: number
+  isToday: boolean
+  /** Spent more than today's daily allowance. */
+  over: boolean
+  a11yLabel: string
+}
+
+export type SpendRhythmView = {
+  bars: RhythmBar[]
+  totalLabel: string
+  averageLabel: string
+  /** Allowance line height, 0-100; null without a budget. */
+  allowancePercent: number | null
+  allowanceLabel: string | null
+}
+
+function percentOf(value: bigint, max: bigint) {
+  return max > 0n ? Number((value * 1000n) / max) / 10 : 0
+}
+
+/** The last 7 Dhaka days of spending from the daily aggregates (never the ledger). */
+export function useSpendRhythm(dailyAllowance: bigint | null) {
+  const today = useToday()
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+  const from = shiftDay(today.day, -(RHYTHM_DAYS - 1))
+
+  const query = useQuery({
+    queryKey: queryKeys.daySpendingRange(userId, from, today.day),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listDaySpending(from, today.day),
+  })
+
+  const data = useMemo((): SpendRhythmView | null => {
+    if (!query.data) return null
+    const byDay = new Map(query.data.map((d) => [d.day, d.spentBase]))
+    const days = Array.from({ length: RHYTHM_DAYS }, (_, i) => {
+      const day = shiftDay(from, i)
+      return { day, spent: byDay.get(day) ?? 0n }
+    })
+    const allowance = dailyAllowance !== null && dailyAllowance > 0n ? dailyAllowance : null
+    const max = days.reduce((m, d) => (d.spent > m ? d.spent : m), allowance ?? 0n)
+    const total = days.reduce((sum, d) => sum + d.spent, 0n)
+    return {
+      bars: days.map(({ day, spent }) => ({
+        day,
+        label: day === today.day ? 'Today' : formatWeekdayShort(day),
+        heightPercent: percentOf(spent, max),
+        isToday: day === today.day,
+        over: allowance !== null && spent > allowance,
+        a11yLabel: `${formatWeekdayShort(day)}: ${formatBdtWhole(spent)}`,
+      })),
+      totalLabel: formatBdtWhole(total),
+      averageLabel: `${formatBdtWhole(total / BigInt(RHYTHM_DAYS))} a day`,
+      allowancePercent: allowance === null ? null : percentOf(allowance, max),
+      allowanceLabel: allowance === null ? null : `${formatBdtWhole(allowance)} allowance`,
+    }
+  }, [query.data, from, today.day, dailyAllowance])
+
+  return { data, isError: query.isError, refetch: () => query.refetch() }
+}
+
+// ---------------------------------------------------------------------------
+// Needs attention
+// ---------------------------------------------------------------------------
+
+export type WatchItem = {
+  key: string
+  title: string
+  subtitle: string
+  icon: string
+  color: string
+  /** Budget rows only. */
+  progress: { percent: number; level: BudgetLevel } | null
+  valueLabel: string
+  over: boolean
+}
+
+/** Budgets at 80% or more, and last month's leftovers waiting for a carry-over choice. */
+export function useWatchlist() {
+  const today = useToday()
+  const prevMonth = shiftMonth(today.month, -1)
+  const categories = useCategories()
+  const budgets = useBudgets(today.month)
+  const prevBudgets = useBudgets(prevMonth)
+  const spending = useSpending(prevMonth, today.month)
+  const decisions = useRolloverDecisions(prevMonth, (prevBudgets.data?.length ?? 0) > 0)
+
+  const items = useMemo((): WatchItem[] | null => {
+    const cats = categories.data
+    if (!cats || !budgets.data || !spending.data) return null
+    const refs = expenseCategoryRefs(cats)
+    const index = indexSpending(
+      spending.data.filter((r) => r.month === today.month),
+      refs,
+    )
+    const { overall, rows } = budgetRowsFor(budgets.data, index, cats)
+    const budgetItems = [...(overall ? [overall] : []), ...rows]
+      .filter((r) => r.progress.level !== 'ok')
+      .sort((a, b) => b.progress.percent - a.progress.percent)
+      .map((r): WatchItem => {
+        const over = r.progress.remaining < 0n
+        return {
+          key: `budget:${r.key ?? 'overall'}`,
+          title: r.name,
+          subtitle: `${formatBdtWhole(r.progress.spent)} of ${formatBdtWhole(r.progress.limit)}`,
+          icon: r.icon,
+          color: r.color,
+          progress: { percent: r.progress.percent, level: r.progress.level },
+          valueLabel: over
+            ? `${formatBdtWhole(-r.progress.remaining)} over`
+            : `${formatBdtWhole(r.progress.remaining)} left`,
+          over,
+        }
+      })
+
+    const rollover =
+      decisions.data && prevBudgets.data
+        ? rolloverItems({
+            month: today.month,
+            prevBudgets: prevBudgets.data,
+            prevIndex: indexSpending(
+              spending.data.filter((r) => r.month === prevMonth),
+              refs,
+            ),
+            decisions: decisions.data,
+            budgets: budgets.data,
+            categories: cats,
+          })
+        : []
+    const rolloverItem: WatchItem[] =
+      rollover.length > 0
+        ? [
+            {
+              key: 'rollover',
+              title: `Carry over from ${formatMonthLabel(prevMonth).split(' ')[0] ?? ''}`,
+              subtitle: `${rollover.length} ${rollover.length === 1 ? 'budget' : 'budgets'} to decide`,
+              icon: 'rotate-ccw',
+              color: '',
+              progress: null,
+              valueLabel: 'Review',
+              over: false,
+            },
+          ]
+        : []
+    return [...rolloverItem, ...budgetItems].slice(0, WATCHLIST_COUNT)
+  }, [
+    categories.data,
+    budgets.data,
+    prevBudgets.data,
+    spending.data,
+    decisions.data,
+    today.month,
+    prevMonth,
+  ])
+
+  return {
+    items,
+    refetch: () => Promise.all([budgets.refetch(), prevBudgets.refetch(), decisions.refetch()]),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Recent activity
+// ---------------------------------------------------------------------------
+
+/** This month's latest transactions, with the shared details sheet (F9). */
+export function useRecentActivity() {
+  const today = useToday()
+  const filter = useMemo(() => monthRange(today.month), [today.month])
+  const list = useTransactionList(filter)
+  const transactions = useMemo(
+    () => list.data?.pages[0]?.items.slice(0, RECENT_COUNT) ?? [],
+    [list.data],
+  )
+  const rows: ActivityRowItem[] = useTransactionRows(transactions)
+  const details = useTransactionDetails(transactions)
+
+  return {
+    rows,
+    isPending: list.isPending,
+    isError: list.isError,
+    emptyLabel: `Nothing logged in ${formatMonthLabel(today.month).split(' ')[0] ?? ''} yet.`,
+    refetch: () => list.refetch(),
+    details,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
+function mask(label: string | null, hidden: boolean) {
+  return hidden && label !== null ? HIDDEN_AMOUNT : label
+}
+
+/** Everything Home shows, composed from the section hooks above. */
+export function useHomeScreen() {
+  const router = useAppRouter()
+  const haptics = useHaptics()
+  const name = useProfile().data?.display_name
+  const hide = useHideAmounts()
+  const safe = useSafeToSpend()
+  const ready = safe.data?.state === 'ready' ? safe.data : null
+  const quickLog = useQuickLog()
+  const rhythm = useSpendRhythm(ready?.dailyAllowance ?? null)
+  const watchlist = useWatchlist()
+  const recent = useRecentActivity()
+  const netWorth = useNetWorth()
+  const [refreshing, setRefreshing] = useState(false)
+
+  const hidden = hide.hidden
+  const hero = useMemo(() => {
+    if (!safe.data || safe.data.state !== 'ready' || !hidden) return safe.data
+    return {
+      ...safe.data,
+      paceLabel: { under: 'Under pace', on: 'On pace', over: 'Over pace' }[safe.data.paceTone],
+      monthLabel: HIDDEN_AMOUNT,
+      spentTodayLabel: HIDDEN_AMOUNT,
+      tomorrowLabel: mask(safe.data.tomorrowLabel, true),
+    }
+  }, [safe.data, hidden])
+
+  const rhythmView = useMemo(
+    () =>
+      rhythm.data && hidden
+        ? {
+            ...rhythm.data,
+            totalLabel: HIDDEN_AMOUNT,
+            averageLabel: '',
+            allowanceLabel: null,
+            bars: rhythm.data.bars.map((b) => ({ ...b, a11yLabel: b.label })),
+          }
+        : rhythm.data,
+    [rhythm.data, hidden],
+  )
+
+  const watchItems = useMemo(
+    () =>
+      watchlist.items?.map((item) =>
+        hidden && item.progress
+          ? { ...item, subtitle: `${item.progress.percent}% used`, valueLabel: '' }
+          : item,
+      ) ?? null,
+    [watchlist.items, hidden],
+  )
+
+  const recentRows = useMemo(
+    () => (hidden ? recent.rows.map((r) => ({ ...r, amountLabel: HIDDEN_AMOUNT })) : recent.rows),
+    [recent.rows, hidden],
+  )
+
+  const netWorthView = netWorth.data
+    ? {
+        totalLabel: hidden ? HIDDEN_AMOUNT : netWorth.data.totalLabel,
+        accountsLabel: `${netWorth.data.active.length} ${
+          netWorth.data.active.length === 1 ? 'account' : 'accounts'
+        }`,
+      }
+    : null
+
+  return {
+    greeting: name ? `Hi, ${name}` : 'Spendy',
+    hidden,
+    toggleHidden: () => {
+      haptics.tap()
+      hide.toggle()
+    },
+
+    hero,
+    heroError: safe.isError,
+    retryHero: () => void safe.refetch(),
+
+    quickLog: quickLog.items,
+    logCategory: (categoryId: string) => {
+      haptics.tap()
+      router.push(ROUTES.addWithCategory(categoryId))
+    },
+    logOther: () => {
+      haptics.tap()
+      router.push(ROUTES.add)
+    },
+
+    rhythm: rhythmView,
+    rhythmError: rhythm.isError,
+
+    watchlist: watchItems,
+
+    netWorth: netWorthView,
+
+    recent: { ...recent, rows: recentRows },
+
+    refreshing,
+    refresh: () => {
+      setRefreshing(true)
+      void Promise.allSettled([
+        safe.refetch(),
+        quickLog.refetch(),
+        rhythm.refetch(),
+        watchlist.refetch(),
+        recent.refetch(),
+        netWorth.refetch(),
+      ]).then(() => {
+        setRefreshing(false)
+        haptics.success()
+      })
+    },
+
+    go: {
+      budgets: () => router.push(ROUTES.budgets),
+      activity: () => router.push(ROUTES.activity),
+      money: () => router.push(ROUTES.money),
+    },
+  }
+}
+
+export type HomeScreenModel = ReturnType<typeof useHomeScreen>

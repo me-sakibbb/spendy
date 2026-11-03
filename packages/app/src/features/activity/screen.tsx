@@ -1,11 +1,11 @@
-import { AccountMark, Chip, cn, ListRow, Screen, SearchInput, Text } from '@spendy/ui'
+import { Chip, Screen, SearchInput, Text } from '@spendy/ui'
 import { ActivityIndicator, FlatList, View } from 'react-native'
 
 import { AppTopBar } from '../../components/app-top-bar'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
-import { AMOUNT_TONE_CLASS } from './amount-tone'
+import { ActivityRow } from './components'
 import { TransactionDetailsSheet } from './details-sheet'
 import { useActivityFilters } from './filters'
 import { useActivity, type ActivityItem } from './hooks'
@@ -23,24 +23,7 @@ export function ActivityScreen() {
       )
     }
     return (
-      <ListRow
-        className="mb-2.5"
-        title={item.title}
-        subtitle={item.subtitle}
-        leading={<AccountMark icon={item.icon} color={item.color} />}
-        onPress={() => activity.openDetails(item.id)}
-        trailing={
-          <View className="shrink-0 items-end gap-0.5">
-            <Text
-              className={cn('font-semibold tabular-nums', AMOUNT_TONE_CLASS[item.tone])}
-              numberOfLines={1}
-            >
-              {item.amountLabel}
-            </Text>
-            <Text className="text-muted-foreground text-sm tabular-nums">{item.time}</Text>
-          </View>
-        }
-      />
+      <ActivityRow className="mb-2.5" item={item} onPress={() => activity.openDetails(item.id)} />
     )
   }
 

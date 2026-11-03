@@ -2,18 +2,19 @@ import { Icon } from '@spendy/ui'
 import { useState } from 'react'
 import { Pressable } from 'react-native'
 
-import { useAppRouter } from '../../lib/navigation'
+import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { TransactionForm } from '../transactions/components'
 import { useTransactionEditor } from '../transactions/form-hooks'
 import { TransferForm } from '../transfers/components'
 import { useTransferEditor } from '../transfers/form-hooks'
 
-/** Quick add, opened by the tab bar's + (F8, F11, F16). Route /add, outside the tabs. */
+/** Quick add, opened by the tab bar's + or Home's quick log (F8, F11, F16). Route /add, outside the tabs. */
 export function AddTransactionScreen() {
   const router = useAppRouter()
   // Both forms stay mounted in state, so switching type keeps what was typed in each.
-  const entry = useTransactionEditor(null)
+  // Home's quick log opens /add?category=<id> with that category picked.
+  const entry = useTransactionEditor(null, { categoryId: useSearchParam('category') })
   const transfer = useTransferEditor(null)
   const [isTransfer, setIsTransfer] = useState(false)
 

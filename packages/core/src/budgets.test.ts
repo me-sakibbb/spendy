@@ -6,6 +6,7 @@ import {
   indexSpending,
   medianOf,
   monthlyLimit,
+  monthPace,
   rolloverLeftover,
   roundToStep,
   safeToSpend,
@@ -216,5 +217,27 @@ describe('month helpers for budgets', () => {
   it('times the next Dhaka midnight', () => {
     // 17:00 UTC = 23:00 in Dhaka, one hour to midnight.
     expect(msUntilNextDay(new Date('2026-11-03T17:00:00Z'))).toBe(60 * 60 * 1000)
+  })
+})
+
+describe('monthPace', () => {
+  it('compares spending with an even pace through the end of today', () => {
+    // 3 Nov of 30 days: 3 days elapsed, expected 3/30 of ৳30,000.
+    const p = monthPace({ limit: tk(30_000), spent: tk(2_000), daysInMonth: 30, daysLeft: 28 })
+    expect(p.expected).toBe(tk(3_000))
+    expect(p.delta).toBe(tk(1_000))
+    expect(p.elapsedPercent).toBe(10)
+  })
+
+  it('goes negative when over pace and rounds expected down', () => {
+    const p = monthPace({ limit: 100n, spent: 50n, daysInMonth: 30, daysLeft: 30 })
+    expect(p.expected).toBe(3n)
+    expect(p.delta).toBe(-47n)
+  })
+
+  it('reaches the full limit on the last day', () => {
+    const p = monthPace({ limit: tk(9_000), spent: 0n, daysInMonth: 31, daysLeft: 1 })
+    expect(p.expected).toBe(tk(9_000))
+    expect(p.elapsedPercent).toBe(100)
   })
 })

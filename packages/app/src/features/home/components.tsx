@@ -1,91 +1,94 @@
-import { Button, cn, Text } from '@spendy/ui'
+import { cn, Icon, PressableScale, Text } from '@spendy/ui'
 import type { ReactNode } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
-import { BudgetBar } from '../budgets/components'
-import type { SafeToSpendView } from './hooks'
-
-const TITLE = 'Safe to spend today'
-const OVER_TITLE = 'Over today’s allowance by'
-
-function HeroCard({ children, label }: { children: ReactNode; label?: string }) {
+/** Section title with an optional trailing link ("See all"). */
+export function SectionHeader({
+  title,
+  actionLabel,
+  onAction,
+}: {
+  title: string
+  actionLabel?: string
+  onAction?: () => void
+}) {
   return (
-    <View aria-label={label} className="bg-hero border-hero-border gap-3 rounded-xl border p-5">
-      {children}
+    <View className="min-h-11 flex-row items-center justify-between">
+      <Text className="text-base font-semibold tracking-tight">{title}</Text>
+      {actionLabel && onAction ? (
+        <Pressable
+          role="link"
+          hitSlop={8}
+          onPress={onAction}
+          className="-mr-1 h-11 flex-row items-center gap-0.5 px-1 active:opacity-70"
+        >
+          <Text className="text-link text-sm font-semibold">{actionLabel}</Text>
+          <Icon name="chevron-right" size={16} className="text-link" />
+        </Pressable>
+      ) : null}
     </View>
   )
 }
 
-/** Midnight hero card: what can I still spend today? (F19) */
-export function SafeToSpendCard({
-  view,
-  isError,
-  onRetry,
-  onSetBudget,
+/** A card tile that can be tapped. */
+export function Tile({
+  children,
+  onPress,
+  label,
+  className,
 }: {
-  view: SafeToSpendView | null
-  isError: boolean
-  onRetry: () => void
-  onSetBudget: () => void
+  children: ReactNode
+  onPress?: () => void
+  label?: string
+  className?: string
 }) {
-  if (!view) {
-    return (
-      <HeroCard>
-        <Text className="text-hero-muted text-sm font-medium">{TITLE}</Text>
-        {isError ? (
-          <View className="items-start gap-3">
-            <Text className="text-hero-foreground">Couldn’t load your budget.</Text>
-            <Button size="sm" variant="secondary" onPress={onRetry}>
-              <Text>Try again</Text>
-            </Button>
-          </View>
-        ) : (
-          <ActivityIndicator className="text-primary self-start" />
-        )}
-      </HeroCard>
-    )
-  }
-
-  if (view.state === 'noBudget') {
-    return (
-      <HeroCard>
-        <Text className="text-hero-muted text-sm font-medium">{TITLE}</Text>
-        <Text className="text-hero-foreground text-lg font-semibold">
-          Set a budget to see what you can spend each day.
-        </Text>
-        <Button onPress={onSetBudget} className="self-start">
-          <Text>Set a budget</Text>
-        </Button>
-      </HeroCard>
-    )
-  }
-
-  const title = view.withinToday ? TITLE : OVER_TITLE
+  const body = (
+    <View className={cn('bg-card border-border gap-3 rounded-lg border p-4', className)}>
+      {children}
+    </View>
+  )
+  if (!onPress) return body
   return (
-    <HeroCard label={`${title} ${view.amountLabel}`}>
-      <Text className="text-hero-muted text-sm font-medium">{title}</Text>
-      <Text
-        className={cn(
-          'text-[44px] font-bold tabular-nums leading-tight tracking-tight',
-          view.withinToday ? 'text-hero-foreground' : 'text-destructive',
-        )}
-        adjustsFontSizeToFit
-        numberOfLines={1}
-      >
-        {view.amountLabel}
-      </Text>
-      <BudgetBar
-        percent={view.percent}
-        level={view.overMonth ? 'limit' : 'ok'}
-        trackClassName="bg-hero-track"
-      />
-      <Text className="text-hero-muted text-sm tabular-nums">{view.monthLabel}</Text>
-      <View className="flex-row flex-wrap justify-between gap-x-3 gap-y-1">
-        <Text className="text-hero-muted text-sm tabular-nums">{view.spentTodayLabel}</Text>
-        {view.tomorrowLabel ? (
-          <Text className="text-hero-muted text-sm tabular-nums">{view.tomorrowLabel}</Text>
-        ) : null}
+    <PressableScale role="button" aria-label={label} onPress={onPress}>
+      {body}
+    </PressableScale>
+  )
+}
+
+/**
+ * Where a feature that hasn't landed yet will live. Quiet on purpose: it says what will show
+ * here and which feature brings it. Remove each one with its feature.
+ */
+export function ComingSoonTile({
+  icon,
+  title,
+  description,
+  feature,
+  className,
+}: {
+  icon: string
+  title: string
+  description: string
+  feature: string
+  className?: string
+}) {
+  return (
+    <View
+      aria-label={`${title}, coming with ${feature}`}
+      className={cn('border-border gap-3 rounded-lg border border-dashed p-4', className)}
+    >
+      <View className="flex-row items-center justify-between">
+        <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">
+          <Icon name={icon} size={18} className="text-muted-foreground" />
+        </View>
+        <View className="bg-secondary rounded-full px-2 py-0.5">
+          <Text className="text-muted-foreground text-[11px] font-semibold">Soon · {feature}</Text>
+        </View>
       </View>
-    </HeroCard>
+      <View className="gap-0.5">
+        <Text className="text-[15px] font-semibold">{title}</Text>
+        <Text className="text-muted-foreground text-[13px] leading-5">{description}</Text>
+      </View>
+    </View>
   )
 }

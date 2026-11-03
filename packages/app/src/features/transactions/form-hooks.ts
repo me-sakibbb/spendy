@@ -17,9 +17,9 @@ import {
   type TransactionFormInput,
 } from '@spendy/core'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Category, LedgerTransaction, TransactionDraft } from '../../data/ledger'
+import type { LedgerTransaction, TransactionDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
@@ -28,7 +28,12 @@ import { useAccounts, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
-import { useDeleteTransaction, useInvalidateLedger, useQuickAddDefaults } from './hooks'
+import {
+  quickCategories,
+  useDeleteTransaction,
+  useInvalidateLedger,
+  useQuickAddDefaults,
+} from './hooks'
 
 /** Categories shown before "All categories" is opened. */
 const QUICK_CATEGORY_COUNT = 8
@@ -71,7 +76,10 @@ export type CategoryMode = 'auto' | 'manual'
  * Quick add (F8) and edit (F9) share this form. For edits, render it only once the
  * transaction and accounts have loaded (see TransactionRoute).
  */
-export function useTransactionEditor(existing: LedgerTransaction | null) {
+export function useTransactionEditor(
+  existing: LedgerTransaction | null,
+  options?: { categoryId?: string },
+) {
   const router = useAppRouter()
   const ledger = useLedger()
   const { randomBytes } = useServices()
@@ -117,16 +125,25 @@ export function useTransactionEditor(existing: LedgerTransaction | null) {
     if (fallback) form.setValue('accountId', fallback)
   }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
 
-  const categoryOptions = useMemo(() => {
-    const groups = categories.data?.groups[kind] ?? []
-    const live = groups.flatMap((g) => [g.parent, ...g.children])
-    const liveById = new Map(live.map((c) => [c.id, c]))
-    const recent = (defaults.data?.recentCategoryIds[kind] ?? [])
-      .map((id) => liveById.get(id))
-      .filter((c): c is Category => Boolean(c))
-    const quick = recent.length > 0 ? recent : groups.map((g) => g.parent)
-    return { quick: quick.slice(0, QUICK_CATEGORY_COUNT), groups }
-  }, [categories.data, defaults.data, kind])
+  const categoryOptions = useMemo(
+    () => ({
+      quick: quickCategories(categories.data, defaults.data, kind, QUICK_CATEGORY_COUNT),
+      groups: categories.data?.groups[kind] ?? [],
+    }),
+    [categories.data, defaults.data, kind],
+  )
+
+  // A category passed in (Home's quick log) is picked once categories load; it sets the type.
+  const presetApplied = useRef(false)
+  useEffect(() => {
+    if (existing || presetApplied.current || !options?.categoryId || !categories.data) return
+    presetApplied.current = true
+    const preset = categories.data.byId.get(options.categoryId)
+    if (!preset || preset.archived) return
+    setCategoryMode('manual')
+    form.setValue('kind', preset.kind)
+    form.setValue('categoryId', preset.id)
+  }, [existing, options?.categoryId, categories.data, form])
 
   const category = categories.data?.byId.get(categoryId)
   // Subcategories stay collapsed (F14) except under the picked category's parent.

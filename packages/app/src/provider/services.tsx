@@ -17,6 +17,14 @@ export type DeviceStorage = {
   removeItem: (key: string) => Promise<void>
 }
 
+/** Haptic feedback (Android). Web has none, so shared code calls it through useHaptics(). */
+export type Haptics = {
+  /** Light tick for selections, e.g. a quick-log category. */
+  tap: () => void
+  /** Confirmation, e.g. a refresh or save finishing. */
+  success: () => void
+}
+
 /** Platform glue each app supplies; shared screens never import platform SDKs directly. */
 export type PlatformServices = {
   supabase: SpendyClient
@@ -28,6 +36,7 @@ export type PlatformServices = {
   randomBytes: (length: number) => Uint8Array
   /** Ledger store; defaults to Supabase (web). Android passes its offline store (F12). */
   ledger?: LedgerRepository
+  haptics?: Haptics
 }
 
 /** Services after SpendyProvider fills in defaults. */
@@ -47,4 +56,11 @@ export function useSupabase() {
 
 export function useLedger() {
   return useServices().ledger
+}
+
+const NO_HAPTICS: Haptics = { tap: () => undefined, success: () => undefined }
+
+/** The platform's haptics, or no-ops where there are none (web). */
+export function useHaptics(): Haptics {
+  return useServices().haptics ?? NO_HAPTICS
 }

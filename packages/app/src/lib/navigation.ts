@@ -27,6 +27,11 @@ export function useRouteParam(name: string): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
 
+/** A query-string value of the current URL, e.g. `category` in /add?category=…. */
+export function useSearchParam(name: string): string | undefined {
+  return useRouteParam(name)
+}
+
 /** The current path, e.g. "/accounts". */
 export function useCurrentPath() {
   return usePathname()

@@ -9,8 +9,10 @@ import {
   formatDayLabel,
   formatMonthLabel,
   formatTime,
+  formatWeekdayShort,
   fromDhakaInput,
   monthRange,
+  shiftDay,
   shiftMonth,
   toDhakaInput,
 } from './month'
@@ -88,5 +90,19 @@ describe('Dhaka input values', () => {
 
   it('gives the start of a day', () => {
     expect(dayStart('2026-10-29').toISOString()).toBe('2026-10-28T18:00:00.000Z')
+  })
+})
+
+describe('shiftDay', () => {
+  it('crosses month and year boundaries both ways', () => {
+    expect(shiftDay('2026-11-03', -6)).toBe('2026-10-28')
+    expect(shiftDay('2026-12-31', 1)).toBe('2027-01-01')
+    expect(shiftDay('2028-03-01', -1)).toBe('2028-02-29')
+  })
+})
+
+describe('formatWeekdayShort', () => {
+  it('names the calendar day', () => {
+    expect(formatWeekdayShort('2026-11-03')).toBe('Tue')
   })
 })
