@@ -1,6 +1,6 @@
 # Spendy: Architecture Decisions
 
-Decisions agreed on 2026-10-24 when the repo was initialized. The data model and runtime design are in [system-design.md](./system-design.md); the visual design is in [design.md](./design.md). Feature IDs (F1-F52, T1-T7) refer to [spendy-features.md](./spendy-features.md).
+Decisions agreed on 2026-10-24 when the repo was initialized. The data model and runtime design are in [system-design.md](./system-design.md); the visual design is in [design.md](./design.md). Feature IDs (F1-F52, T1-T7) refer to [features/](./features/README.md).
 
 ## Repo and tooling
 

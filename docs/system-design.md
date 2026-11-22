@@ -1,7 +1,7 @@
 # Spendy: System Design
 
 Status: draft v1 (2026-10-25). Builds on [architecture.md](./architecture.md) (stack and tooling
-decisions) and [spendy-features.md](./spendy-features.md) (feature IDs). This document defines
+decisions) and [features/](./features/README.md) (feature IDs). This document defines
 the data model, the money rules, sync, background jobs and performance targets. Migrations
 must follow it; change this document first when the design changes.
 

@@ -17,7 +17,9 @@
     "format:check": "prettier --check .",
     "db:types": "supabase gen types typescript --linked > packages/supabase/src/database.types.ts",
     "db:push": "supabase db push --linked",
-    "db:new": "supabase migration new"
+    "db:new": "supabase migration new",
+    "agents:sync": "node scripts/sync-agent-skills.mjs",
+    "agents:check": "node scripts/sync-agent-skills.mjs --check"
   },
   "devDependencies": {
     "prettier": "^3.6.2",

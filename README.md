@@ -18,4 +18,4 @@ Monorepo: Next.js (mobile-first PWA) + Expo (Android) + Supabase, with shared sc
 - **Google:** create OAuth clients in Google Cloud: a _Web_ client (redirect URI `https://<ref>.supabase.co/auth/v1/callback`) and an _Android_ client (package `com.spendy.app` + your SHA-1). Export `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` (`<web id>,<android id>`, web first) and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`, set `[auth.external.google] enabled = true` in `supabase/config.toml`, run `pnpm exec supabase config push`, and put the web client id in `apps/mobile/.env` as `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`.
 - **Production URLs:** add your deployed `https://<domain>/auth/callback` to Auth > URL Configuration.
 
-See [docs/architecture.md](docs/architecture.md) for decisions and [docs/spendy-features.md](docs/spendy-features.md) for the feature spec.
+See [docs/architecture.md](docs/architecture.md) for decisions and [docs/features/](docs/features/README.md) for the feature spec and status (one file per section). Agent setup for Claude Code and Antigravity: [AGENTS.md](AGENTS.md).

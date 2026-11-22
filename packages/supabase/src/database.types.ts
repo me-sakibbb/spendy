@@ -39,27 +39,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      ai_usage: {
-        Row: {
-          created_at: string
-          id: string
-          kind: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          kind: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          kind?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       account_balances: {
         Row: {
           account_id: string
@@ -173,6 +152,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ai_usage: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       asset_templates: {
         Row: {
