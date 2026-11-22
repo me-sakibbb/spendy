@@ -1067,11 +1067,40 @@ export type Database = {
           },
         ]
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          role: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      admin_user_stats: {
+        Args: { p_user_ids: string[] }
+        Returns: {
+          accounts_count: number
+          budgets_count: number
+          contacts_count: number
+          loans_count: number
+          transactions_count: number
+          user_id: string
+        }[]
+      }
       base_rate: { Args: { p_asset: string }; Returns: number }
       budget_spent: {
         Args: { p_category_id: string; p_month: string; p_user_id: string }
@@ -1131,6 +1160,7 @@ export type Database = {
         }
         Returns: string
       }
+      custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       decide_rollovers: {
         Args: { p_from_month: string; p_items: Json; p_updated_at: string }
         Returns: undefined
@@ -1227,7 +1257,13 @@ export type Database = {
         Returns: undefined
       }
       reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
+      reorder_asset_templates: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
+      reorder_default_categories: {
+        Args: { p_ids: string[] }
+        Returns: undefined
+      }
+      reorder_fee_presets: { Args: { p_ids: string[] }; Returns: undefined }
       reset_user_data: { Args: never; Returns: undefined }
       resolve_rate_to_base: {
         Args: { p_asset: string; p_rate: string }

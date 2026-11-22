@@ -45,6 +45,8 @@ export type PlatformServices = {
   haptics?: Haptics
   /** Reads the device's address book after requesting permission (Android only, F27). */
   readPhoneContacts?: () => Promise<PhoneContact[]>
+  /** Downloads (web) or opens the share sheet (Android) for an exported file (F30). */
+  exportFile?: (filename: string, content: string, mimeType: string) => Promise<void>
   /**
    * Base URL of apps/web for its route handlers (AI, proxies). Web leaves it out (same origin);
    * Android passes EXPO_PUBLIC_API_URL.

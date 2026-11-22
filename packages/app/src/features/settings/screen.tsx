@@ -1,50 +1,138 @@
-import { initials } from '@spendy/core'
+import {
+  DISPLAY_CURRENCIES,
+  EXPORT_RANGE_LABELS,
+  EXPORT_RANGES,
+  initials,
+  THEMES,
+  type ExportRange,
+  type FiatCurrency,
+  type ThemePreference,
+} from '@spendy/core'
 import {
   AccountMark,
   Avatar,
   BottomSheet,
   Button,
+  Choice,
+  Field,
   Icon,
+  Input,
   ListRow,
   Screen,
   ScreenHeader,
+  Switch,
   Text,
 } from '@spendy/ui'
 import { useState } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useSignOut } from '../auth/hooks'
 import { useSession } from '../auth/session'
-import { useProfile } from '../profile/hooks'
-import { useResetUserData } from './hooks'
+import { useIsAdmin, useProfile } from '../profile/hooks'
+import {
+  useEditDisplayName,
+  useExportTransactionsCsv,
+  usePreferenceSettings,
+  useResetUserData,
+} from './hooks'
+
+const THEME_LABELS: Record<ThemePreference, { title: string; description: string }> = {
+  system: { title: 'Match my device', description: 'Switches with your phone or browser' },
+  light: { title: 'Light', description: 'Bright and crisp' },
+  dark: { title: 'Dark', description: 'Easy on the eyes at night' },
+}
+
+const CURRENCY_LABELS: Record<FiatCurrency, { title: string; description: string }> = {
+  BDT: { title: 'Bangladeshi Taka (৳)', description: 'Native base currency' },
+  USD: { title: 'US Dollar ($)', description: "Converts totals at today's rate for display" },
+}
 
 /**
- * Profile and settings, opened from the top-bar avatar. Route /settings, outside the tabs.
- * Recurring, contacts, export and app lock rows join with their features.
+ * Profile and app settings (F30), opened from the top-bar avatar. Route /settings, outside tabs.
+ * Recurring (F10) and app lock (F2) rows join with their features.
  */
 export function SettingsScreen() {
   const router = useAppRouter()
   const name = useProfile().data?.display_name
   const email = useSession().session?.user.email
-  const { signOut, isPending } = useSignOut()
+  const isAdmin = useIsAdmin()
+  const { signOut, isPending: isSigningOut } = useSignOut()
   const { reset, isPending: isResetting } = useResetUserData()
+  const editName = useEditDisplayName()
+  const prefs = usePreferenceSettings()
+  const csvExport = useExportTransactionsCsv()
+
+  const [themeOpen, setThemeOpen] = useState(false)
+  const [currencyOpen, setCurrencyOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportRange, setExportRange] = useState<ExportRange>('this_month')
+  const [includeOtherKinds, setIncludeOtherKinds] = useState(true)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const handleConfirmReset = () => {
     void reset().then(() => setConfirmOpen(false))
   }
 
+  const handleExport = () => {
+    void csvExport.exportCsv({ range: exportRange, includeOtherKinds }).then(() => {
+      setExportOpen(false)
+    })
+  }
+
   return (
     <Screen className="gap-6">
       <ScreenHeader title="Settings" onBack={() => router.back(ROUTES.home)} />
+
       <ListRow
         title={name ?? 'Your profile'}
         subtitle={email}
         leading={<Avatar initials={initials(name)} />}
+        trailing={<Icon name="pencil" size={16} className="text-muted-foreground" />}
+        onPress={editName.openSheet}
       />
+
       <View className="gap-2.5">
+        <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+          Preferences
+        </Text>
+        <ListRow
+          title="Appearance"
+          subtitle={THEME_LABELS[prefs.theme].title}
+          leading={<AccountMark icon={prefs.theme === 'dark' ? 'moon' : 'sun'} />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => setThemeOpen(true)}
+        />
+        <ListRow
+          title="Display currency"
+          subtitle={CURRENCY_LABELS[prefs.displayCurrency].title}
+          leading={<AccountMark icon="banknote" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => setCurrencyOpen(true)}
+        />
+        <ListRow
+          title="Smart suggestions"
+          subtitle={
+            prefs.cloudAiEnabled
+              ? 'Cloud AI enabled for insights and smart parsing'
+              : 'Off — everything stays on-device'
+          }
+          leading={<AccountMark icon={prefs.cloudAiEnabled ? 'cloud' : 'cloud-off'} />}
+          trailing={
+            <Switch
+              checked={prefs.cloudAiEnabled}
+              onCheckedChange={prefs.setCloudAiEnabled}
+              aria-label="Smart suggestions"
+            />
+          }
+        />
+      </View>
+
+      <View className="gap-2.5">
+        <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+          Organize
+        </Text>
         <ListRow
           title="Categories"
           subtitle="Add, rename, archive and reorder"
@@ -63,6 +151,38 @@ export function SettingsScreen() {
 
       <View className="gap-2.5">
         <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+          Data
+        </Text>
+        <ListRow
+          title="Export transactions (CSV)"
+          subtitle={
+            Platform.OS === 'web'
+              ? 'Download a spreadsheet of your transactions'
+              : 'Export and share a CSV of your transactions'
+          }
+          leading={<AccountMark icon="download" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => setExportOpen(true)}
+        />
+      </View>
+
+      {Platform.OS === 'web' && isAdmin ? (
+        <View className="gap-2.5">
+          <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+            Administration
+          </Text>
+          <ListRow
+            title="Admin panel"
+            subtitle="Manage catalog templates, fee presets and users"
+            leading={<AccountMark icon="shield" />}
+            trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+            onPress={() => router.push(ROUTES.admin)}
+          />
+        </View>
+      ) : null}
+
+      <View className="gap-2.5">
+        <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
           Danger zone
         </Text>
         <ListRow
@@ -78,10 +198,162 @@ export function SettingsScreen() {
         />
       </View>
 
-      <Button variant="secondary" onPress={signOut} loading={isPending}>
+      <Button variant="secondary" onPress={signOut} loading={isSigningOut}>
         <Text>Sign out</Text>
       </Button>
 
+      {/* Edit display name */}
+      <BottomSheet open={editName.open} onClose={editName.closeSheet} label="Edit name">
+        <View className="gap-4">
+          <Text role="heading" className="text-lg font-semibold tracking-tight">
+            Edit name
+          </Text>
+          <Field label="Your name" error={editName.error ?? undefined}>
+            <Input
+              value={editName.draft}
+              onChangeText={editName.setDraft}
+              placeholder="e.g. Rina"
+              autoFocus
+              maxLength={60}
+              onSubmitEditing={() => void editName.save()}
+            />
+          </Field>
+          <View className="flex-row gap-3">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={editName.isPending}
+              onPress={editName.closeSheet}
+            >
+              <Text>Cancel</Text>
+            </Button>
+            <Button
+              className="flex-1"
+              loading={editName.isPending}
+              onPress={() => void editName.save()}
+            >
+              <Text>Save</Text>
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Appearance picker */}
+      <BottomSheet open={themeOpen} onClose={() => setThemeOpen(false)} label="Appearance">
+        <View className="gap-4">
+          <Text role="heading" className="text-lg font-semibold tracking-tight">
+            Appearance
+          </Text>
+          <View role="radiogroup" className="gap-2.5">
+            {THEMES.map((option) => (
+              <Choice
+                key={option}
+                selected={prefs.theme === option}
+                onPress={() => {
+                  prefs.setTheme(option)
+                  setThemeOpen(false)
+                }}
+                {...THEME_LABELS[option]}
+              />
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Display currency picker */}
+      <BottomSheet
+        open={currencyOpen}
+        onClose={() => setCurrencyOpen(false)}
+        label="Display currency"
+      >
+        <View className="gap-4">
+          <View className="gap-1">
+            <Text role="heading" className="text-lg font-semibold tracking-tight">
+              Display currency
+            </Text>
+            <Text className="text-muted-foreground text-sm">
+              Totals are always kept in BDT. Pick how you&apos;d like to view them.
+            </Text>
+          </View>
+          <View role="radiogroup" className="gap-2.5">
+            {DISPLAY_CURRENCIES.map((code) => (
+              <Choice
+                key={code}
+                selected={prefs.displayCurrency === code}
+                onPress={() => {
+                  prefs.setDisplayCurrency(code)
+                  setCurrencyOpen(false)
+                }}
+                {...CURRENCY_LABELS[code]}
+              />
+            ))}
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Export CSV sheet */}
+      <BottomSheet
+        open={exportOpen}
+        onClose={() => {
+          if (!csvExport.isPending) setExportOpen(false)
+        }}
+        label="Export transactions (CSV)"
+      >
+        <View className="gap-4">
+          <View className="gap-1">
+            <Text role="heading" className="text-lg font-semibold tracking-tight">
+              Export transactions
+            </Text>
+            <Text className="text-muted-foreground text-sm">
+              Includes date, time (Dhaka), account, amounts in original currency &amp; BDT,
+              category, note and tags.
+            </Text>
+          </View>
+
+          <View role="radiogroup" className="gap-2">
+            {EXPORT_RANGES.map((range) => (
+              <Choice
+                key={range}
+                selected={exportRange === range}
+                onPress={() => setExportRange(range)}
+                {...EXPORT_RANGE_LABELS[range]}
+              />
+            ))}
+          </View>
+
+          <View className="bg-secondary/60 border-border flex-row items-center gap-3 rounded-lg border p-3.5">
+            <View className="flex-1 gap-0.5">
+              <Text className="text-sm font-medium">
+                Include transfers, adjustments &amp; loans
+              </Text>
+              <Text className="text-muted-foreground text-xs">
+                Turn off to export only expenses, fees and income
+              </Text>
+            </View>
+            <Switch
+              checked={includeOtherKinds}
+              onCheckedChange={setIncludeOtherKinds}
+              aria-label="Include transfers, adjustments and loans"
+            />
+          </View>
+
+          <View className="flex-row gap-3">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={csvExport.isPending}
+              onPress={() => setExportOpen(false)}
+            >
+              <Text>Cancel</Text>
+            </Button>
+            <Button className="flex-1" loading={csvExport.isPending} onPress={handleExport}>
+              <Text>Export CSV</Text>
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Reset all data confirmation */}
       <BottomSheet
         open={confirmOpen}
         onClose={() => {

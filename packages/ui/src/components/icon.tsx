@@ -80,6 +80,10 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  Download,
+  Sun,
+  Moon,
+  Shield,
   type LucideIcon,
 } from 'lucide-react-native'
 import { cssInterop } from 'nativewind'
@@ -99,6 +103,10 @@ const ICONS: Record<IconName, LucideIcon> = {
   clock: Clock,
   'check-circle-2': CheckCircle2,
   'alert-circle': AlertCircle,
+  download: Download,
+  sun: Sun,
+  moon: Moon,
+  shield: Shield,
   wallet: Wallet,
   smartphone: Smartphone,
   landmark: Landmark,

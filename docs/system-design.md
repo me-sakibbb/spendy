@@ -89,8 +89,9 @@ cloud_ai_enabled, onboarding_completed_at, created_at, updated_at)`. Created by 
   (Google sign-ups get `display_name` from their metadata), which will also copy the default
   categories (4.3) once F13 lands. Theme is chosen during onboarding. Onboarding finishes through the
   `complete_onboarding` RPC, which saves preferences and the first account in one transaction.
-- **user_roles** `(user_id, role)` with role `admin`. Read only by the custom access token hook,
-  which adds `app_role` to the JWT. Never writable by clients.
+- **user_roles** `(user_id, role, created_at)` with role `admin`. Read only by
+  `custom_access_token_hook` (via `supabase_auth_admin`), which injects `app_role` into the JWT,
+  and managed server-side with the service role. Never readable or writable directly by clients.
 - **push_tokens** `(user_id, token, kind ('expo'|'webpush'), device_id, last_seen_at)`.
 - **notification_prefs** `(user_id, daily_summary_at, budget_alerts, loan_reminders, recurring_reminders)`.
 
@@ -106,6 +107,11 @@ sort_order, active)` (F17). Money values are minor units of `asset` as strings, 
   covers the amount, else the last). `valid_fee_params` checks the shape. Seeded with bKash, Nagad
   and Rocket cash-out rates; the transfer form offers the From account's template's presets.
 - **default_categories** `(id, parent_id, kind, name, icon, color, sort_order, system_key)` (F13).
+  Subcategories are one level deep and inherit their parent's color (`check_default_category`).
+  System rows (`fees`, `other`, `income_other`) cannot be deleted (`guard_default_category_delete`).
+  Admin edits apply to new sign-ups and users who run `reset_user_data()`; existing users'
+  `categories` rows are never overwritten. Atomic reordering uses admin-guarded RPCs
+  (`reorder_asset_templates`, `reorder_fee_presets`, `reorder_default_categories`).
 - **fx_rates** `(base, quote, rate, source, fetched_at)` and **crypto_prices**
   `(symbol, price_usdt, fetched_at)`. Written only by Edge Functions.
 
@@ -343,6 +349,9 @@ The web app talks to Supabase directly with optimistic updates in TanStack Query
   `auth.jwt() ->> 'app_role' = 'admin'`.
 - Price, FX and log tables are written only by the service role (Edge Functions).
 - Suspending a user (F32) uses Supabase Auth's ban from a server route; RLS needs no change.
+  Admin routes (`/api/admin/*`) and `/admin` verify both the JWT `app_role` claim and a live
+  service-role lookup of `user_roles` so admin revocation takes effect immediately without waiting
+  for JWT expiry. Per-user support counts come from the service-role-only `admin_user_stats` RPC.
 - Secrets (service role, Gemini key) exist only in Vercel and Edge Function env, never in clients.
 - AI requests send only the text being parsed or categorized, never balances or history (T7),
   and are skipped entirely when `cloud_ai_enabled` is false.
@@ -439,3 +448,8 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)        |
 | 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown      |
 | 2026-11-22 | Android OTA via EAS Update (`appVersion` policy, background check + reload banner) |
+| 2026-11-23 | CSV export runs client-side via paged `list_transactions` (offline-ready for F12)  |
+| 2026-11-23 | Android CSV export uses `expo-file-system` + `expo-sharing`; web downloads Blob    |
+| 2026-11-23 | `/admin` uses a desktop sidebar layout (web-only) + admin-only Settings shortcut   |
+| 2026-11-23 | `default_categories` edits affect only new sign-ups and data resets, not existing  |
+| 2026-11-23 | First admin bootstrapped via SQL insert into `user_roles`; guard last-admin demote |

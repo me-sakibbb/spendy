@@ -3,7 +3,7 @@
     "name": "Spendy",
     "slug": "spendy",
     "scheme": "spendy",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -64,7 +64,8 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-contacts"
+      "expo-contacts",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

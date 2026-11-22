@@ -174,7 +174,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
   }
 
   return {
-    async listTransactions(filter, cursor) {
+    async listTransactions(filter, cursor, limit = TRANSACTION_PAGE_SIZE) {
       // Nullable args aren't modelled by the generated types; undefined leaves the SQL default.
       const { data, error } = await supabase.rpc('list_transactions', {
         p_start: filter.start,
@@ -188,7 +188,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_search: filter.search || undefined,
         p_cursor_at: cursor?.occurredAt,
         p_cursor_id: cursor?.id,
-        p_limit: TRANSACTION_PAGE_SIZE,
+        p_limit: limit,
       })
       if (error) throw error
       const items = data.map((row) =>
@@ -208,10 +208,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const last = items.at(-1)
       return {
         items,
-        next:
-          items.length === TRANSACTION_PAGE_SIZE && last
-            ? { occurredAt: last.occurredAt, id: last.id }
-            : null,
+        next: items.length === limit && last ? { occurredAt: last.occurredAt, id: last.id } : null,
       }
     },
 

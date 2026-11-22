@@ -284,6 +284,7 @@ export type LedgerRepository = {
   listTransactions(
     filter: TransactionFilter,
     cursor: TransactionCursor | null,
+    limit?: number,
   ): Promise<TransactionPage>
   /** Null when the row doesn't exist or isn't the user's. Deleted rows are returned. */
   getTransaction(id: string): Promise<LedgerTransaction | null>

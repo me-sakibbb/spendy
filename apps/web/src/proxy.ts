@@ -51,6 +51,12 @@ export async function proxy(request: NextRequest) {
   if (!signedIn && !SIGNED_OUT_ONLY.includes(pathname)) {
     return redirect(request, response, ROUTES.welcome)
   }
+  if (
+    (pathname === ROUTES.admin || pathname.startsWith(`${ROUTES.admin}/`)) &&
+    data?.claims?.app_role !== 'admin'
+  ) {
+    return redirect(request, response, ROUTES.home)
+  }
   return response
 }
 

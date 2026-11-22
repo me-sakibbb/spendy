@@ -20,7 +20,7 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 | ------------------------------------- | -------------------------------------------------------------------------------------- | ------- | ----------- |
 | [1. Auth and Security](01-auth.md)    | F1 Email authentication                                                                | MVP     | Done        |
 |                                       | F2 App lock                                                                            | MVP     | Not started |
-|                                       | F3 Per-user data isolation                                                             | MVP     | Partial     |
+|                                       | F3 Per-user data isolation                                                             | MVP     | Done        |
 | [2. Asset Sources](02-accounts.md)    | F4 Account types and multiple accounts                                                 | MVP     | Done        |
 |                                       | F5 Balance management                                                                  | MVP     | Done        |
 |                                       | F6 Net worth dashboard                                                                 | MVP     | Partial     |
@@ -47,9 +47,9 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 | [8. Loans](08-loans.md)               | F27 Contacts                                                                           | MVP     | Done        |
 |                                       | F28 Loan records                                                                       | MVP     | Done        |
 |                                       | F29 Repayments, due dates and reminders                                                | MVP     | Partial     |
-| [9. Settings](09-settings.md)         | F30 App settings and data export                                                       | MVP     | Partial     |
-| [10. Admin Panel](10-admin.md)        | F31 Catalog management                                                                 | MVP     | Not started |
-|                                       | F32 User and role management                                                           | MVP     | Not started |
+| [9. Settings](09-settings.md)         | F30 App settings and data export                                                       | MVP     | Done        |
+| [10. Admin Panel](10-admin.md)        | F31 Catalog management                                                                 | MVP     | Done        |
+|                                       | F32 User and role management                                                           | MVP     | Done        |
 | [11. v1.1](11-v1.1.md)                | F33 Crypto holdings with live prices                                                   | MVP\*   | Not started |
 |                                       | F34 Crypto cost basis and profit/loss                                                  | MVP\*   | Not started |
 |                                       | F35 Live FX rate with override                                                         | v1.1    | Partial     |

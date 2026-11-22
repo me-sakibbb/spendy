@@ -1,10 +1,29 @@
+import {
+  buildTransactionsCsv,
+  displayNameSchema,
+  exportDateRange,
+  exportFilename,
+  type CsvTransactionRow,
+  type ExportRange,
+  type FiatCurrency,
+  type ThemePreference,
+  type TransactionKind,
+} from '@spendy/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
+import type { LedgerTransaction, TransactionCursor, TransactionFilter } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
-import { useHaptics, useLedger } from '../../provider/services'
+import { useHaptics, useLedger, useServices } from '../../provider/services'
+import { useAccounts } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
+import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
+
+const EXPORT_PAGE_SIZE = 200
+const MAX_EXPORT_PAGES = 500
+const REPORT_ONLY_KINDS: TransactionKind[] = ['expense', 'fee', 'income']
 
 /** Wipes all financial data for the signed-in user and re-seeds default categories (F30). */
 export function useResetUserData() {
@@ -29,6 +48,203 @@ export function useResetUserData() {
 
   return {
     reset: () => mutation.mutateAsync(),
+    isPending: mutation.isPending,
+  }
+}
+
+/** Edits the signed-in user's display name from the Settings sheet (F30). */
+export function useEditDisplayName() {
+  const current = useProfile().data?.display_name ?? ''
+  const updateProfile = useUpdateProfile()
+  const haptics = useHaptics()
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [validationError, setValidationError] = useState<string | null>(null)
+
+  function openSheet() {
+    setDraft(current)
+    setValidationError(null)
+    setOpen(true)
+  }
+
+  function closeSheet() {
+    if (!updateProfile.isPending) setOpen(false)
+  }
+
+  async function save() {
+    const parsed = displayNameSchema.safeParse(draft)
+    if (!parsed.success) {
+      setValidationError(parsed.error.issues[0]?.message ?? 'Enter your name')
+      return
+    }
+    setValidationError(null)
+    await updateProfile.mutateAsync({ display_name: parsed.data })
+    haptics.success()
+    toast.show({ message: 'Name updated' })
+    setOpen(false)
+  }
+
+  return {
+    open,
+    draft,
+    setDraft: (value: string) => {
+      setDraft(value)
+      if (validationError) setValidationError(null)
+    },
+    error: validationError,
+    isPending: updateProfile.isPending,
+    openSheet,
+    closeSheet,
+    save,
+  }
+}
+
+/** Preference pickers and toggles for Settings (F30): theme, display currency, cloud AI. */
+export function usePreferenceSettings() {
+  const profile = useProfile().data
+  const updateProfile = useUpdateProfile()
+  const haptics = useHaptics()
+
+  const theme = (profile?.theme as ThemePreference | undefined) ?? 'system'
+  const displayCurrency = (profile?.display_currency as FiatCurrency | undefined) ?? 'BDT'
+  const cloudAiEnabled = profile?.cloud_ai_enabled ?? true
+
+  function setTheme(next: ThemePreference) {
+    if (next === theme) return
+    haptics.tap()
+    updateProfile.mutate({ theme: next })
+  }
+
+  function setDisplayCurrency(next: FiatCurrency) {
+    if (next === displayCurrency) return
+    haptics.tap()
+    updateProfile.mutate({ display_currency: next })
+  }
+
+  function setCloudAiEnabled(next: boolean) {
+    if (next === cloudAiEnabled) return
+    haptics.tap()
+    updateProfile.mutate({ cloud_ai_enabled: next })
+  }
+
+  return {
+    theme,
+    displayCurrency,
+    cloudAiEnabled,
+    setTheme,
+    setDisplayCurrency,
+    setCloudAiEnabled,
+    isPending: updateProfile.isPending,
+  }
+}
+
+export type ExportCsvOptions = {
+  range: ExportRange
+  includeOtherKinds: boolean
+}
+
+/**
+ * Exports transactions to an RFC 4180 CSV via paged `Ledger.listTransactions` fetches (F30).
+ * Delivers through platform `exportFile` (direct download on web, native share sheet on Android).
+ */
+export function useExportTransactionsCsv() {
+  const ledger = useLedger()
+  const { exportFile } = useServices()
+  const accountsQuery = useAccounts()
+  const haptics = useHaptics()
+  const toast = useToast()
+
+  const mutation = useMutation({
+    mutationFn: async ({ range, includeOtherKinds }: ExportCsvOptions) => {
+      if (!exportFile) {
+        throw new Error('CSV export is not available on this device')
+      }
+
+      const now = new Date()
+      const { start, end } = exportDateRange(range, now)
+      const filter: TransactionFilter = {
+        start,
+        end,
+        kinds: includeOtherKinds ? undefined : REPORT_ONLY_KINDS,
+      }
+
+      const [categories, accountsResult] = await Promise.all([
+        ledger.listCategories(),
+        accountsQuery.data
+          ? Promise.resolve(accountsQuery.data)
+          : accountsQuery.refetch().then((r) => r.data ?? []),
+      ])
+
+      const accountById = new Map(accountsResult.map((a) => [a.id, a]))
+      const categoryById = new Map(categories.map((c) => [c.id, c]))
+
+      const resolveCategoryPath = (categoryId: string | null): string | null => {
+        if (!categoryId) return null
+        const cat = categoryById.get(categoryId)
+        if (!cat) return null
+        if (!cat.parentId) return cat.name
+        const parent = categoryById.get(cat.parentId)
+        return parent ? `${parent.name} > ${cat.name}` : cat.name
+      }
+
+      const rows: LedgerTransaction[] = []
+      let cursor: TransactionCursor | null = null
+      for (let page = 0; page < MAX_EXPORT_PAGES; page++) {
+        const result = await ledger.listTransactions(filter, cursor, EXPORT_PAGE_SIZE)
+        rows.push(...result.items)
+        cursor = result.next
+        if (!cursor) break
+      }
+
+      if (rows.length === 0) {
+        return { count: 0 }
+      }
+
+      const csvRows: CsvTransactionRow[] = rows.map((tx) => {
+        const account = accountById.get(tx.accountId)
+        const peerAccount = tx.peer ? accountById.get(tx.peer.accountId) : undefined
+        const scale =
+          account?.holdings.find((h) => h.asset === tx.asset)?.scale ?? account?.scale ?? 2
+        return {
+          occurredAt: tx.occurredAt,
+          kind: tx.kind,
+          accountName: account?.name ?? tx.accountId,
+          amount: tx.amount,
+          currency: tx.asset,
+          scale,
+          baseAmount: tx.baseAmount,
+          rateToBase: tx.rateToBase,
+          categoryPath: resolveCategoryPath(tx.categoryId),
+          peerAccountName: peerAccount?.name ?? (tx.peer ? tx.peer.accountId : null),
+          note: tx.note,
+          tags: tx.tags.map((t) => t.name),
+          source: tx.source,
+        }
+      })
+
+      const csv = buildTransactionsCsv(csvRows)
+      const filename = exportFilename(range, now)
+      await exportFile(filename, csv, 'text/csv;charset=utf-8')
+      return { count: rows.length }
+    },
+    onSuccess: ({ count }) => {
+      if (count === 0) {
+        toast.show({ message: 'No transactions in that period' })
+        return
+      }
+      haptics.success()
+      toast.show({
+        message: `Exported ${count} ${count === 1 ? 'transaction' : 'transactions'}`,
+      })
+    },
+    onError: (err) => {
+      toast.show({ message: errorMessage(err) })
+    },
+  })
+
+  return {
+    exportCsv: (options: ExportCsvOptions) => mutation.mutateAsync(options),
     isPending: mutation.isPending,
   }
 }

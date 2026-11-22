@@ -1,6 +1,6 @@
 # 1. Auth and Security
 
-Release: `MVP` · Status: Partial (F1 done, F3 mostly done, F2 not started)
+Release: `MVP` · Status: Partial (F1 and F3 done, F2 not started)
 
 Sign-in, onboarding and keeping every user's data private.
 
@@ -37,7 +37,7 @@ Spec:
 Planned (architecture.md): biometrics/PIN; a forgotten PIN means signing out and signing in again
 with the password. The Settings screen gets an "App lock" row.
 
-### F3. Per-user data isolation `MVP` · Partial
+### F3. Per-user data isolation `MVP` · Done
 
 Spec:
 
@@ -47,11 +47,12 @@ Spec:
 
 As built:
 
-- RLS on every table so far, user tables scoped by `(select auth.uid())`.
+- RLS on every table, user tables scoped by `(select auth.uid())`.
+- `public.user_roles` table (readable only by `supabase_auth_admin` and `service_role`) and
+  `public.custom_access_token_hook(event jsonb)` inject `app_role` into JWTs (`supabase/config.toml`).
 - `public.is_admin()` reads the `app_role` JWT claim; reference tables allow writes only to admins.
-
-Missing: the `user_roles` table and the custom access token hook that sets `app_role` (planned
-with F32, system-design 4.1). Until then nobody is admin.
+- Admin server routes additionally verify `user_roles` live via the service role so role revocation
+  takes effect immediately.
 
 ## Data
 

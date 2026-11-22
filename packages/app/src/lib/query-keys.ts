@@ -5,6 +5,7 @@ import type { TransactionFilter } from '../data/ledger'
 /** TanStack Query keys. User-scoped keys include the user id so accounts never share cache. */
 export const queryKeys = {
   profile: (userId: string | undefined) => ['profile', userId] as const,
+  isAdmin: (accessToken: string | undefined) => ['auth', 'is-admin', accessToken] as const,
   accounts: (userId: string | undefined) => ['accounts', userId] as const,
   assetTemplates: ['asset-templates'] as const,
   feePresets: ['fee-presets'] as const,

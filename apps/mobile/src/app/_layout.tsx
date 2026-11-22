@@ -15,6 +15,7 @@ import { StatusBar } from 'expo-status-bar'
 
 import { UpdatePrompt } from '../components/update-prompt'
 import { readPhoneContacts } from '../lib/contacts'
+import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
 import { supabase } from '../lib/supabase'
@@ -37,6 +38,7 @@ export default function RootLayout() {
       randomBytes={getRandomBytes}
       haptics={haptics}
       readPhoneContacts={readPhoneContacts}
+      exportFile={exportFile}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
       <RootNavigator />
