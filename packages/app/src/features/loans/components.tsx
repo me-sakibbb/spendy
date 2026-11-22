@@ -1,0 +1,459 @@
+import { initials, type LoanDueState } from '@spendy/core'
+import {
+  Avatar,
+  BottomSheet,
+  Button,
+  Chip,
+  cn,
+  Field,
+  Icon,
+  PressableScale,
+  SearchInput,
+  Text,
+} from '@spendy/ui'
+import { useEffect, useMemo, useState } from 'react'
+import { Controller } from 'react-hook-form'
+import { ScrollView, View } from 'react-native'
+
+import { DateTimeField } from '../../components/date-time-field'
+import { FormInput } from '../../components/form-input'
+import type { Contact, LoanRepayment } from '../../data/ledger'
+import { useHaptics } from '../../provider/services'
+import { FormError } from '../auth/components'
+import { ContactEditorSheet } from '../contacts/components'
+import { AccountChips } from '../transactions/components'
+import { useRepaymentEditor } from './form-hooks'
+import type { LoanView } from './hooks'
+
+/** Tactile due-date badge: highlights overdue and due-soon loans clearly (F29). */
+export function DueBadge({ state, label }: { state: LoanDueState; label: string | null }) {
+  if (!label) return null
+  const urgent = state === 'overdue' || state === 'due_today'
+  const soon = state === 'due_soon'
+  return (
+    <View
+      className={cn(
+        'flex-row items-center gap-1 self-start rounded-full px-2.5 py-1',
+        urgent ? 'bg-destructive/15' : soon ? 'bg-primary/15' : 'bg-secondary',
+      )}
+    >
+      <Icon
+        name={urgent ? 'alert-circle' : 'clock'}
+        size={12}
+        className={
+          urgent ? 'text-destructive' : soon ? 'text-link' : 'text-muted-foreground'
+        }
+      />
+      <Text
+        className={cn(
+          'text-xs font-medium',
+          urgent ? 'text-destructive' : soon ? 'text-link' : 'text-muted-foreground',
+        )}
+      >
+        {label}
+      </Text>
+    </View>
+  )
+}
+
+/** Individual loan card with direction cue, progress bar, remaining amount and due pill. */
+export function LoanCard({
+  loan,
+  hideContact = false,
+  onPress,
+}: {
+  loan: LoanView
+  hideContact?: boolean
+  onPress: () => void
+}) {
+  const isLent = loan.direction === 'lent'
+  const isSettled = loan.status === 'settled'
+  const pct = Math.round(loan.progress * 100)
+
+  return (
+    <PressableScale
+      onPress={onPress}
+      className={cn(
+        'bg-card border-border gap-3 rounded-xl border p-4',
+        isSettled && 'opacity-75',
+      )}
+    >
+      <View className="flex-row items-center gap-3">
+        {hideContact ? (
+          <View
+            className={cn(
+              'h-11 w-11 items-center justify-center rounded-md',
+              isSettled ? 'bg-secondary' : isLent ? 'bg-primary/15' : 'bg-destructive/15',
+            )}
+          >
+            <Icon
+              name={isSettled ? 'check-circle-2' : isLent ? 'arrow-up-right' : 'arrow-down-left'}
+              size={20}
+              className={
+                isSettled ? 'text-muted-foreground' : isLent ? 'text-link' : 'text-expense'
+              }
+            />
+          </View>
+        ) : (
+          <View className="relative">
+            <Avatar initials={initials(loan.contactName)} />
+            <View
+              className={cn(
+                'border-card absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full border',
+                isSettled ? 'bg-secondary' : isLent ? 'bg-primary' : 'bg-expense',
+              )}
+            >
+              <Icon
+                name={isSettled ? 'check' : isLent ? 'arrow-up-right' : 'arrow-down-left'}
+                size={10}
+                className={
+                  isSettled ? 'text-muted-foreground' : 'text-primary-foreground'
+                }
+              />
+            </View>
+          </View>
+        )}
+
+        <View className="min-w-0 flex-1 gap-0.5">
+          <View className="flex-row items-center gap-1.5">
+            <Text className="text-base font-semibold" numberOfLines={1}>
+              {hideContact ? (isLent ? 'Lent' : 'Borrowed') : loan.contactName}
+            </Text>
+            {loan.asset !== 'BDT' ? (
+              <View className="bg-secondary rounded px-1.5 py-0.5">
+                <Text className="text-muted-foreground text-[10px] font-semibold">
+                  {loan.asset}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            {[
+              hideContact ? null : isLent ? 'Lent' : 'Borrowed',
+              loan.note || loan.accountName,
+              loan.openedLabel,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+        </View>
+
+        <View className="shrink-0 items-end gap-0.5">
+          <Text
+            className={cn(
+              'text-base font-semibold tabular-nums',
+              isSettled ? 'text-muted-foreground' : isLent ? 'text-income' : 'text-expense',
+            )}
+            numberOfLines={1}
+          >
+            {isSettled ? 'Settled' : loan.remainingLabel}
+          </Text>
+          {loan.remainingBaseLabel && !isSettled ? (
+            <Text className="text-muted-foreground text-xs tabular-nums">
+              {loan.remainingBaseLabel}
+            </Text>
+          ) : (
+            <Text className="text-muted-foreground text-xs tabular-nums">
+              of {loan.principalLabel}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      {loan.status === 'partial' ? (
+        <View className="gap-1.5">
+          <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
+            <View
+              className={cn('h-full rounded-full', isLent ? 'bg-primary' : 'bg-expense')}
+              style={{ width: `${Math.max(4, pct)}%` }}
+            />
+          </View>
+          <View className="flex-row items-center justify-between">
+            <Text className="text-muted-foreground text-xs tabular-nums">
+              {loan.repaidLabel} repaid ({pct}%)
+            </Text>
+            <DueBadge state={loan.dueState} label={loan.dueLabel} />
+          </View>
+        </View>
+      ) : loan.dueLabel && !isSettled ? (
+        <View className="flex-row items-center justify-between">
+          <Text className="text-muted-foreground text-xs">No repayments yet</Text>
+          <DueBadge state={loan.dueState} label={loan.dueLabel} />
+        </View>
+      ) : loan.overpaidLabel ? (
+        <View className="flex-row items-center justify-between">
+          <Text className="text-link text-xs font-medium">
+            Overpaid by {loan.overpaidLabel}
+          </Text>
+          <Text className="text-muted-foreground text-xs tabular-nums">
+            Total {loan.repaidLabel}
+          </Text>
+        </View>
+      ) : null}
+    </PressableScale>
+  )
+}
+
+/** Searchable contact picker with inline "+ Add new contact" creation (F27, F28). */
+export function ContactPickerSheet({
+  open,
+  contacts,
+  selectedId,
+  onPick,
+  onClose,
+}: {
+  open: boolean
+  contacts: Contact[]
+  selectedId: string
+  onPick: (id: string) => void
+  onClose: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [createOpen, setCreateOpen] = useState(false)
+  const haptics = useHaptics()
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return contacts
+    return contacts.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.phone ?? '').toLowerCase().includes(q),
+    )
+  }, [contacts, query])
+
+  return (
+    <>
+      <BottomSheet open={open} onClose={onClose} label="Pick a contact">
+        <View className="gap-4">
+          <View className="flex-row items-center justify-between">
+            <Text role="heading" className="text-xl font-semibold tracking-tight">
+              Choose person
+            </Text>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5"
+              onPress={() => setCreateOpen(true)}
+            >
+              <Icon name="plus" size={16} className="text-foreground" />
+              <Text>New</Text>
+            </Button>
+          </View>
+
+          {contacts.length > 0 ? (
+            <SearchInput value={query} onChangeText={setQuery} placeholder="Search contacts" />
+          ) : null}
+
+          {filtered.length === 0 ? (
+            <View className="items-center gap-3 py-6">
+              <Text className="text-muted-foreground text-center text-sm">
+                {query.trim()
+                  ? 'No contact matches that search.'
+                  : 'Add a person first to record a loan.'}
+              </Text>
+              <Button className="gap-2" onPress={() => setCreateOpen(true)}>
+                <Icon name="user-plus" size={18} className="text-primary-foreground" />
+                <Text>Add new contact</Text>
+              </Button>
+            </View>
+          ) : (
+            <ScrollView className="max-h-72" contentContainerClassName="gap-2">
+              {filtered.map((contact) => {
+                const active = contact.id === selectedId
+                return (
+                  <PressableScale
+                    key={contact.id}
+                    onPress={() => {
+                      haptics.tap()
+                      onPick(contact.id)
+                      onClose()
+                    }}
+                    className={cn(
+                      'bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3',
+                      active && 'border-primary border',
+                    )}
+                  >
+                    <Avatar initials={initials(contact.name)} />
+                    <View className="min-w-0 flex-1">
+                      <Text className="font-medium" numberOfLines={1}>
+                        {contact.name}
+                      </Text>
+                      {contact.phone ? (
+                        <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                          {contact.phone}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {active ? <Icon name="check" size={18} className="text-link" /> : null}
+                  </PressableScale>
+                )
+              })}
+            </ScrollView>
+          )}
+        </View>
+      </BottomSheet>
+
+      <ContactEditorSheet
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onSaved={(newId) => {
+          onPick(newId)
+          onClose()
+        }}
+      />
+    </>
+  )
+}
+
+/** Bottom sheet to record or edit a repayment, with 25% / 50% / Full quick-fill chips (F29). */
+export function RepaymentSheet({
+  open,
+  loan,
+  repayment,
+  prefillAmount,
+  onClose,
+  onDelete,
+}: {
+  open: boolean
+  loan: LoanView
+  repayment?: LoanRepayment | null
+  prefillAmount?: bigint | null
+  onClose: () => void
+  onDelete?: (id: string) => void
+}) {
+  const haptics = useHaptics()
+  const editor = useRepaymentEditor({
+    loan,
+    repayment,
+    prefillAmount,
+    onSaved: onClose,
+  })
+
+  useEffect(() => {
+    if (open) editor.resetFor(repayment, prefillAmount)
+  }, [open, repayment?.id, prefillAmount])
+
+  const isEdit = Boolean(repayment)
+  const { errors } = editor.form.formState
+
+  return (
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      label={isEdit ? 'Edit repayment' : 'Record repayment'}
+    >
+      <View className="gap-5">
+        <View className="gap-1">
+          <Text role="heading" className="text-xl font-semibold tracking-tight">
+            {isEdit ? 'Edit repayment' : 'Record repayment'}
+          </Text>
+          <Text className="text-muted-foreground text-sm">
+            {loan.direction === 'lent'
+              ? `Money received back from ${loan.contactName} (increases account)`
+              : `Money paid back to ${loan.contactName} (decreases account)`}
+          </Text>
+        </View>
+
+        <View className="gap-3">
+          <FormInput
+            control={editor.form.control}
+            name="amount"
+            label={`Amount (${loan.asset})`}
+            placeholder="0"
+            keyboardType="decimal-pad"
+            autoFocus={!prefillAmount}
+          />
+          {editor.presets.length > 0 ? (
+            <View className="flex-row flex-wrap gap-2">
+              {editor.presets.map((preset) => (
+                <Chip
+                  key={preset.label}
+                  label={preset.label === 'Full' ? `Full (${loan.remainingLabel})` : preset.label}
+                  onPress={() => {
+                    haptics.tap()
+                    editor.form.setValue('amount', preset.input, { shouldValidate: true })
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        <Field
+          label={loan.direction === 'lent' ? 'Deposit into' : 'Pay from'}
+          error={errors.accountId?.message}
+        >
+          {editor.accounts.length === 0 ? (
+            <Text className="text-destructive text-sm">
+              No active {loan.asset} account available.
+            </Text>
+          ) : (
+            <Controller
+              control={editor.form.control}
+              name="accountId"
+              render={({ field }) => (
+                <AccountChips
+                  accounts={editor.accounts}
+                  selectedId={field.value}
+                  onPick={(id) => {
+                    haptics.tap()
+                    field.onChange(id)
+                  }}
+                />
+              )}
+            />
+          )}
+        </Field>
+
+        <Controller
+          control={editor.form.control}
+          name="occurredAt"
+          render={({ field }) => (
+            <DateTimeField
+              label="Date & time"
+              mode="datetime"
+              value={field.value}
+              displayValue={editor.dateDisplay}
+              maximumDate={new Date()}
+              onChange={field.onChange}
+              error={errors.occurredAt?.message}
+            />
+          )}
+        />
+
+        <FormInput
+          control={editor.form.control}
+          name="note"
+          label="Note (optional)"
+          placeholder="e.g. Sent via bKash"
+        />
+
+        <FormError message={editor.error} />
+
+        <View className="flex-row gap-3">
+          {isEdit && repayment && onDelete ? (
+            <Button
+              variant="secondary"
+              className="gap-1.5"
+              onPress={() => {
+                onClose()
+                onDelete(repayment.id)
+              }}
+            >
+              <Icon name="trash" size={18} className="text-destructive" />
+              <Text className="text-destructive">Delete</Text>
+            </Button>
+          ) : null}
+          <Button
+            size="lg"
+            className="flex-1"
+            disabled={editor.accounts.length === 0}
+            loading={editor.isSubmitting}
+            onPress={editor.submit}
+          >
+            <Text>{isEdit ? 'Save changes' : 'Save repayment'}</Text>
+          </Button>
+        </View>
+      </View>
+    </BottomSheet>
+  )
+}

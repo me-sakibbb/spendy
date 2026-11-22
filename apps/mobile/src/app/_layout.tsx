@@ -12,6 +12,7 @@ import { Stack } from 'expo-router'
 import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
 
+import { readPhoneContacts } from '../lib/contacts'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
 import { supabase } from '../lib/supabase'
@@ -33,6 +34,7 @@ export default function RootLayout() {
       onSignOut={signOutOfGoogle}
       randomBytes={getRandomBytes}
       haptics={haptics}
+      readPhoneContacts={readPhoneContacts}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
       <RootNavigator />

@@ -47,6 +47,10 @@ const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
   transfer_out: { title: 'Transfer', icon: 'arrow-left-right' },
   transfer_in: { title: 'Transfer', icon: 'arrow-left-right' },
   fee: { title: 'Transfer fee', icon: 'receipt-text' },
+  loan_out: { title: 'Loan lent', icon: 'arrow-up-right' },
+  loan_in: { title: 'Loan borrowed', icon: 'arrow-down-left' },
+  repay_in: { title: 'Repayment received', icon: 'hand-coins' },
+  repay_out: { title: 'Repayment paid', icon: 'hand-coins' },
 }
 
 /** The transfer's direction as account names, e.g. "bKash → Cash"; null for other rows. */
@@ -156,6 +160,7 @@ export type TransactionDetails = {
   tags: string[]
   sourceLabel: string
   editable: boolean
+  loanId: string | null
 }
 
 function toDetails(
@@ -188,6 +193,7 @@ function toDetails(
     tags: t.tags.map((tag) => tag.name),
     sourceLabel: SOURCE_LABELS[t.source] ?? t.source,
     editable: row.editable,
+    loanId: t.loanId,
   }
 }
 

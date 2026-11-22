@@ -9,6 +9,20 @@ export const ROUTES = {
   /** Reports (F23-F26) live in the Budgets tab, behind its Budgets | Reports switch. */
   reports: '/budgets?view=reports',
   money: '/money',
+  /** Loans (F27-F29) live in the Money tab, behind its Accounts | Loans switch. */
+  loans: '/money?view=loans',
+  loanNew: '/loans/new',
+  loanNewWith: (params: { direction?: 'lent' | 'borrowed'; contactId?: string }) => {
+    const query = new URLSearchParams()
+    if (params.direction) query.set('direction', params.direction)
+    if (params.contactId) query.set('contact', params.contactId)
+    const qs = query.toString()
+    return qs ? `/loans/new?${qs}` : '/loans/new'
+  },
+  loan: (id: string) => `/loans/${id}`,
+  loanEdit: (id: string) => `/loans/${id}/edit`,
+  contacts: '/contacts',
+  contact: (id: string) => `/contacts/${id}`,
   settings: '/settings',
   welcome: '/welcome',
   getStarted: '/get-started',

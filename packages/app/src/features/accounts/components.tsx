@@ -8,24 +8,69 @@ import { useRouteAccountView, type AccountView } from './hooks'
 
 const FX_ATTRIBUTION_URL = 'https://www.exchangerate-api.com'
 
-/** Midnight hero card with the net worth total (F6). */
+/** Midnight hero card with the net worth total and accounts/loans breakdown (F6, F28). */
 export function NetWorthCard({
   totalLabel,
+  accountsTotalLabel,
+  receivablesLabel,
+  payablesLabel,
+  hasLoanBalance,
   missingRates,
+  onPressLoans,
 }: {
   totalLabel: string
+  accountsTotalLabel?: string
+  receivablesLabel?: string
+  payablesLabel?: string
+  hasLoanBalance?: boolean
   missingRates: string[]
+  onPressLoans?: () => void
 }) {
   return (
-    <View className="bg-hero border-hero-border gap-2 rounded-xl border p-5">
-      <Text className="text-hero-muted text-sm font-medium">Net worth</Text>
-      <Text
-        className="text-hero-foreground text-[44px] font-bold tabular-nums leading-tight"
-        adjustsFontSizeToFit
-        numberOfLines={1}
-      >
-        {totalLabel}
-      </Text>
+    <View className="bg-hero border-hero-border gap-3 rounded-xl border p-5">
+      <View className="gap-1">
+        <Text className="text-hero-muted text-sm font-medium">Net worth</Text>
+        <Text
+          className="text-hero-foreground text-[44px] font-bold tabular-nums leading-tight"
+          adjustsFontSizeToFit
+          numberOfLines={1}
+        >
+          {totalLabel}
+        </Text>
+      </View>
+      {hasLoanBalance && accountsTotalLabel && receivablesLabel && payablesLabel ? (
+        <View className="border-hero-border flex-row gap-3 border-t pt-3">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-hero-muted text-xs">Accounts</Text>
+            <Text
+              className="text-hero-foreground text-sm font-semibold tabular-nums"
+              numberOfLines={1}
+            >
+              {accountsTotalLabel}
+            </Text>
+          </View>
+          <Pressable
+            onPress={onPressLoans}
+            className="flex-1 gap-0.5 active:opacity-70"
+            disabled={!onPressLoans}
+          >
+            <Text className="text-hero-muted text-xs">Owed to you</Text>
+            <Text className="text-primary text-sm font-semibold tabular-nums" numberOfLines={1}>
+              +{receivablesLabel}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={onPressLoans}
+            className="flex-1 items-end gap-0.5 active:opacity-70"
+            disabled={!onPressLoans}
+          >
+            <Text className="text-hero-muted text-xs">You owe</Text>
+            <Text className="text-expense text-sm font-semibold tabular-nums" numberOfLines={1}>
+              -{payablesLabel}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       {missingRates.length > 0 ? (
         <Text className="text-hero-muted text-sm">
           Partial: no rate yet for {missingRates.join(', ')}.

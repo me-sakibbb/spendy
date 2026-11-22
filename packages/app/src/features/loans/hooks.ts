@@ -1,0 +1,279 @@
+import {
+  BASE_CURRENCY,
+  dayKey,
+  FIAT_CURRENCIES,
+  formatDayHeading,
+  formatMoney,
+  loanDueState,
+  loanNetWorthTotals,
+  summarizeLoan,
+  type LoanDirection,
+  type LoanDueState,
+  type LoanStatus,
+} from '@spendy/core'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+
+import type { Loan, LoanRepayment } from '../../data/ledger'
+import { queryKeys } from '../../lib/query-keys'
+import { useHaptics, useLedger } from '../../provider/services'
+import { useAccounts, useRates, type Account } from '../accounts/hooks'
+import { errorMessage } from '../auth/errors'
+import { useSession } from '../auth/session'
+import { useToast } from '../toast/toast'
+import { useInvalidateLedger } from '../transactions/hooks'
+
+/** All live loans with their repayments, newest opened first (F28, F29). */
+export function useLoansQuery() {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.loans(userId),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listLoans(),
+  })
+}
+
+export type RepaymentView = LoanRepayment & {
+  accountName: string
+  amountLabel: string
+  dateLabel: string
+}
+
+export type LoanView = Loan & {
+  contactName: string
+  contactDeleted: boolean
+  accountName: string
+  scale: number
+  repaid: bigint
+  remaining: bigint
+  overpaid: bigint
+  progress: number
+  status: LoanStatus
+  dueState: LoanDueState
+  dueDaysDelta: number | null
+  dueLabel: string | null
+  openedLabel: string
+  principalLabel: string
+  repaidLabel: string
+  remainingLabel: string
+  overpaidLabel: string | null
+  /** BDT equivalent of remaining balance for USD loans once FX is cached. */
+  remainingBaseLabel: string | null
+  repaymentViews: RepaymentView[]
+}
+
+export function formatDueLabel(
+  dueAt: string | null,
+  state: LoanDueState,
+  daysDelta: number | null,
+): string | null {
+  if (!dueAt) return null
+  if (state === 'none') return `Due ${formatDayHeading(dayKey(dueAt))}`
+  if (state === 'due_today') return 'Due today'
+  if (state === 'overdue' && daysDelta !== null) {
+    const days = Math.abs(daysDelta)
+    return days === 1 ? '1 day overdue' : `${days} days overdue`
+  }
+  if (state === 'due_soon' && daysDelta !== null) {
+    return daysDelta === 1 ? 'Due tomorrow' : `Due in ${daysDelta} days`
+  }
+  return `Due ${formatDayHeading(dayKey(dueAt))}`
+}
+
+function accountScale(asset: string, accounts: readonly Account[]): number {
+  const match = accounts.find((a) => a.asset === asset)
+  if (match) return match.scale
+  return asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+}
+
+/** Loans enriched with derived status, due state, contact/account names and formatted money. */
+export function useLoans() {
+  const loansQuery = useLoansQuery()
+  const accountsQuery = useAccounts()
+  const ratesQuery = useRates()
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  const contactsQuery = useQuery({
+    queryKey: queryKeys.contacts(userId),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listContacts(),
+  })
+
+  const data = useMemo(() => {
+    if (!loansQuery.data) return null
+    const accounts = accountsQuery.data ?? []
+    const contacts = contactsQuery.data ?? []
+    const rates = ratesQuery.data ?? { usdBdt: null, pricesUsdt: {} }
+    const contactById = new Map(contacts.map((c) => [c.id, c]))
+    const accountById = new Map(accounts.map((a) => [a.id, a]))
+    const today = dayKey(new Date())
+
+    const items: LoanView[] = loansQuery.data.map((loan) => {
+      const contact = contactById.get(loan.contactId)
+      const account = accountById.get(loan.accountId)
+      const scale = accountScale(loan.asset, accounts)
+      const summary = summarizeLoan(
+        loan.principal,
+        loan.repayments.map((r) => r.amount),
+      )
+      const due = loanDueState(loan.dueAt, summary.status, today)
+      const singleValuation =
+        loan.asset !== BASE_CURRENCY && summary.remaining > 0n
+          ? loanNetWorthTotals(
+              [{ direction: loan.direction, asset: loan.asset, remaining: summary.remaining }],
+              rates,
+            )
+          : null
+      const remainingBase =
+        singleValuation && singleValuation.missingRates.length === 0
+          ? loan.direction === 'lent'
+            ? singleValuation.receivablesBase
+            : singleValuation.payablesBase
+          : null
+
+      return {
+        ...loan,
+        contactName: contact?.name ?? 'Unknown contact',
+        contactDeleted: contact?.deleted ?? false,
+        accountName: account?.name ?? 'Unknown account',
+        scale,
+        ...summary,
+        dueState: due.state,
+        dueDaysDelta: due.daysDelta,
+        dueLabel: formatDueLabel(loan.dueAt, due.state, due.daysDelta),
+        openedLabel: formatDayHeading(dayKey(loan.openedAt)),
+        principalLabel: formatMoney(loan.principal, loan.asset, scale),
+        repaidLabel: formatMoney(summary.repaid, loan.asset, scale),
+        remainingLabel: formatMoney(summary.remaining, loan.asset, scale),
+        overpaidLabel:
+          summary.overpaid > 0n ? formatMoney(summary.overpaid, loan.asset, scale) : null,
+        remainingBaseLabel:
+          remainingBase !== null
+            ? `≈ ${formatMoney(remainingBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
+            : null,
+        repaymentViews: loan.repayments.map((r) => ({
+          ...r,
+          accountName: accountById.get(r.accountId)?.name ?? 'Unknown account',
+          amountLabel: formatMoney(r.amount, r.asset, scale),
+          dateLabel: formatDayHeading(dayKey(r.occurredAt)),
+        })),
+      }
+    })
+
+    const totals = loanNetWorthTotals(
+      items.map((l) => ({ direction: l.direction, asset: l.asset, remaining: l.remaining })),
+      rates,
+    )
+
+    const lentOpenCount = items.filter((l) => l.direction === 'lent' && l.status !== 'settled').length
+    const borrowedOpenCount = items.filter(
+      (l) => l.direction === 'borrowed' && l.status !== 'settled',
+    ).length
+    const overdueCount = items.filter((l) => l.dueState === 'overdue' || l.dueState === 'due_today').length
+
+    return {
+      items,
+      byId: new Map(items.map((l) => [l.id, l])),
+      receivablesBase: totals.receivablesBase,
+      payablesBase: totals.payablesBase,
+      missingRates: totals.missingRates,
+      receivablesLabel: formatMoney(
+        totals.receivablesBase,
+        BASE_CURRENCY,
+        FIAT_CURRENCIES.BDT.scale,
+      ),
+      payablesLabel: formatMoney(totals.payablesBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale),
+      lentOpenCount,
+      borrowedOpenCount,
+      overdueCount,
+    }
+  }, [loansQuery.data, accountsQuery.data, contactsQuery.data, ratesQuery.data])
+
+  return {
+    data,
+    isPending: loansQuery.isPending || accountsQuery.isPending || contactsQuery.isPending,
+    isError: loansQuery.isError || accountsQuery.isError || contactsQuery.isError,
+    refetch: () =>
+      Promise.all([
+        loansQuery.refetch(),
+        accountsQuery.refetch(),
+        contactsQuery.refetch(),
+        ratesQuery.refetch(),
+      ]),
+  }
+}
+
+/** Soft-deletes a loan together with all its repayments, with an Undo toast (F28, F29). */
+export function useDeleteLoan() {
+  const ledger = useLedger()
+  const invalidate = useInvalidateLedger()
+  const toast = useToast()
+  const haptics = useHaptics()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+
+  const restore = useMutation({
+    mutationFn: (id: string) => ledger.restoreLoan(id, new Date().toISOString()),
+    onSuccess: () => haptics.success(),
+    onError: (error) => toast.show({ message: errorMessage(error) }),
+    onSettled: invalidate,
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: string) => ledger.deleteLoan(id, new Date().toISOString()),
+    onMutate: async (id) => {
+      const key = queryKeys.loans(userId)
+      await queryClient.cancelQueries({ queryKey: key })
+      queryClient.setQueryData<Loan[]>(key, (rows) => rows?.filter((r) => r.id !== id))
+    },
+    onSuccess: (_deleted, id) => {
+      haptics.tap()
+      toast.show({
+        message: 'Loan deleted',
+        actionLabel: 'Undo',
+        onAction: () => restore.mutate(id),
+      })
+    },
+    onError: (error) => toast.show({ message: errorMessage(error) }),
+    onSettled: invalidate,
+  })
+
+  return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
+/** Soft-deletes one repayment with an Undo toast (F29). */
+export function useDeleteRepayment() {
+  const ledger = useLedger()
+  const invalidate = useInvalidateLedger()
+  const toast = useToast()
+  const haptics = useHaptics()
+
+  const restore = useMutation({
+    mutationFn: (id: string) => ledger.restoreRepayment(id, new Date().toISOString()),
+    onSuccess: () => haptics.success(),
+    onError: (error) => toast.show({ message: errorMessage(error) }),
+    onSettled: invalidate,
+  })
+
+  const remove = useMutation({
+    mutationFn: (id: string) => ledger.deleteRepayment(id, new Date().toISOString()),
+    onSuccess: (_deleted, id) => {
+      haptics.tap()
+      toast.show({
+        message: 'Repayment deleted',
+        actionLabel: 'Undo',
+        onAction: () => restore.mutate(id),
+      })
+    },
+    onError: (error) => toast.show({ message: errorMessage(error) }),
+    onSettled: invalidate,
+  })
+
+  return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
+export type LoanFilterKind = 'all' | LoanDirection | 'settled'
+

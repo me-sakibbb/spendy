@@ -4,10 +4,12 @@ import {
   monthOfDate,
   type CategorySpending,
   type CategoryTotal,
+  type ContactSource,
   type DayKey,
   type DayTotal,
   type EntryKind,
   type FeePreset,
+  type LoanDirection,
   type Month,
   type TransactionKind,
 } from '@spendy/core'
@@ -17,8 +19,11 @@ import {
   TRANSACTION_PAGE_SIZE,
   type BudgetSource,
   type Category,
+  type Contact,
   type LedgerRepository,
   type LedgerTransaction,
+  type Loan,
+  type LoanRepayment,
   type Tag,
   type TransferPeer,
 } from './ledger'
@@ -26,7 +31,7 @@ import {
 // Money columns are cast to text so bigint never passes through a JS number (T1).
 const TRANSACTION_COLUMNS = `
   id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text, category_id,
-  occurred_at, note, source, updated_at, deleted_at, group_id,
+  occurred_at, note, source, updated_at, deleted_at, group_id, loan_id,
   tags:transaction_tags(deleted_at, tag:tags(id, name, deleted_at))
 `
 
@@ -52,6 +57,7 @@ type ListRow = {
   source: string
   updated_at: string
   group_id: string | null
+  loan_id: string | null
 }
 
 type DetailRow = ListRow & {
@@ -84,6 +90,7 @@ function toTransaction(
     deleted,
     tags,
     groupId: row.group_id,
+    loanId: row.loan_id,
     peer,
   }
 }
@@ -562,6 +569,194 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_updated_at: updatedAt,
       })
       if (error) throw error
+    },
+
+    async listContacts() {
+      const { data, error } = await supabase
+        .from('contacts')
+        .select('id, name, phone, source, updated_at, deleted_at')
+        .order('name')
+      if (error) throw error
+      return data.map(
+        (row): Contact => ({
+          id: row.id,
+          name: row.name,
+          phone: row.phone,
+          source: row.source as ContactSource,
+          updatedAt: row.updated_at,
+          deleted: Boolean(row.deleted_at),
+        }),
+      )
+    },
+
+    async saveContact(draft) {
+      const { data, error } = await supabase.rpc('upsert_contact', {
+        p_id: draft.id,
+        p_name: draft.name,
+        p_phone: draft.phone ?? '',
+        p_source: draft.source,
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async importContacts(items, updatedAt) {
+      const { data, error } = await supabase.rpc('import_contacts', {
+        p_items: items,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteContact(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_contact', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreContact(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_contact', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async listLoans() {
+      const [loansRes, repayRes] = await Promise.all([
+        supabase
+          .from('loans')
+          .select(
+            'id, contact_id, direction, account_id, asset, principal::text, opened_at, due_at, note, updated_at',
+          )
+          .is('deleted_at', null)
+          .order('opened_at', { ascending: false }),
+        supabase
+          .from('transactions')
+          .select(
+            'id, loan_id, account_id, asset, amount::text, base_amount::text, occurred_at, note, updated_at',
+          )
+          .in('kind', ['repay_in', 'repay_out'])
+          .is('deleted_at', null)
+          .order('occurred_at', { ascending: false }),
+      ])
+      if (loansRes.error) throw loansRes.error
+      if (repayRes.error) throw repayRes.error
+
+      const byLoan = new Map<string, LoanRepayment[]>()
+      for (const row of repayRes.data) {
+        if (!row.loan_id) continue
+        const rawAmt = BigInt(row.amount)
+        const rawBase = BigInt(row.base_amount)
+        const item: LoanRepayment = {
+          id: row.id,
+          loanId: row.loan_id,
+          accountId: row.account_id,
+          asset: row.asset,
+          amount: rawAmt < 0n ? -rawAmt : rawAmt,
+          baseAmount: rawBase < 0n ? -rawBase : rawBase,
+          occurredAt: row.occurred_at,
+          note: row.note,
+          updatedAt: row.updated_at,
+        }
+        const list = byLoan.get(row.loan_id)
+        if (list) list.push(item)
+        else byLoan.set(row.loan_id, [item])
+      }
+
+      return loansRes.data.map(
+        (row): Loan => ({
+          id: row.id,
+          contactId: row.contact_id,
+          direction: row.direction as LoanDirection,
+          accountId: row.account_id,
+          asset: row.asset,
+          principal: BigInt(row.principal),
+          openedAt: row.opened_at,
+          dueAt: row.due_at,
+          note: row.note,
+          updatedAt: row.updated_at,
+          repayments: byLoan.get(row.id) ?? [],
+        }),
+      )
+    },
+
+    async saveLoan(draft) {
+      const { data, error } = await supabase.rpc('upsert_loan', {
+        p_id: draft.id,
+        p_tx_id: draft.txId,
+        p_contact_id: draft.contactId,
+        p_direction: draft.direction,
+        p_account_id: draft.accountId,
+        p_principal: draft.principal.toString(),
+        p_opened_at: draft.openedAt,
+        // Nullable timestamptz/text: cast matches generated RPC signature.
+        p_due_at: draft.dueAt as string,
+        p_note: draft.note,
+        p_updated_at: draft.updatedAt,
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_source: draft.source,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteLoan(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_loan', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreLoan(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_loan', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async saveRepayment(draft) {
+      const { data, error } = await supabase.rpc('upsert_repayment', {
+        p_id: draft.id,
+        p_loan_id: draft.loanId,
+        p_account_id: draft.accountId,
+        p_amount: draft.amount.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note,
+        p_updated_at: draft.updatedAt,
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_source: draft.source,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteRepayment(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_repayment', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreRepayment(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_repayment', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
     },
   }
 }

@@ -25,6 +25,12 @@ export type Haptics = {
   success: () => void
 }
 
+/** One entry read from the device address book (Android only, F27). */
+export type PhoneContact = {
+  name: string
+  phone: string | null
+}
+
 /** Platform glue each app supplies; shared screens never import platform SDKs directly. */
 export type PlatformServices = {
   supabase: SpendyClient
@@ -37,6 +43,8 @@ export type PlatformServices = {
   /** Ledger store; defaults to Supabase (web). Android passes its offline store (F12). */
   ledger?: LedgerRepository
   haptics?: Haptics
+  /** Reads the device's address book after requesting permission (Android only, F27). */
+  readPhoneContacts?: () => Promise<PhoneContact[]>
   /**
    * Base URL of apps/web for its route handlers (AI, proxies). Web leaves it out (same origin);
    * Android passes EXPO_PUBLIC_API_URL.

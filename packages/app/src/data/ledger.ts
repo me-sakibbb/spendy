@@ -2,10 +2,12 @@ import type {
   CategoryRule,
   CategorySpending,
   CategoryTotal,
+  ContactSource,
   DayKey,
   DayTotal,
   EntryKind,
   FeePreset,
+  LoanDirection,
   Month,
   TransactionKind,
 } from '@spendy/core'
@@ -49,6 +51,8 @@ export type LedgerTransaction = {
   tags: Tag[]
   /** Links the legs of a transfer (out, in, fee). */
   groupId: string | null
+  /** Links loan principal and repayment rows to their loan (F28, F29). */
+  loanId: string | null
   /**
    * In lists, a transfer's other leg (the in leg on an out row, and the reverse). Null for
    * everything else and on single-row reads.
@@ -195,6 +199,85 @@ export type RolloverChoice = { categoryId: string | null; accepted: boolean }
 
 export type DaySpending = { day: DayKey; spentBase: bigint }
 
+/** A person you lend to or borrow from (F27). */
+export type Contact = {
+  id: string
+  name: string
+  phone: string | null
+  source: ContactSource
+  updatedAt: string
+  deleted: boolean
+}
+
+export type ContactDraft = {
+  id: string
+  name: string
+  phone: string | null
+  source: ContactSource
+  updatedAt: string
+}
+
+/** One repayment row on a loan (F29). `amount` is unsigned minor units of the loan's asset. */
+export type LoanRepayment = {
+  id: string
+  loanId: string
+  accountId: string
+  asset: string
+  /** Unsigned minor units of `asset`. */
+  amount: bigint
+  /** Unsigned BDT poisha at repayment time. */
+  baseAmount: bigint
+  occurredAt: string
+  note: string | null
+  updatedAt: string
+}
+
+/** One loan record with its live repayments (F28, F29). Status is derived in @spendy/core. */
+export type Loan = {
+  id: string
+  contactId: string
+  direction: LoanDirection
+  accountId: string
+  asset: string
+  /** Unsigned minor units of `asset`. */
+  principal: bigint
+  openedAt: string
+  dueAt: string | null
+  note: string | null
+  updatedAt: string
+  repayments: LoanRepayment[]
+}
+
+export type LoanDraft = {
+  id: string
+  /** Principal ledger row id, used only when the loan is first created. */
+  txId: string
+  contactId: string
+  direction: LoanDirection
+  accountId: string
+  /** Unsigned minor units of the account's asset. */
+  principal: bigint
+  openedAt: string
+  dueAt: string | null
+  note: string
+  rateToBase: string | null
+  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  updatedAt: string
+}
+
+export type RepaymentDraft = {
+  id: string
+  loanId: string
+  accountId: string
+  /** Unsigned minor units of the loan's asset. */
+  amount: bigint
+  occurredAt: string
+  note: string
+  rateToBase: string | null
+  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  updatedAt: string
+}
+
 export const TRANSACTION_PAGE_SIZE = 50
 
 export type LedgerRepository = {
@@ -253,4 +336,22 @@ export type LedgerRepository = {
   listRolloverDecisions(fromMonth: Month): Promise<RolloverDecision[]>
   /** Carries (or skips) a finished month's leftovers into the next month's budgets. */
   decideRollovers(fromMonth: Month, choices: RolloverChoice[], updatedAt: string): Promise<void>
+  /** All contacts (including soft-deleted ones referenced by historical loans, flagged). */
+  listContacts(): Promise<Contact[]>
+  saveContact(draft: ContactDraft): Promise<boolean>
+  /** Batch import phone contacts (Android F27), deduplicated on the server. Returns count added. */
+  importContacts(
+    items: { id: string; name: string; phone: string | null }[],
+    updatedAt: string,
+  ): Promise<number>
+  deleteContact(id: string, updatedAt: string): Promise<boolean>
+  restoreContact(id: string, updatedAt: string): Promise<boolean>
+  /** All live loans with their live repayments, newest opened first (F28, F29). */
+  listLoans(): Promise<Loan[]>
+  saveLoan(draft: LoanDraft): Promise<boolean>
+  deleteLoan(id: string, updatedAt: string): Promise<boolean>
+  restoreLoan(id: string, updatedAt: string): Promise<boolean>
+  saveRepayment(draft: RepaymentDraft): Promise<boolean>
+  deleteRepayment(id: string, updatedAt: string): Promise<boolean>
+  restoreRepayment(id: string, updatedAt: string): Promise<boolean>
 }

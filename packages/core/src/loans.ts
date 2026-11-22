@@ -1,0 +1,254 @@
+import { z } from 'zod'
+
+import { FIAT_CURRENCIES } from './constants'
+import { dayKey, type DayKey } from './month'
+import { toBase, type Rates } from './net-worth'
+import { amountInputSchema } from './profile'
+import { FUTURE_SKEW_MS, MAX_NOTE_LENGTH } from './transactions'
+
+export const LOAN_DIRECTIONS = ['lent', 'borrowed'] as const
+export type LoanDirection = (typeof LOAN_DIRECTIONS)[number]
+
+export const LOAN_STATUSES = ['open', 'partial', 'settled'] as const
+export type LoanStatus = (typeof LOAN_STATUSES)[number]
+
+export const CONTACT_SOURCES = ['manual', 'phone'] as const
+export type ContactSource = (typeof CONTACT_SOURCES)[number]
+
+export const LOAN_LEDGER_KINDS = ['loan_out', 'loan_in', 'repay_in', 'repay_out'] as const
+export type LoanLedgerKind = (typeof LOAN_LEDGER_KINDS)[number]
+
+export function isLoanLedgerKind(kind: string): kind is LoanLedgerKind {
+  return (LOAN_LEDGER_KINDS as readonly string[]).includes(kind)
+}
+
+export type LoanDueState = 'overdue' | 'due_today' | 'due_soon' | 'upcoming' | 'none'
+
+export const MAX_CONTACT_NAME_LENGTH = 80
+export const MAX_CONTACT_PHONE_LENGTH = 32
+/** Days ahead that count as "due soon" for in-app badges (F29). */
+export const DUE_SOON_DAYS = 3
+
+export type LoanSummary = {
+  /** Sum of repayment magnitudes, in the loan's asset minor units. */
+  repaid: bigint
+  /** Outstanding balance: max(0, principal - repaid). Overpayments cap remaining at 0. */
+  remaining: bigint
+  /** Excess repaid above principal: max(0, repaid - principal). */
+  overpaid: bigint
+  /** Clamped 0..1 progress of principal repaid. */
+  progress: number
+  status: LoanStatus
+}
+
+/**
+ * Derives a loan's repaid total, remaining balance, overpayment and status (F28, F29).
+ * Overpayment is allowed and marks the loan settled with 0 remaining (decision 2026-11-22).
+ */
+export function summarizeLoan(
+  principal: bigint,
+  repaymentAmounts: readonly bigint[],
+): LoanSummary {
+  let repaid = 0n
+  for (const amt of repaymentAmounts) {
+    repaid += amt < 0n ? -amt : amt
+  }
+  const remaining = principal > repaid ? principal - repaid : 0n
+  const overpaid = repaid > principal ? repaid - principal : 0n
+  const status: LoanStatus =
+    remaining === 0n ? 'settled' : repaid > 0n ? 'partial' : 'open'
+  const progress =
+    principal <= 0n
+      ? 1
+      : remaining === 0n
+        ? 1
+        : Math.min(1, Number((repaid * 1000n) / principal) / 1000)
+
+  return { repaid, remaining, overpaid, progress, status }
+}
+
+/**
+ * Computes day difference `b - a` for two YYYY-MM-DD day keys.
+ */
+function diffDays(a: DayKey, b: DayKey): number {
+  const [ay, am, ad] = a.split('-').map(Number)
+  const [by, bm, bd] = b.split('-').map(Number)
+  const utcA = Date.UTC(ay ?? 0, (am ?? 1) - 1, ad ?? 1)
+  const utcB = Date.UTC(by ?? 0, (bm ?? 1) - 1, bd ?? 1)
+  return Math.round((utcB - utcA) / 86_400_000)
+}
+
+/**
+ * Due state of a loan relative to a Dhaka day key (F29). Settled loans or loans without
+ * a due date are always `'none'`.
+ */
+export function loanDueState(
+  dueAt: string | null,
+  status: LoanStatus,
+  todayKey: DayKey = dayKey(new Date()),
+): { state: LoanDueState; daysDelta: number | null } {
+  if (!dueAt || status === 'settled') return { state: 'none', daysDelta: null }
+  const dueDay = dayKey(dueAt)
+  const delta = diffDays(todayKey, dueDay)
+  if (delta < 0) return { state: 'overdue', daysDelta: delta }
+  if (delta === 0) return { state: 'due_today', daysDelta: 0 }
+  if (delta <= DUE_SOON_DAYS) return { state: 'due_soon', daysDelta: delta }
+  return { state: 'upcoming', daysDelta: delta }
+}
+
+export type LoanValuationItem = {
+  direction: LoanDirection
+  asset: string
+  remaining: bigint
+}
+
+export type LoanNetWorthTotals = {
+  /** BDT poisha owed to the user (receivables). */
+  receivablesBase: bigint
+  /** BDT poisha the user owes (payables). */
+  payablesBase: bigint
+  /** Assets whose FX rate isn't cached yet. */
+  missingRates: string[]
+}
+
+/**
+ * Values outstanding loans in BDT poisha at today's FX rate for Net Worth (F6, F28).
+ */
+export function loanNetWorthTotals(
+  loans: readonly LoanValuationItem[],
+  rates: Rates,
+): LoanNetWorthTotals {
+  let receivablesBase = 0n
+  let payablesBase = 0n
+  const missing = new Set<string>()
+
+  for (const loan of loans) {
+    if (loan.remaining <= 0n) continue
+    const scale =
+      loan.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+    const base = toBase(loan.remaining, loan.asset, scale, rates)
+    if (base === null) {
+      missing.add(loan.asset)
+      continue
+    }
+    if (loan.direction === 'lent') receivablesBase += base
+    else payablesBase += base
+  }
+
+  return { receivablesBase, payablesBase, missingRates: [...missing] }
+}
+
+export type ContactLoanItem = LoanValuationItem & {
+  contactId: string
+  status: LoanStatus
+  dueAt: string | null
+}
+
+export type ContactBalanceSummary = {
+  contactId: string
+  /** Positive = they owe you; negative = you owe them; 0 = settled (BDT poisha). */
+  netBase: bigint
+  receivablesBase: bigint
+  payablesBase: bigint
+  openCount: number
+  totalCount: number
+  /** Earliest due date among open/partial loans for this contact. */
+  nextDueAt: string | null
+  missingRates: string[]
+}
+
+/**
+ * Per-contact running balance (F27) in BDT poisha at today's FX rate.
+ */
+export function summarizeContactBalances(
+  contactIds: readonly string[],
+  loans: readonly ContactLoanItem[],
+  rates: Rates,
+): Map<string, ContactBalanceSummary> {
+  const byContact = new Map<string, ContactLoanItem[]>()
+  for (const id of contactIds) byContact.set(id, [])
+  for (const loan of loans) {
+    const list = byContact.get(loan.contactId)
+    if (list) list.push(loan)
+    else byContact.set(loan.contactId, [loan])
+  }
+
+  const result = new Map<string, ContactBalanceSummary>()
+  for (const [contactId, list] of byContact) {
+    const totals = loanNetWorthTotals(list, rates)
+    let openCount = 0
+    let nextDueAt: string | null = null
+    for (const loan of list) {
+      if (loan.status !== 'settled') {
+        openCount += 1
+        if (loan.dueAt && (!nextDueAt || loan.dueAt < nextDueAt)) {
+          nextDueAt = loan.dueAt
+        }
+      }
+    }
+    result.set(contactId, {
+      contactId,
+      netBase: totals.receivablesBase - totals.payablesBase,
+      receivablesBase: totals.receivablesBase,
+      payablesBase: totals.payablesBase,
+      openCount,
+      totalCount: list.length,
+      nextDueAt,
+      missingRates: totals.missingRates,
+    })
+  }
+  return result
+}
+
+/** Strips formatting characters from a phone number for duplicate detection (F27). */
+export function normalizePhone(phone: string | null | undefined): string {
+  return (phone ?? '').replace(/[^0-9+]/g, '')
+}
+
+const typedAmountSchema = amountInputSchema.refine(
+  (v) => v.replaceAll(',', '') !== '',
+  'Enter an amount',
+)
+
+const notFutureDateSchema = z
+  .date()
+  .refine((d) => d.getTime() <= Date.now() + FUTURE_SKEW_MS, 'Date can’t be in the future')
+
+export const contactFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Enter a name')
+    .max(MAX_CONTACT_NAME_LENGTH, `Use at most ${MAX_CONTACT_NAME_LENGTH} characters`),
+  phone: z
+    .string()
+    .trim()
+    .max(MAX_CONTACT_PHONE_LENGTH, `Use at most ${MAX_CONTACT_PHONE_LENGTH} characters`),
+})
+
+export type ContactFormInput = z.input<typeof contactFormSchema>
+export type ContactFormValues = z.output<typeof contactFormSchema>
+
+export const loanFormSchema = z.object({
+  direction: z.enum(LOAN_DIRECTIONS),
+  contactId: z.guid('Pick a contact'),
+  accountId: z.guid('Pick an account'),
+  amount: typedAmountSchema,
+  openedAt: notFutureDateSchema,
+  dueAt: z.date().nullable(),
+  note: z.string().trim().max(MAX_NOTE_LENGTH, `Use at most ${MAX_NOTE_LENGTH} characters`),
+})
+
+export type LoanFormInput = z.input<typeof loanFormSchema>
+export type LoanFormValues = z.output<typeof loanFormSchema>
+
+export const repaymentFormSchema = z.object({
+  accountId: z.guid('Pick an account'),
+  amount: typedAmountSchema,
+  occurredAt: notFutureDateSchema,
+  note: z.string().trim().max(MAX_NOTE_LENGTH, `Use at most ${MAX_NOTE_LENGTH} characters`),
+})
+
+export type RepaymentFormInput = z.input<typeof repaymentFormSchema>
+export type RepaymentFormValues = z.output<typeof repaymentFormSchema>
+

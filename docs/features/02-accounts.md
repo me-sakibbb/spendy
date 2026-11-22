@@ -39,11 +39,11 @@ Spec:
 - Net worth = account balances + money owed to you (receivables) - money you owe (payables)
 - Lending or borrowing never changes net worth, only moves value between accounts and receivables/payables
 
-As built: Money tab hero shows the BDT net worth of active accounts with
-`include_in_net_worth`; fiat via latest FX, USDT as 1 USD.
+As built: Money tab hero shows the BDT net worth of active accounts with `include_in_net_worth`
+plus open loan receivables minus payables (with an Accounts / Owed to you / You owe breakdown);
+fiat via latest FX, USDT as 1 USD.
 
-Missing: receivables/payables (needs loans, [08-loans.md](08-loans.md)); per-coin crypto valuation
-(F33).
+Missing: per-coin crypto valuation (F33).
 
 ### F7. Admin-managed asset source templates `MVP` · Partial
 

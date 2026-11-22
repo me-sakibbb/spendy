@@ -81,6 +81,12 @@ export const ICON_NAMES = [
   'hand-coins',
   'target',
   'lightbulb',
+  'users',
+  'user-plus',
+  'phone',
+  'clock',
+  'check-circle-2',
+  'alert-circle',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]

@@ -4,8 +4,10 @@ import {
   convertMinorInverse,
   FIAT_CURRENCIES,
   formatMoney,
+  loanNetWorthTotals,
   moveId,
   netWorth,
+  summarizeLoan,
   type AccountType,
   type Holding,
   type Rates,
@@ -15,10 +17,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { queryKeys } from '../../lib/query-keys'
-import { useRouteParam } from '../../lib/navigation'
+import { useRouteParam, useSearchParam } from '../../lib/navigation'
 import { useSupabase } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
+import { useLoansQuery } from '../loans/hooks'
 import { useProfile } from '../profile/hooks'
 
 // Balances are cast to text so bigint minor units never pass through a JS number (T1).
@@ -172,24 +175,49 @@ function toView(account: Account, baseValue: bigint | null | undefined): Account
   }
 }
 
-/** Accounts valued in BDT plus the net worth total (F6), formatted for display. */
+export type MoneyTabView = 'accounts' | 'loans'
+
+export const MONEY_TAB_VIEWS: { value: MoneyTabView; label: string }[] = [
+  { value: 'accounts', label: 'Accounts' },
+  { value: 'loans', label: 'Loans' },
+]
+
+/** Money tab view state; `/money?view=loans` opens directly on Loans. */
+export function useMoneyTab() {
+  const param = useSearchParam('view')
+  const [view, setView] = useState<MoneyTabView>(param === 'loans' ? 'loans' : 'accounts')
+  return { view, setView }
+}
+
+/** Accounts + open loans valued in BDT plus the net worth total (F6, F28), formatted for display. */
 export function useNetWorth() {
   const accounts = useAccounts()
+  const loans = useLoansQuery()
   const rates = useRates()
   const displayCurrency = useProfile().data?.display_currency ?? BASE_CURRENCY
 
   const data = useMemo(() => {
     if (!accounts.data || !rates.data) return null
+    const loanItems = (loans.data ?? []).map((loan) => {
+      const summary = summarizeLoan(
+        loan.principal,
+        loan.repayments.map((r) => r.amount),
+      )
+      return { direction: loan.direction, asset: loan.asset, remaining: summary.remaining }
+    })
+    const loanTotals = loanNetWorthTotals(loanItems, rates.data)
     const result = netWorth({
       holdings: accounts.data.flatMap((a) => a.holdings),
       rates: rates.data,
+      receivables: loanTotals.receivablesBase,
+      payables: loanTotals.payablesBase,
     })
     const { usdBdt } = rates.data
-    const totalLabel =
+    const formatDisplay = (base: bigint) =>
       displayCurrency === 'USD' && usdBdt
         ? formatMoney(
             convertMinorInverse(
-              result.total,
+              base,
               FIAT_CURRENCIES.BDT.scale,
               usdBdt,
               FIAT_CURRENCIES.USD.scale,
@@ -197,22 +225,29 @@ export function useNetWorth() {
             'USD',
             FIAT_CURRENCIES.USD.scale,
           )
-        : formatMoney(result.total, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
+        : formatMoney(base, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
+
+    const accountsBase = result.total - loanTotals.receivablesBase + loanTotals.payablesBase
+    const missingRates = [...new Set([...result.missingRates, ...loanTotals.missingRates])]
     const views = accounts.data.map((a) => toView(a, result.byAccount.get(a.id)))
     return {
-      totalLabel,
-      missingRates: result.missingRates,
+      totalLabel: formatDisplay(result.total),
+      accountsTotalLabel: formatDisplay(accountsBase),
+      receivablesLabel: formatDisplay(loanTotals.receivablesBase),
+      payablesLabel: formatDisplay(loanTotals.payablesBase),
+      hasLoanBalance: loanTotals.receivablesBase > 0n || loanTotals.payablesBase > 0n,
+      missingRates,
       ratesUpdatedAt: rates.data.updatedAt,
       active: views.filter((a) => !a.archived),
       archived: views.filter((a) => a.archived),
     }
-  }, [accounts.data, rates.data, displayCurrency])
+  }, [accounts.data, loans.data, rates.data, displayCurrency])
 
   return {
     data,
     isPending: accounts.isPending || rates.isPending,
     isError: accounts.isError || rates.isError,
-    refetch: () => Promise.all([accounts.refetch(), rates.refetch()]),
+    refetch: () => Promise.all([accounts.refetch(), loans.refetch(), rates.refetch()]),
   }
 }
 

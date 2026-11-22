@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack",
+    "dev": "node --max-http-header-size=65536 ./scripts/next-server.mjs dev --webpack",
     "build": "next build --webpack",
-    "start": "next start",
+    "start": "node --max-http-header-size=65536 ./scripts/next-server.mjs start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc",
     "test": "vitest run --passWithNoTests"

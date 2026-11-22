@@ -32,6 +32,13 @@ export function SettingsScreen() {
         trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
         onPress={() => router.push(ROUTES.categories)}
       />
+      <ListRow
+        title="Contacts"
+        subtitle="People you lend to or borrow from"
+        leading={<AccountMark icon="users" />}
+        trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+        onPress={() => router.push(ROUTES.contacts)}
+      />
       <Button variant="secondary" onPress={signOut} loading={isPending}>
         <Text>Sign out</Text>
       </Button>

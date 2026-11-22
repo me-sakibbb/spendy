@@ -44,9 +44,9 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 |                                       | F24 Category breakdown ⭐                                                              | MVP     | Done        |
 |                                       | F25 Budget vs actual ⭐                                                                | MVP     | Done        |
 |                                       | F26 Cash flow ⭐                                                                       | MVP     | Done        |
-| [8. Loans](08-loans.md)               | F27 Contacts                                                                           | MVP     | Not started |
-|                                       | F28 Loan records                                                                       | MVP     | Not started |
-|                                       | F29 Repayments, due dates and reminders                                                | MVP     | Not started |
+| [8. Loans](08-loans.md)               | F27 Contacts                                                                           | MVP     | Done        |
+|                                       | F28 Loan records                                                                       | MVP     | Done        |
+|                                       | F29 Repayments, due dates and reminders                                                | MVP     | Partial     |
 | [9. Settings](09-settings.md)         | F30 App settings and data export                                                       | MVP     | Partial     |
 | [10. Admin Panel](10-admin.md)        | F31 Catalog management                                                                 | MVP     | Not started |
 |                                       | F32 User and role management                                                           | MVP     | Not started |

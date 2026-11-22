@@ -12,31 +12,6 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.18"
   }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
-  }
   public: {
     Tables: {
       account_balances: {
@@ -430,6 +405,42 @@ export type Database = {
           },
         ]
       }
+      contacts: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          id: string
+          name: string
+          phone: string | null
+          server_seq: number
+          source: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          name: string
+          phone?: string | null
+          server_seq: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          name?: string
+          phone?: string | null
+          server_seq?: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       crypto_prices: {
         Row: {
           fetched_at: string
@@ -601,6 +612,120 @@ export type Database = {
           source?: string
         }
         Relationships: []
+      }
+      loan_reminder_log: {
+        Row: {
+          created_at: string
+          due_date: string
+          id: string
+          kind: string
+          loan_id: string
+          sent_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          due_date: string
+          id?: string
+          kind: string
+          loan_id: string
+          sent_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          due_date?: string
+          id?: string
+          kind?: string
+          loan_id?: string
+          sent_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loan_reminder_log_loan_id_fkey"
+            columns: ["loan_id"]
+            isOneToOne: false
+            referencedRelation: "loans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      loans: {
+        Row: {
+          account_id: string
+          asset: string
+          contact_id: string
+          created_at: string
+          deleted_at: string | null
+          direction: string
+          due_at: string | null
+          id: string
+          interest: Json | null
+          note: string | null
+          opened_at: string
+          principal: number
+          server_seq: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          asset: string
+          contact_id: string
+          created_at?: string
+          deleted_at?: string | null
+          direction: string
+          due_at?: string | null
+          id?: string
+          interest?: Json | null
+          note?: string | null
+          opened_at?: string
+          principal: number
+          server_seq: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          account_id?: string
+          asset?: string
+          contact_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          direction?: string
+          due_at?: string | null
+          id?: string
+          interest?: Json | null
+          note?: string | null
+          opened_at?: string
+          principal?: number
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "loans_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loans_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "loans_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       monthly_totals: {
         Row: {
@@ -834,6 +959,7 @@ export type Database = {
           group_id: string | null
           id: string
           kind: string
+          loan_id: string | null
           merchant: string | null
           note: string | null
           occurred_at: string
@@ -854,6 +980,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           kind: string
+          loan_id?: string | null
           merchant?: string | null
           note?: string | null
           occurred_at?: string
@@ -874,6 +1001,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           kind?: string
+          loan_id?: string | null
           merchant?: string | null
           note?: string | null
           occurred_at?: string
@@ -903,6 +1031,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_loan_id_fkey"
+            columns: ["loan_id"]
+            isOneToOne: false
+            referencedRelation: "loans"
             referencedColumns: ["id"]
           },
         ]
@@ -979,6 +1114,18 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      delete_contact: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_loan: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_repayment: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       delete_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -989,6 +1136,10 @@ export type Database = {
       }
       dhaka_day: { Args: { p_at: string }; Returns: string }
       dhaka_month: { Args: { p_at: string }; Returns: string }
+      import_contacts: {
+        Args: { p_items: Json; p_updated_at: string }
+        Returns: number
+      }
       invoke_refresh_rates: { Args: { p_only: string }; Returns: undefined }
       is_admin: { Args: never; Returns: boolean }
       learn_category_rules: {
@@ -1019,6 +1170,7 @@ export type Database = {
           group_id: string
           id: string
           kind: string
+          loan_id: string
           note: string
           occurred_at: string
           peer_account_id: string
@@ -1055,6 +1207,18 @@ export type Database = {
         Args: { p_asset: string; p_rate: string }
         Returns: number
       }
+      restore_contact: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_loan: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_repayment: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       restore_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -1088,6 +1252,47 @@ export type Database = {
       upsert_budgets: {
         Args: { p_items: Json; p_month: string; p_updated_at: string }
         Returns: undefined
+      }
+      upsert_contact: {
+        Args: {
+          p_id: string
+          p_name: string
+          p_phone: string
+          p_source: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
+      upsert_loan: {
+        Args: {
+          p_account_id: string
+          p_contact_id: string
+          p_direction: string
+          p_due_at: string
+          p_id: string
+          p_note: string
+          p_opened_at: string
+          p_principal: string
+          p_rate_to_base?: string
+          p_source?: string
+          p_tx_id: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
+      upsert_repayment: {
+        Args: {
+          p_account_id: string
+          p_amount: string
+          p_id: string
+          p_loan_id: string
+          p_note: string
+          p_occurred_at: string
+          p_rate_to_base?: string
+          p_source?: string
+          p_updated_at: string
+        }
+        Returns: boolean
       }
       upsert_transaction: {
         Args: {
@@ -1262,9 +1467,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },

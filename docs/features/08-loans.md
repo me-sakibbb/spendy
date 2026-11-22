@@ -1,23 +1,27 @@
 # 8. Loans (Borrow / Lend)
 
-Release: `MVP` · Status: Not started
+Release: `MVP` · Status: Partial (F27, F28 done; F29 partial — push delivery deferred to F20)
 
 Money lent to or borrowed from people. Loans move account balances but never change net worth and
 never count as income or spending.
 
 ## Features
 
-### F27. Contacts `MVP` · Not started
+### F27. Contacts `MVP` · Done
 
 Spec:
 
 - Add manually or import from phone contacts
 - Per-contact running balance (who owes whom)
 
-Planned: phone import is Android only; web adds contacts manually (architecture.md). Contacts open
-from Settings; loans join the Money tab.
+As built: manual add/edit/soft-delete (blocked while the contact has open loans, with Undo toast
+for settled/empty contacts) at `/contacts` and `/contacts/[id]`, opened from Settings or Loans,
+plus inline contact creation inside the loan picker. Android adds searchable multi-select phone
+contact import (`expo-contacts` via `PlatformServices.readPhoneContacts`, deduplicated by
+normalized phone number or case-insensitive name). Per-contact running balance is computed in BDT
+at today's FX rate.
 
-### F28. Loan records `MVP` · Not started
+### F28. Loan records `MVP` · Done
 
 Spec:
 
@@ -27,7 +31,15 @@ Spec:
 - The loan is tracked as a receivable (owed to you) or payable (you owe), so **net worth does not change**
 - Loans are never counted as income or spending in reports
 
-### F29. Repayments, due dates and reminders `MVP` · Not started
+As built: Money tab places the `Accounts | Loans` switch (`/money?view=loans`) directly below the
+Net Worth hero card (which already shows the Accounts · Owed to you · You owe breakdown). The Loans
+panel puts a top action bar (`Record loan` + `Contacts`), real-time search (person, note, account),
+filter chips with counts (`Open`, `Owed to you`, `You owe`, `Settled`), an overdue callout when
+relevant, and a compact `Loans | By person` toggle. Supports BDT and USD accounts; everything on a
+loan is editable (flipping direction flips repayments too), and deleting a loan cascades
+soft-delete to all its repayments with an Undo toast. Activity rows link straight to `/loans/[id]`.
+
+### F29. Repayments, due dates and reminders `MVP` · Partial
 
 Spec:
 
@@ -37,32 +49,50 @@ Spec:
 - Due dates with push reminders
 - Loan status: open, partially paid, settled
 
+As built: partial, full and overpayments (25% / 50% / Full quick-fill chips) in the loan's currency
+via `RepaymentSheet`, with edit and soft-delete + Undo per repayment. Status (`open`, `partial`,
+`settled`) and progress ring are derived from repayments; overpayments mark `settled` with 0
+remaining and show an overpaid badge. Due dates show in-app `overdue`, `due today` and `due soon`
+badges; `loan_reminder_log` is ready in SQL.
+
+Missing: push notification delivery and scheduled reminder job (deferred to push delivery with F20).
+
 ## Data
 
-- [4.6](../system-design.md#46-recurring-loans-contacts): `contacts`, `loans`. Outstanding =
-  principal − repayments; status is derived, never stored.
+- [4.6](../system-design.md#46-recurring-loans-contacts): `contacts`, `loans`, `loan_reminder_log`.
+  Outstanding = `max(0, principal − repayments)`; status is derived, never stored.
 - [4.4 The ledger](../system-design.md#44-the-ledger): kinds `loan_out` / `loan_in` and
-  `repay_in` / `repay_out` (excluded from spending/income); `transactions.loan_id` is added by
-  this feature.
+  `repay_in` / `repay_out` (excluded from spending/income); `transactions.loan_id` added.
+- RPCs: `upsert_contact`, `import_contacts`, `delete_contact`, `restore_contact`, `upsert_loan`,
+  `delete_loan`, `restore_loan`, `upsert_repayment`, `delete_repayment`, `restore_repayment`.
 - Net worth adds outstanding lent − outstanding borrowed
-  ([5. Core calculations](../system-design.md#5-core-calculations-packagescore)); F6 then
-  becomes Done ([02-accounts.md](02-accounts.md)).
+  ([5. Core calculations](../system-design.md#5-core-calculations-packagescore)).
 - Job: loan due reminders, every 15 min ([8](../system-design.md#8-background-jobs-pg_cron--edge-functions)); needs push (F20).
 
 ## Code
 
-Not built. Expected: `packages/core/src/loans.ts`, `packages/app/src/features/loans/` and
-`contacts/`, a `*_loans_contacts.sql` migration, and `Ledger` methods for loans and repayments.
+| Where                                           | What                                              |
+| ----------------------------------------------- | ------------------------------------------------- |
+| `supabase/migrations/20261122100000_loans_contacts.sql` | Tables, RLS, triggers, `loan_id`, RPCs    |
+| `packages/core/src/loans.ts`, `loans.test.ts`   | Derived status, due state, net worth math, Zod    |
+| `packages/app/src/features/contacts/`           | Contacts directory, detail, editor & phone import |
+| `packages/app/src/features/loans/`              | Money Loans panel, add/edit loan, detail & repay  |
+| `packages/app/src/features/accounts/`           | `Accounts \| Loans` switch & Net Worth breakdown  |
+| `apps/mobile/src/lib/contacts.ts`               | Android `expo-contacts` address-book reader       |
+
+Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/contacts`,
+`/contacts/[id]`.
 
 ## Decisions
 
-- Loans live on the Money tab; contacts open from Settings (architecture.md, Tabs).
-- Phone contact import is Android only (architecture.md).
+- Loans live on the Money tab behind an `Accounts | Loans` switch (`/money?view=loans`); contacts open from Settings (architecture.md, Tabs; 2026-11-22).
+- Phone contact import is Android only (architecture.md): imports name + phone via a searchable multi-select sheet, deduplicated by normalized phone number or exact name (2026-11-22).
+- 2026-11-22: USD loans are allowed. Repayments must use an account in the loan's currency; outstanding USD loans are valued at today's FX rate in Net Worth.
+- 2026-11-22: Overpayments are allowed. When repaid ≥ principal, the loan is marked `settled` with 0 remaining (and shows an overpaid badge); the excess is not tracked as a reverse debt.
+- 2026-11-22: Everything on a loan can be edited (direction flips existing repayments; changing currency requires deleting existing repayments first). Deleting a loan soft-deletes the loan and all its repayments together with an Undo toast.
+- 2026-11-22: Deleting a contact is blocked while they have open/partial loans; contacts with only settled or no loans can be soft-deleted while keeping historical loans readable.
+- 2026-11-22: Due date reminders store `due_at`, show due-soon/overdue states in-app, and prepare `loan_reminder_log` in SQL (mirroring F20); push delivery is built later with F20.
 
 ## Open questions
 
-- Loans in USD accounts: allowed, and is the repayment always in the loan's asset?
-- Can a repayment exceed the outstanding amount (overpayment), or is it capped?
-- Edit/delete rules: editing a loan with repayments, deleting a contact with open loans.
-- Reminders need push delivery (not built; see F20). Build it here, or ship reminders later?
-- Which phone contact fields to import (name, phone), and is re-import/dedupe needed?
+None.

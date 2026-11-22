@@ -1,6 +1,8 @@
 import { AccountMark, BottomSheet, Button, Chip, cn, Icon, Text } from '@spendy/ui'
 import { View } from 'react-native'
 
+import { useAppRouter } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
 import { AMOUNT_TONE_CLASS } from './amount-tone'
 import type { TransactionDetails } from './hooks'
 
@@ -28,6 +30,8 @@ export function TransactionDetailsSheet({
   onEdit: () => void
   onDelete: () => void
 }) {
+  const router = useAppRouter()
+
   return (
     <BottomSheet open={details !== null} onClose={onClose} label="Transaction details">
       {details ? (
@@ -85,6 +89,19 @@ export function TransactionDetailsSheet({
                 <Text>Edit</Text>
               </Button>
             </View>
+          ) : details.loanId ? (
+            <Button
+              size="lg"
+              className="gap-2"
+              onPress={() => {
+                const loanId = details.loanId
+                onClose()
+                if (loanId) router.push(ROUTES.loan(loanId))
+              }}
+            >
+              <Icon name="hand-coins" size={18} className="text-primary-foreground" />
+              <Text>View loan</Text>
+            </Button>
           ) : (
             <Text className="text-muted-foreground text-center text-sm">
               Balance adjustments come from reconciling an account and can't be edited here.

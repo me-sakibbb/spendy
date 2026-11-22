@@ -51,4 +51,8 @@ export const queryKeys = {
   /** `version` changes with the month's numbers, so a new insight is asked for after writes. */
   reportInsight: (userId: string | undefined, month: Month, version: string) =>
     ['report-insight', userId, month, version] as const,
+  /** Contacts and loans (F27-F29). */
+  contacts: (userId: string | undefined) => ['contacts', userId] as const,
+  loans: (userId: string | undefined) => ['loans', userId] as const,
+  loan: (userId: string | undefined, id: string | undefined) => ['loans', userId, 'detail', id] as const,
 }

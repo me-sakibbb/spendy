@@ -253,10 +253,18 @@ rollover_base, source ('manual'|'suggestion'))`, one row per `(user_id, month, c
 - **recurring_rules** `(id, user_id, template jsonb, freq ('daily'|'weekly'|'monthly'|'custom'),
 interval, by_weekday[], by_monthday, next_due_at, mode ('confirm'|'auto'), remind_days_before,
 ends_at, paused_at)` (F10).
-- **contacts** `(id, user_id, name, phone?, source ('manual'|'phone'))` (F27).
+- **contacts** `(id, user_id, name, phone?, source ('manual'|'phone'))` (F27). Deleting a contact
+  with open/partial loans is blocked (`delete_contact`); contacts with only settled or no loans can
+  be soft-deleted while keeping historical loans readable.
 - **loans** `(id, user_id, contact_id, direction ('lent'|'borrowed'), account_id, asset, principal,
-opened_at, due_at?, note, interest jsonb?)` (F28, F29, F43). Outstanding = principal minus
-  repayments; status (`open`, `partial`, `settled`) is derived, never stored.
+opened_at, due_at?, note, interest jsonb?)` (F28, F29, F43). Outstanding = `max(0, principal −
+  repayments)`; overpayments are allowed and mark the loan `settled` with 0 remaining (no reverse
+  debt). Status (`open`, `partial`, `settled`) is derived, never stored. Writes go through
+  `upsert_loan`, `delete_loan`/`restore_loan` (soft-deletes/restores the loan and all its
+  repayments together), and `upsert_repayment`, `delete_repayment`/`restore_repayment` (same asset
+  as the loan). USD accounts are allowed and valued at today's FX rate in net worth.
+- **loan_reminder_log** `(id, user_id, loan_id, kind ('due_soon'|'due_today'|'overdue'), due_date,
+  created_at, sent_at?)`, unique per `(loan_id, kind, due_date)` (F29). Push delivery joins with F20.
 
 ### 4.7 Smart features
 
@@ -425,3 +433,8 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-03 | AI insight is cached per month; month in progress refreshes at most per 6 h  |
 | 2026-11-03 | AI insight context includes aggregates, budgets and top transactions' notes  |
 | 2026-11-03 | With no income logged, the summary shows "Spent", not "Overspent"            |
+| 2026-11-22 | USD loans allowed; repayments match loan currency; valued at today's FX      |
+| 2026-11-22 | Loan overpayment allowed; marks settled (0 remaining), no reverse debt       |
+| 2026-11-22 | Loans fully editable; delete cascades soft-delete to repayments with undo    |
+| 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)  |
+| 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown |
