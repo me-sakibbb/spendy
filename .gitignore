@@ -40,4 +40,7 @@ Thumbs.db
 # editor local history (VS Code Local History extension)
 .history/
 
+# vercel
+.vercel/
+
 secrets/
