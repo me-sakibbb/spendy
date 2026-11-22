@@ -92,6 +92,8 @@ Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/
 - 2026-11-22: Everything on a loan can be edited (direction flips existing repayments; changing currency requires deleting existing repayments first). Deleting a loan soft-deletes the loan and all its repayments together with an Undo toast.
 - 2026-11-22: Deleting a contact is blocked while they have open/partial loans; contacts with only settled or no loans can be soft-deleted while keeping historical loans readable.
 - 2026-11-22: Due date reminders store `due_at`, show due-soon/overdue states in-app, and prepare `loan_reminder_log` in SQL (mirroring F20); push delivery is built later with F20.
+- 2026-11-22: Home screen surfaces overdue and upcoming (30-day window) loan collection and payment dates in the Reminders section right below Quick Log.
+- 2026-11-22: Activity list rows and TransactionDetailsSheet include the loan's contact name (e.g. "Lent to …", "Borrowed from …", "Repayment from …", "Repaid …" and a "Person" detail row).
 
 ## Open questions
 

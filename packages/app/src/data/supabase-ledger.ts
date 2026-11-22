@@ -758,5 +758,10 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
       return data
     },
+
+    async resetUserData() {
+      const { error } = await supabase.rpc('reset_user_data')
+      if (error) throw error
+    },
   }
 }

@@ -26,7 +26,7 @@ export function RecentActivity({
 }) {
   return (
     <View className="gap-1">
-      <SectionHeader title="Recent" actionLabel="See all" onAction={onSeeAll} />
+      <SectionHeader title="Recent activity" actionLabel="See all" onAction={onSeeAll} />
       {isPending ? (
         <View className="gap-2.5">
           {[0, 1, 2].map((i) => (

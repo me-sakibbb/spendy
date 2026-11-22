@@ -354,4 +354,6 @@ export type LedgerRepository = {
   saveRepayment(draft: RepaymentDraft): Promise<boolean>
   deleteRepayment(id: string, updatedAt: string): Promise<boolean>
   restoreRepayment(id: string, updatedAt: string): Promise<boolean>
+  /** Wipes all financial data for the signed-in user and re-seeds default categories (F30). */
+  resetUserData(): Promise<void>
 }

@@ -5,8 +5,7 @@ import { Pressable, View } from 'react-native'
 import { formatBdt } from '../budgets/hooks'
 import { HIDDEN_AMOUNT, type PaceTone, type SafeToSpendView } from './hooks'
 
-const TITLE = 'Safe to spend today'
-const OVER_TITLE = 'Over today’s allowance by'
+const TITLE = 'Spent today'
 
 export const PACE_CLASS: Record<PaceTone, string> = {
   under: 'text-primary',
@@ -74,21 +73,7 @@ export function PaceStrip({
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="flex-1 gap-0.5">
-      <Text className="text-hero-muted text-[13px]">{label}</Text>
-      <Text
-        className="text-hero-foreground text-[15px] font-semibold tabular-nums"
-        numberOfLines={1}
-      >
-        {value}
-      </Text>
-    </View>
-  )
-}
-
-/** Midnight hero: what can I still spend today? (F19), with month pace. */
+/** Clean Midnight hero: amount spent today + progress bar of what's left today (F19). */
 export function SafeToSpendHero({
   view,
   isError,
@@ -112,18 +97,17 @@ export function SafeToSpendHero({
         {header}
         {isError ? (
           <View className="items-start gap-3">
-            <Text className="text-hero-foreground">Couldn’t load your budget.</Text>
+            <Text className="text-hero-foreground">Couldn’t load today’s spending.</Text>
             <Button size="sm" variant="secondary" onPress={onRetry}>
               <Text>Try again</Text>
             </Button>
           </View>
         ) : (
           <>
-            <Skeleton className="bg-hero-track h-12 w-48" />
-            <Skeleton className="bg-hero-track h-2 w-full rounded-full" />
-            <View className="flex-row gap-4">
-              <Skeleton className="bg-hero-track h-9 flex-1" />
-              <Skeleton className="bg-hero-track h-9 flex-1" />
+            <Skeleton className="bg-hero-track h-12 w-44" />
+            <View className="gap-2">
+              <Skeleton className="bg-hero-track h-2 w-full rounded-full" />
+              <Skeleton className="bg-hero-track h-4 w-32" />
             </View>
           </>
         )}
@@ -131,73 +115,79 @@ export function SafeToSpendHero({
     )
   }
 
+  const spentNode = hidden ? (
+    <Text className="text-hero-foreground text-[48px] font-bold leading-tight tracking-tight">
+      {HIDDEN_AMOUNT}
+    </Text>
+  ) : (
+    <AnimatedNumber
+      value={view.spentToday}
+      format={formatBdt}
+      className="text-hero-foreground text-[48px] font-bold tabular-nums leading-tight tracking-tight"
+      adjustsFontSizeToFit
+      numberOfLines={1}
+    />
+  )
+
   if (view.state === 'noBudget') {
     return (
-      <HeroShell>
+      <HeroShell label={hidden ? TITLE : `${TITLE} ${formatBdt(view.spentToday)}`}>
         {header}
-        <Text className="text-hero-foreground text-xl font-semibold tracking-tight">
-          Set a monthly budget and Spendy works out what you can spend each day.
-        </Text>
-        <Button onPress={onOpenBudgets} className="self-start">
-          <Text>Set a budget</Text>
-        </Button>
+        {spentNode}
+        <Pressable
+          role="link"
+          aria-label="Set a monthly budget to see what is left today"
+          onPress={onOpenBudgets}
+          className="-my-2 min-h-11 flex-row items-center justify-between gap-2 active:opacity-70"
+        >
+          <Text className="text-primary text-sm font-medium">
+            Set a budget to track what’s left today
+          </Text>
+          <Icon name="chevron-right" size={16} className="text-hero-muted" />
+        </Pressable>
       </HeroShell>
     )
   }
 
-  const title = view.withinToday ? TITLE : OVER_TITLE
+  const barPercent = view.withinToday ? view.leftPercent : 100
+
   return (
-    <HeroShell label={hidden ? title : `${title} ${formatBdt(view.amount)}`}>
-      <HeroHeader title={title} hidden={hidden} onToggleHidden={onToggleHidden} />
-      {hidden ? (
-        <Text className="text-hero-foreground text-[48px] font-bold leading-tight tracking-tight">
-          {HIDDEN_AMOUNT}
-        </Text>
-      ) : (
-        <AnimatedNumber
-          value={view.amount}
-          format={formatBdt}
-          className={cn(
-            'text-[48px] font-bold tabular-nums leading-tight tracking-tight',
-            view.withinToday ? 'text-hero-foreground' : 'text-destructive',
-          )}
-          adjustsFontSizeToFit
-          numberOfLines={1}
-        />
-      )}
+    <HeroShell
+      label={
+        hidden ? TITLE : `${TITLE} ${formatBdt(view.spentToday)}. ${view.leftLabel}`
+      }
+    >
+      {header}
+      {spentNode}
 
-      <View className="gap-2">
-        <PaceStrip
-          percent={view.percent}
-          elapsedPercent={view.elapsedPercent}
-          over={view.overMonth}
-        />
-        <Pressable
-          role="link"
-          aria-label={`${view.paceLabel}. ${view.monthLabel}. Open budgets`}
-          onPress={onOpenBudgets}
-          className="-my-2 min-h-11 flex-row items-center justify-between gap-3 active:opacity-70"
-        >
-          <Text className={cn('text-sm font-semibold', PACE_CLASS[view.paceTone])}>
-            {view.paceLabel}
+      <Pressable
+        role="link"
+        aria-label={`${view.leftLabel}. Open budgets`}
+        onPress={onOpenBudgets}
+        className="gap-2 active:opacity-80"
+      >
+        <View aria-hidden className="bg-hero-track h-2 overflow-hidden rounded-full">
+          <View
+            className={cn(
+              'h-2 rounded-full',
+              view.withinToday ? 'bg-primary' : 'bg-destructive',
+            )}
+            style={{ width: `${barPercent}%` }}
+          />
+        </View>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            className={cn(
+              'text-sm font-medium tabular-nums',
+              view.withinToday ? 'text-hero-muted' : 'text-destructive',
+            )}
+            numberOfLines={1}
+          >
+            {view.leftLabel}
           </Text>
-          <View className="shrink flex-row items-center gap-0.5">
-            <Text className="text-hero-muted shrink text-sm tabular-nums" numberOfLines={1}>
-              {view.monthLabel}
-            </Text>
-            <Icon name="chevron-right" size={16} className="text-hero-muted" />
-          </View>
-        </Pressable>
-      </View>
-
-      <View className="bg-hero-border h-px" />
-      <View className="flex-row gap-4">
-        <Stat label="Spent today" value={view.spentTodayLabel} />
-        <Stat
-          label="Tomorrow"
-          value={view.tomorrowLabel ? `${view.tomorrowLabel} a day` : 'Month ends today'}
-        />
-      </View>
+          <Icon name="chevron-right" size={15} className="text-hero-muted" />
+        </View>
+      </Pressable>
     </HeroShell>
   )
 }

@@ -101,6 +101,7 @@ Routes: `/` (Home), `/budgets` (tab; `?view=reports` is section 7).
 - 2026-11-03: Budget alerts are queued in SQL now; push delivery and daily summary later.
 - 2026-11-03: Budgets and safe-to-spend are shown in BDT (base amounts).
 - 2026-11-04: Budgets view: month hero, category ring tiles, unbudgeted spending, starters.
+- 2026-11-22: Home hero simplified to show only today's amount spent and a progress bar of today's remaining allowance (tapping opens Budgets); Home layout ordered Hero → Quick log → Reminders → Recent activity → Needs attention → Overview → Last 7 days, with dashed "Coming soon" placeholders removed.
 
 ## Open questions
 

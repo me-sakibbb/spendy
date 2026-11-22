@@ -40,6 +40,7 @@ Routes: `/settings`, `/categories` (from Settings).
 ## Decisions
 
 - 2026-10-25: Theme (light/dark) chosen during onboarding; changeable in Settings.
+- 2026-11-22: Added "Reset all data" under Danger zone in Settings (with confirmation bottom sheet) calling `reset_user_data()` RPC to wipe transactions, loans, contacts, budgets, accounts, tags, learned rules, cached insights and custom categories, then re-seed default categories while keeping login and profile.
 
 ## Open questions
 

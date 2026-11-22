@@ -1,15 +1,15 @@
 import {
-  daysInMonth,
   formatMonthLabel,
   formatWeekdayShort,
   indexSpending,
   monthlyLimit,
-  monthPace,
   monthRange,
   safeToSpend,
   shiftDay,
   shiftMonth,
   type BudgetLevel,
+  type LoanDirection,
+  type LoanDueState,
 } from '@spendy/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
@@ -26,7 +26,6 @@ import {
   expenseCategoryRefs,
   formatBdt,
   formatBdtWhole,
-  paceOf,
   rolloverItems,
   useBudgets,
   useDaySpending,
@@ -35,6 +34,7 @@ import {
   type PaceTone,
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
+import { useLoans } from '../loans/hooks'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
@@ -44,6 +44,8 @@ import { quickCategories, useQuickAddDefaults, useTransactionList } from '../tra
 export const HIDDEN_AMOUNT = '৳ ••••'
 
 const QUICK_LOG_COUNT = 6
+const REMINDERS_COUNT = 4
+const REMINDERS_WINDOW_DAYS = 30
 const RECENT_COUNT = 5
 const WATCHLIST_COUNT = 3
 const RHYTHM_DAYS = 7
@@ -83,33 +85,24 @@ export function useHideAmounts() {
 export type { PaceTone }
 
 export type SafeToSpendView =
-  | { state: 'noBudget' }
+  | { state: 'noBudget'; spentToday: bigint }
   | {
       state: 'ready'
+      /** Amount spent today (BDT poisha), shown as the hero number. */
+      spentToday: bigint
       /** False once today's spending passes the day's allowance. */
       withinToday: boolean
-      /** Safe to spend today, or today's overspend (positive), for the count-up. */
-      amount: bigint
-      /** Spent share of the month's limit, 0-100. */
-      percent: number
-      /** Share of the month passed by the end of today, 0-100 (pace tick). */
-      elapsedPercent: number
-      overMonth: boolean
-      paceTone: PaceTone
-      /** "৳1,240 under pace", "On pace", "৳800 over pace". */
-      paceLabel: string
-      /** "৳18,600 left of ৳30,000" or "৳1,200 over ৳30,000". */
-      monthLabel: string
-      spentTodayLabel: string
-      /** Tomorrow's daily allowance; null on the month's last day. */
-      tomorrowLabel: string | null
+      /** Share of today's allowance left, 0-100, for the progress bar. */
+      leftPercent: number
+      /** "৳750 left today" or "৳200 over today". */
+      leftLabel: string
       /** Today's allowance `(B − S) / D`, the reference line in the 7-day chart. */
       dailyAllowance: bigint
     }
 
 /**
- * Daily safe-to-spend for the Home hero (F19, system-design 5) with month pace. Recalculates at
- * Dhaka midnight (useToday) and after every ledger or budget write (cache invalidation).
+ * Daily spending and remaining allowance for the Home hero (F19, system-design 5). Recalculates
+ * at Dhaka midnight (useToday) and after every ledger or budget write (cache invalidation).
  */
 export function useSafeToSpend() {
   const today = useToday()
@@ -125,7 +118,7 @@ export function useSafeToSpend() {
     }
     const refs = expenseCategoryRefs(categories.data)
     const limit = monthlyLimit(budgets.data, refs)
-    if (limit === null) return { state: 'noBudget' }
+    if (limit === null) return { state: 'noBudget', spentToday: spentToday.data }
 
     const spentMonth = indexSpending(
       spending.data.filter((r) => r.month === today.month),
@@ -137,32 +130,19 @@ export function useSafeToSpend() {
       spentToday: spentToday.data,
       daysLeft: today.daysLeft,
     })
-    const pace = monthPace({
-      limit,
-      spent: spentMonth,
-      daysInMonth: daysInMonth(today.month),
-      daysLeft: today.daysLeft,
-    })
-    const { tone, label } = paceOf(pace.delta, limit)
     const withinToday = result.safeToday >= 0n
-    const overMonth = result.remainingMonth < 0n
+    const leftPercent =
+      withinToday && result.dailyAllowance > 0n
+        ? Math.min(100, Math.max(0, Number((result.safeToday * 1000n) / result.dailyAllowance) / 10))
+        : 0
     return {
       state: 'ready',
+      spentToday: spentToday.data,
       withinToday,
-      amount: withinToday ? result.safeToday : -result.safeToday,
-      percent: result.percent,
-      elapsedPercent: pace.elapsedPercent,
-      overMonth,
-      paceTone: tone,
-      paceLabel: label,
-      monthLabel: overMonth
-        ? `${formatBdtWhole(-result.remainingMonth)} over ${formatBdtWhole(limit)}`
-        : `${formatBdtWhole(result.remainingMonth)} left of ${formatBdtWhole(limit)}`,
-      spentTodayLabel: formatBdt(spentToday.data),
-      tomorrowLabel:
-        result.tomorrowAllowance === null
-          ? null
-          : formatBdt(result.tomorrowAllowance < 0n ? 0n : result.tomorrowAllowance),
+      leftPercent,
+      leftLabel: withinToday
+        ? `${formatBdt(result.safeToday)} left today`
+        : `${formatBdt(-result.safeToday)} over today`,
       dailyAllowance: result.dailyAllowance,
     }
   }, [categories.data, budgets.data, spending.data, spentToday.data, today.month, today.daysLeft])
@@ -177,6 +157,60 @@ export function useSafeToSpend() {
         spending.refetch(),
         spentToday.refetch(),
       ]),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reminders (due payments, upcoming bills, loan collection & pay dates)
+// ---------------------------------------------------------------------------
+
+export type ReminderItem = {
+  id: string
+  direction: LoanDirection
+  title: string
+  subtitle: string
+  dueLabel: string
+  dueState: LoanDueState
+  amountLabel: string
+}
+
+/** Open loans with overdue or upcoming due dates (F29), sorted most urgent first. */
+export function useReminders() {
+  const loans = useLoans()
+
+  const items = useMemo((): ReminderItem[] => {
+    if (!loans.data) return []
+    return loans.data.items
+      .filter(
+        (loan) =>
+          loan.status !== 'settled' &&
+          loan.dueAt !== null &&
+          loan.dueDaysDelta !== null &&
+          loan.dueDaysDelta <= REMINDERS_WINDOW_DAYS,
+      )
+      .sort((a, b) => (a.dueDaysDelta ?? 9999) - (b.dueDaysDelta ?? 9999))
+      .slice(0, REMINDERS_COUNT)
+      .map((loan) => {
+        const dueLabel = loan.dueLabel ?? 'Due soon'
+        return {
+          id: loan.id,
+          direction: loan.direction,
+          title:
+            loan.direction === 'lent'
+              ? `Collect from ${loan.contactName}`
+              : `Pay ${loan.contactName}`,
+          subtitle: loan.note ? `${dueLabel} · ${loan.note}` : dueLabel,
+          dueLabel,
+          dueState: loan.dueState,
+          amountLabel: loan.remainingLabel,
+        }
+      })
+  }, [loans.data])
+
+  return {
+    items,
+    isPending: loans.isPending,
+    refetch: loans.refetch,
   }
 }
 
@@ -407,10 +441,6 @@ export function useRecentActivity() {
 // Screen
 // ---------------------------------------------------------------------------
 
-function mask(label: string | null, hidden: boolean) {
-  return hidden && label !== null ? HIDDEN_AMOUNT : label
-}
-
 /** Everything Home shows, composed from the section hooks above. */
 export function useHomeScreen() {
   const router = useAppRouter()
@@ -420,6 +450,7 @@ export function useHomeScreen() {
   const safe = useSafeToSpend()
   const ready = safe.data?.state === 'ready' ? safe.data : null
   const quickLog = useQuickLog()
+  const reminders = useReminders()
   const rhythm = useSpendRhythm(ready?.dailyAllowance ?? null)
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
@@ -432,12 +463,19 @@ export function useHomeScreen() {
     if (!safe.data || safe.data.state !== 'ready' || !hidden) return safe.data
     return {
       ...safe.data,
-      paceLabel: { under: 'Under pace', on: 'On pace', over: 'Over pace' }[safe.data.paceTone],
-      monthLabel: HIDDEN_AMOUNT,
-      spentTodayLabel: HIDDEN_AMOUNT,
-      tomorrowLabel: mask(safe.data.tomorrowLabel, true),
+      leftLabel: safe.data.withinToday
+        ? `${HIDDEN_AMOUNT} left today`
+        : 'Over today’s allowance',
     }
   }, [safe.data, hidden])
+
+  const reminderItems = useMemo(
+    () =>
+      hidden
+        ? reminders.items.map((item) => ({ ...item, amountLabel: HIDDEN_AMOUNT }))
+        : reminders.items,
+    [reminders.items, hidden],
+  )
 
   const rhythmView = useMemo(
     () =>
@@ -507,6 +545,9 @@ export function useHomeScreen() {
       router.push(ROUTES.add)
     },
 
+    reminders: reminderItems,
+    remindersPending: reminders.isPending,
+
     rhythm: rhythmView,
     rhythmError: rhythm.isError,
 
@@ -524,6 +565,7 @@ export function useHomeScreen() {
       void Promise.allSettled([
         safe.refetch(),
         quickLog.refetch(),
+        reminders.refetch(),
         rhythm.refetch(),
         watchlist.refetch(),
         recent.refetch(),
@@ -539,6 +581,8 @@ export function useHomeScreen() {
       budgets: () => router.push(ROUTES.budgets),
       activity: () => router.push(ROUTES.activity),
       money: () => router.push(ROUTES.money),
+      loans: () => router.push(ROUTES.loans),
+      loan: (id: string) => router.push(ROUTES.loan(id)),
       reports: () => router.push(ROUTES.reports),
     },
   }

@@ -14,6 +14,7 @@ import { useMemo, useState } from 'react'
 import type { LedgerTransaction } from '../../data/ledger'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { useCategories, type Categories } from '../categories/hooks'
+import { useLoans } from '../loans/hooks'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useDeleteTransaction, useTransactionList } from '../transactions/hooks'
@@ -95,17 +96,35 @@ function signedLabel(amount: bigint, asset: string, scale: number) {
   return amount > 0n ? `+${money}` : money
 }
 
+function loanTitle(kind: string, contactName: string): string | null {
+  switch (kind) {
+    case 'loan_out':
+      return `Lent to ${contactName}`
+    case 'loan_in':
+      return `Borrowed from ${contactName}`
+    case 'repay_in':
+      return `Repayment from ${contactName}`
+    case 'repay_out':
+      return `Repaid ${contactName}`
+    default:
+      return null
+  }
+}
+
 function toRow(
   t: LedgerTransaction,
   accounts: Account[],
   categories: Categories | undefined,
+  loanContacts: ReadonlyMap<string, string>,
 ): ActivityRowItem {
   const account = accounts.find((a) => a.id === t.accountId)
   const scale = assetScale(account, t.asset)
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
   const entry = isEntryKind(t.kind)
   const other = NON_ENTRY_TITLES[t.kind]
-  const name = category?.name ?? other?.title ?? 'Transaction'
+  const contactName = t.loanId ? loanContacts.get(t.loanId) : undefined
+  const loanLabel = contactName ? loanTitle(t.kind, contactName) : null
+  const name = category?.name ?? loanLabel ?? other?.title ?? 'Transaction'
   const note = t.note?.trim()
   const route = transferRoute(t, accounts)
 
@@ -161,17 +180,20 @@ export type TransactionDetails = {
   sourceLabel: string
   editable: boolean
   loanId: string | null
+  contactName: string | null
 }
 
 function toDetails(
   t: LedgerTransaction,
   accounts: Account[],
   categories: Categories | undefined,
+  loanContacts: ReadonlyMap<string, string>,
 ): TransactionDetails {
-  const row = toRow(t, accounts, categories)
+  const row = toRow(t, accounts, categories, loanContacts)
   const account = accounts.find((a) => a.id === t.accountId)
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
   const parent = category?.parentId ? categories?.byId.get(category.parentId) : undefined
+  const contactName = t.loanId ? (loanContacts.get(t.loanId) ?? null) : null
   return {
     id: t.id,
     kindLabel: isEntryKind(t.kind)
@@ -194,16 +216,29 @@ function toDetails(
     sourceLabel: SOURCE_LABELS[t.source] ?? t.source,
     editable: row.editable,
     loanId: t.loanId,
+    contactName,
   }
 }
 
-/** Transaction rows for lists, with category and account names resolved. */
+function useLoanContactMap() {
+  const loans = useLoans()
+  return useMemo(() => {
+    const map = new Map<string, string>()
+    for (const loan of loans.data?.items ?? []) {
+      map.set(loan.id, loan.contactName)
+    }
+    return map
+  }, [loans.data])
+}
+
+/** Transaction rows for lists, with category, account and loan contact names resolved. */
 export function useTransactionRows(transactions: readonly LedgerTransaction[]) {
   const accounts = useAccounts()
   const categories = useCategories()
+  const loanContacts = useLoanContactMap()
   return useMemo(
-    () => transactions.map((t) => toRow(t, accounts.data ?? [], categories.data)),
-    [transactions, accounts.data, categories.data],
+    () => transactions.map((t) => toRow(t, accounts.data ?? [], categories.data, loanContacts)),
+    [transactions, accounts.data, categories.data, loanContacts],
   )
 }
 
@@ -214,6 +249,7 @@ export function useTransactionRows(transactions: readonly LedgerTransaction[]) {
 export function useTransactionDetails(transactions: readonly LedgerTransaction[]) {
   const accounts = useAccounts()
   const categories = useCategories()
+  const loanContacts = useLoanContactMap()
   const router = useAppRouter()
   const deletion = useDeleteTransaction()
   const transferDeletion = useDeleteTransfer()
@@ -227,9 +263,9 @@ export function useTransactionDetails(transactions: readonly LedgerTransaction[]
   const selected = useMemo(
     () =>
       selectedTransaction
-        ? toDetails(selectedTransaction, accounts.data ?? [], categories.data)
+        ? toDetails(selectedTransaction, accounts.data ?? [], categories.data, loanContacts)
         : null,
-    [selectedTransaction, accounts.data, categories.data],
+    [selectedTransaction, accounts.data, categories.data, loanContacts],
   )
 
   return {

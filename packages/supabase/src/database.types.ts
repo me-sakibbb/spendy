@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.18"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       account_balances: {
@@ -1203,6 +1228,7 @@ export type Database = {
       }
       reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
+      reset_user_data: { Args: never; Returns: undefined }
       resolve_rate_to_base: {
         Args: { p_asset: string; p_rate: string }
         Returns: number
@@ -1467,6 +1493,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

@@ -59,6 +59,9 @@ export function TransactionDetailsSheet({
           </View>
 
           <View className="bg-secondary gap-3 rounded-lg p-4">
+            {details.contactName ? (
+              <DetailRow label="Person" value={details.contactName} />
+            ) : null}
             {details.categoryLabel ? (
               <DetailRow label="Category" value={details.categoryLabel} />
             ) : null}
