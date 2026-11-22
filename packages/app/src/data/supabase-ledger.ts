@@ -577,16 +577,14 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         .select('id, name, phone, source, updated_at, deleted_at')
         .order('name')
       if (error) throw error
-      return data.map(
-        (row): Contact => ({
-          id: row.id,
-          name: row.name,
-          phone: row.phone,
-          source: row.source as ContactSource,
-          updatedAt: row.updated_at,
-          deleted: Boolean(row.deleted_at),
-        }),
-      )
+      return data.map((row): Contact => ({
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        source: row.source as ContactSource,
+        updatedAt: row.updated_at,
+        deleted: Boolean(row.deleted_at),
+      }))
     },
 
     async saveContact(draft) {
@@ -670,21 +668,19 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         else byLoan.set(row.loan_id, [item])
       }
 
-      return loansRes.data.map(
-        (row): Loan => ({
-          id: row.id,
-          contactId: row.contact_id,
-          direction: row.direction as LoanDirection,
-          accountId: row.account_id,
-          asset: row.asset,
-          principal: BigInt(row.principal),
-          openedAt: row.opened_at,
-          dueAt: row.due_at,
-          note: row.note,
-          updatedAt: row.updated_at,
-          repayments: byLoan.get(row.id) ?? [],
-        }),
-      )
+      return loansRes.data.map((row): Loan => ({
+        id: row.id,
+        contactId: row.contact_id,
+        direction: row.direction as LoanDirection,
+        accountId: row.account_id,
+        asset: row.asset,
+        principal: BigInt(row.principal),
+        openedAt: row.opened_at,
+        dueAt: row.due_at,
+        note: row.note,
+        updatedAt: row.updated_at,
+        repayments: byLoan.get(row.id) ?? [],
+      }))
     },
 
     async saveLoan(draft) {

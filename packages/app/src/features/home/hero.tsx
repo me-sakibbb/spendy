@@ -152,11 +152,7 @@ export function SafeToSpendHero({
   const barPercent = view.withinToday ? view.leftPercent : 100
 
   return (
-    <HeroShell
-      label={
-        hidden ? TITLE : `${TITLE} ${formatBdt(view.spentToday)}. ${view.leftLabel}`
-      }
-    >
+    <HeroShell label={hidden ? TITLE : `${TITLE} ${formatBdt(view.spentToday)}. ${view.leftLabel}`}>
       {header}
       {spentNode}
 
@@ -168,10 +164,7 @@ export function SafeToSpendHero({
       >
         <View aria-hidden className="bg-hero-track h-2 overflow-hidden rounded-full">
           <View
-            className={cn(
-              'h-2 rounded-full',
-              view.withinToday ? 'bg-primary' : 'bg-destructive',
-            )}
+            className={cn('h-2 rounded-full', view.withinToday ? 'bg-primary' : 'bg-destructive')}
             style={{ width: `${barPercent}%` }}
           />
         </View>

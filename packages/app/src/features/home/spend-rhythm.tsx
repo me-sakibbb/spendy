@@ -35,7 +35,7 @@ function Bar({ bar, index }: { bar: RhythmBar; index: number }) {
     <View aria-label={bar.a11yLabel} className="flex-1 items-center justify-end">
       <Animated.View
         className={cn(
-          'w-full max-w-7 rounded-t-md rounded-b-sm',
+          'w-full max-w-7 rounded-b-sm rounded-t-md',
           bar.over ? 'bg-destructive' : bar.isToday ? 'bg-primary' : 'bg-foreground/15',
         )}
         style={{ height, transform: [{ scaleY: grow }], transformOrigin: 'bottom' }}

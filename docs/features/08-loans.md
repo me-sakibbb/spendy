@@ -71,14 +71,14 @@ Missing: push notification delivery and scheduled reminder job (deferred to push
 
 ## Code
 
-| Where                                           | What                                              |
-| ----------------------------------------------- | ------------------------------------------------- |
-| `supabase/migrations/20261122100000_loans_contacts.sql` | Tables, RLS, triggers, `loan_id`, RPCs    |
-| `packages/core/src/loans.ts`, `loans.test.ts`   | Derived status, due state, net worth math, Zod    |
-| `packages/app/src/features/contacts/`           | Contacts directory, detail, editor & phone import |
-| `packages/app/src/features/loans/`              | Money Loans panel, add/edit loan, detail & repay  |
-| `packages/app/src/features/accounts/`           | `Accounts \| Loans` switch & Net Worth breakdown  |
-| `apps/mobile/src/lib/contacts.ts`               | Android `expo-contacts` address-book reader       |
+| Where                                                   | What                                              |
+| ------------------------------------------------------- | ------------------------------------------------- |
+| `supabase/migrations/20261122100000_loans_contacts.sql` | Tables, RLS, triggers, `loan_id`, RPCs            |
+| `packages/core/src/loans.ts`, `loans.test.ts`           | Derived status, due state, net worth math, Zod    |
+| `packages/app/src/features/contacts/`                   | Contacts directory, detail, editor & phone import |
+| `packages/app/src/features/loans/`                      | Money Loans panel, add/edit loan, detail & repay  |
+| `packages/app/src/features/accounts/`                   | `Accounts \| Loans` switch & Net Worth breakdown  |
+| `apps/mobile/src/lib/contacts.ts`                       | Android `expo-contacts` address-book reader       |
 
 Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/contacts`,
 `/contacts/[id]`.

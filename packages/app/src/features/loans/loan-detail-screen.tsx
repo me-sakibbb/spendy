@@ -1,13 +1,4 @@
-import {
-  Button,
-  cn,
-  Icon,
-  ListRow,
-  ProgressRing,
-  Screen,
-  ScreenHeader,
-  Text,
-} from '@spendy/ui'
+import { Button, cn, Icon, ListRow, ProgressRing, Screen, ScreenHeader, Text } from '@spendy/ui'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 
@@ -125,11 +116,7 @@ export function LoanDetailScreen() {
               >
                 <Icon
                   name={
-                    isSettled
-                      ? 'check-circle-2'
-                      : isLent
-                        ? 'arrow-up-right'
-                        : 'arrow-down-left'
+                    isSettled ? 'check-circle-2' : isLent ? 'arrow-up-right' : 'arrow-down-left'
                   }
                   size={22}
                   className={isLent ? 'text-primary' : 'text-expense'}
@@ -191,11 +178,7 @@ export function LoanDetailScreen() {
           </View>
 
           <View className="flex-row gap-3">
-            <Button
-              size="lg"
-              className="flex-1 gap-2"
-              onPress={() => openNewRepayment(null)}
-            >
+            <Button size="lg" className="flex-1 gap-2" onPress={() => openNewRepayment(null)}>
               <Icon name="hand-coins" size={20} className="text-primary-foreground" />
               <Text>{isSettled ? 'Add repayment' : 'Record repayment'}</Text>
             </Button>
@@ -229,9 +212,7 @@ export function LoanDetailScreen() {
               Repayments ({loan.repaymentViews.length})
             </Text>
             {loan.repaymentViews.length === 0 ? (
-              <Text className="text-muted-foreground text-sm">
-                No repayments recorded yet.
-              </Text>
+              <Text className="text-muted-foreground text-sm">No repayments recorded yet.</Text>
             ) : (
               loan.repaymentViews.map((rep) => (
                 <ListRow
@@ -278,4 +259,3 @@ export function LoanDetailScreen() {
     </Screen>
   )
 }
-

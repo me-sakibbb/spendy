@@ -2,6 +2,7 @@ import '../global.css'
 
 import {
   LoadErrorView,
+  ROUTES,
   SpendyProvider,
   SplashView,
   useAuthStatus,
@@ -12,6 +13,7 @@ import { Stack } from 'expo-router'
 import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
 
+import { UpdatePrompt } from '../components/update-prompt'
 import { readPhoneContacts } from '../lib/contacts'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
@@ -38,6 +40,7 @@ export default function RootLayout() {
       apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
       <RootNavigator />
+      <UpdatePrompt />
       <StatusBar style="auto" />
     </SpendyProvider>
   )
@@ -50,15 +53,25 @@ function RootNavigator() {
   if (status === 'loading') return <SplashView />
   if (status === 'error') return <LoadErrorView onRetry={retry} />
 
+  // Expo Router 58 redirects guarded screens to `redirectTo` (defaulting to the
+  // first unguarded sibling's context key, e.g. `/(auth)`). Because `(auth)` has
+  // no `index` route, point every inactive group at the active landing route.
+  const redirectTo =
+    status === 'signedOut'
+      ? ROUTES.welcome
+      : status === 'onboarding'
+        ? ROUTES.onboarding
+        : ROUTES.home
+
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={status === 'signedOut'}>
+      <Stack.Protected guard={status === 'signedOut'} redirectTo={redirectTo}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
-      <Stack.Protected guard={status === 'onboarding'}>
+      <Stack.Protected guard={status === 'onboarding'} redirectTo={redirectTo}>
         <Stack.Screen name="onboarding" />
       </Stack.Protected>
-      <Stack.Protected guard={status === 'ready'}>
+      <Stack.Protected guard={status === 'ready'} redirectTo={redirectTo}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
     </Stack>

@@ -54,5 +54,6 @@ export const queryKeys = {
   /** Contacts and loans (F27-F29). */
   contacts: (userId: string | undefined) => ['contacts', userId] as const,
   loans: (userId: string | undefined) => ['loans', userId] as const,
-  loan: (userId: string | undefined, id: string | undefined) => ['loans', userId, 'detail', id] as const,
+  loan: (userId: string | undefined, id: string | undefined) =>
+    ['loans', userId, 'detail', id] as const,
 }

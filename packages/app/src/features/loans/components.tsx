@@ -40,9 +40,7 @@ export function DueBadge({ state, label }: { state: LoanDueState; label: string 
       <Icon
         name={urgent ? 'alert-circle' : 'clock'}
         size={12}
-        className={
-          urgent ? 'text-destructive' : soon ? 'text-link' : 'text-muted-foreground'
-        }
+        className={urgent ? 'text-destructive' : soon ? 'text-link' : 'text-muted-foreground'}
       />
       <Text
         className={cn(
@@ -73,10 +71,7 @@ export function LoanCard({
   return (
     <PressableScale
       onPress={onPress}
-      className={cn(
-        'bg-card border-border gap-3 rounded-xl border p-4',
-        isSettled && 'opacity-75',
-      )}
+      className={cn('bg-card border-border gap-3 rounded-xl border p-4', isSettled && 'opacity-75')}
     >
       <View className="flex-row items-center gap-3">
         {hideContact ? (
@@ -106,9 +101,7 @@ export function LoanCard({
               <Icon
                 name={isSettled ? 'check' : isLent ? 'arrow-up-right' : 'arrow-down-left'}
                 size={10}
-                className={
-                  isSettled ? 'text-muted-foreground' : 'text-primary-foreground'
-                }
+                className={isSettled ? 'text-muted-foreground' : 'text-primary-foreground'}
               />
             </View>
           </View>
@@ -182,9 +175,7 @@ export function LoanCard({
         </View>
       ) : loan.overpaidLabel ? (
         <View className="flex-row items-center justify-between">
-          <Text className="text-link text-xs font-medium">
-            Overpaid by {loan.overpaidLabel}
-          </Text>
+          <Text className="text-link text-xs font-medium">Overpaid by {loan.overpaidLabel}</Text>
           <Text className="text-muted-foreground text-xs tabular-nums">
             Total {loan.repaidLabel}
           </Text>
@@ -222,7 +213,7 @@ export function ContactPickerSheet({
 
   return (
     <>
-      <BottomSheet open={open} onClose={onClose} label="Pick a contact">
+      <BottomSheet open={open && !createOpen} onClose={onClose} label="Pick a contact">
         <View className="gap-4">
           <View className="flex-row items-center justify-between">
             <Text role="heading" className="text-xl font-semibold tracking-tight">
@@ -256,7 +247,12 @@ export function ContactPickerSheet({
               </Button>
             </View>
           ) : (
-            <ScrollView className="max-h-72" contentContainerClassName="gap-2">
+            <ScrollView
+              className="max-h-72"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="gap-2"
+            >
               {filtered.map((contact) => {
                 const active = contact.id === selectedId
                 return (

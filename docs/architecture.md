@@ -90,6 +90,7 @@ F33 (holdings per coin + live price), F34 (average-cost P&L) and F36 (conversion
 - Push: Expo Push (FCM) on Android, plus Web Push for the PWA.
 - Voice input for F11 is MVP (on-device speech-to-text).
 - Phone contact import (F27) is Android only; web adds contacts manually.
+- OTA updates (Android): **EAS Update** (`expo-updates`) with `runtimeVersion: { policy: "appVersion" }` and per-profile channels (`development`, `preview`, `production`). Updates download in the background on launch/foreground, and an in-app banner prompts to restart once ready. Bump `apps/mobile/app.json` `version` whenever native modules/config change.
 
 ## Known constraints
 

@@ -17,11 +17,7 @@ import { FormInput } from '../../components/form-input'
 import type { Contact } from '../../data/ledger'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
-import {
-  useContactEditor,
-  type ContactBalanceView,
-  type usePhoneContactImport,
-} from './hooks'
+import { useContactEditor, type ContactBalanceView, type usePhoneContactImport } from './hooks'
 
 const TONE_CLASS = {
   income: 'text-income',
@@ -97,11 +93,7 @@ export function ContactEditorSheet({
   const isEdit = Boolean(contact)
 
   return (
-    <BottomSheet
-      open={open}
-      onClose={onClose}
-      label={isEdit ? 'Edit contact' : 'New contact'}
-    >
+    <BottomSheet open={open} onClose={onClose} label={isEdit ? 'Edit contact' : 'New contact'}>
       <View className="gap-5">
         <Text role="heading" className="text-xl font-semibold tracking-tight">
           {isEdit ? 'Edit contact' : 'Add contact'}
@@ -116,6 +108,8 @@ export function ContactEditorSheet({
             autoCapitalize="words"
             autoFocus
             returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => editor.form.setFocus('phone')}
           />
           <FormInput
             control={editor.form.control}
@@ -181,7 +175,12 @@ export function PhoneImportSheet({
             No matching contacts found.
           </Text>
         ) : (
-          <ScrollView className="max-h-80" contentContainerClassName="gap-2">
+          <ScrollView
+            className="max-h-80"
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-2"
+          >
             {filtered.map((item) => {
               const checked = importer.selected.has(item.key)
               return (

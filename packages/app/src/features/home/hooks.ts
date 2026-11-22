@@ -133,7 +133,10 @@ export function useSafeToSpend() {
     const withinToday = result.safeToday >= 0n
     const leftPercent =
       withinToday && result.dailyAllowance > 0n
-        ? Math.min(100, Math.max(0, Number((result.safeToday * 1000n) / result.dailyAllowance) / 10))
+        ? Math.min(
+            100,
+            Math.max(0, Number((result.safeToday * 1000n) / result.dailyAllowance) / 10),
+          )
         : 0
     return {
       state: 'ready',
@@ -463,9 +466,7 @@ export function useHomeScreen() {
     if (!safe.data || safe.data.state !== 'ready' || !hidden) return safe.data
     return {
       ...safe.data,
-      leftLabel: safe.data.withinToday
-        ? `${HIDDEN_AMOUNT} left today`
-        : 'Over today’s allowance',
+      leftLabel: safe.data.withinToday ? `${HIDDEN_AMOUNT} left today` : 'Over today’s allowance',
     }
   }, [safe.data, hidden])
 

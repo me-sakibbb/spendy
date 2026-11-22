@@ -129,6 +129,7 @@ export function LoansPanel() {
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               contentContainerClassName="gap-2"
             >
               {filterOptions.map((opt) => (
@@ -172,10 +173,7 @@ export function LoansPanel() {
                       haptics.tap()
                       setGroupMode(mode)
                     }}
-                    className={cn(
-                      'rounded-full px-3 py-1',
-                      active && 'bg-card',
-                    )}
+                    className={cn('rounded-full px-3 py-1', active && 'bg-card')}
                   >
                     <Text
                       className={cn(

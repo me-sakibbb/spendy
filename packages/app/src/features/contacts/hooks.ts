@@ -84,7 +84,11 @@ export function useContactBalances() {
       const netBase = s?.netBase ?? 0n
       const absNet = netBase < 0n ? -netBase : netBase
       const formatted = formatMoney(absNet, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
-      const due = loanDueState(s?.nextDueAt ?? null, (s?.openCount ?? 0) > 0 ? 'open' : 'settled', today)
+      const due = loanDueState(
+        s?.nextDueAt ?? null,
+        (s?.openCount ?? 0) > 0 ? 'open' : 'settled',
+        today,
+      )
 
       return {
         ...contact,
@@ -326,4 +330,3 @@ export function usePhoneContactImport() {
     confirm: () => importMutation.mutate(),
   }
 }
-

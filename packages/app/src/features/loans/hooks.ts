@@ -168,11 +168,15 @@ export function useLoans() {
       rates,
     )
 
-    const lentOpenCount = items.filter((l) => l.direction === 'lent' && l.status !== 'settled').length
+    const lentOpenCount = items.filter(
+      (l) => l.direction === 'lent' && l.status !== 'settled',
+    ).length
     const borrowedOpenCount = items.filter(
       (l) => l.direction === 'borrowed' && l.status !== 'settled',
     ).length
-    const overdueCount = items.filter((l) => l.dueState === 'overdue' || l.dueState === 'due_today').length
+    const overdueCount = items.filter(
+      (l) => l.dueState === 'overdue' || l.dueState === 'due_today',
+    ).length
 
     return {
       items,
@@ -276,4 +280,3 @@ export function useDeleteRepayment() {
 }
 
 export type LoanFilterKind = 'all' | LoanDirection | 'settled'
-

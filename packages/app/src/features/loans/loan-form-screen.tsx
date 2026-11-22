@@ -116,7 +116,10 @@ function LoanFormBody({
             autoFocus={!loan}
           />
 
-          <Field label={direction === 'lent' ? 'Lent to' : 'Borrowed from'} error={errors.contactId?.message}>
+          <Field
+            label={direction === 'lent' ? 'Lent to' : 'Borrowed from'}
+            error={errors.contactId?.message}
+          >
             <PressableScale
               onPress={() => {
                 haptics.tap()
@@ -312,4 +315,3 @@ export function EditLoanScreen() {
     />
   )
 }
-

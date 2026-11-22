@@ -113,10 +113,10 @@ describe('loanNetWorthTotals and net worth invariance', () => {
   })
 
   it('reports missing rates for USD loans when usdBdt is null', () => {
-    const totals = loanNetWorthTotals(
-      [{ direction: 'lent', asset: 'USD', remaining: 500n }],
-      { usdBdt: null, pricesUsdt: {} },
-    )
+    const totals = loanNetWorthTotals([{ direction: 'lent', asset: 'USD', remaining: 500n }], {
+      usdBdt: null,
+      pricesUsdt: {},
+    })
     expect(totals.receivablesBase).toBe(0n)
     expect(totals.missingRates).toEqual(['USD'])
   })
@@ -204,4 +204,3 @@ describe('normalizePhone and schemas', () => {
     ).toBe(true)
   })
 })
-

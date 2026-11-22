@@ -18,4 +18,3 @@ export async function readPhoneContacts(): Promise<PhoneContact[]> {
     }))
     .filter((c) => c.name.length > 0)
 }
-

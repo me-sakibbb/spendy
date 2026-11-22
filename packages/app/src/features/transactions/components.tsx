@@ -65,7 +65,12 @@ export function AccountChips({
     return <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
   }
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerClassName="gap-2"
+    >
       {accounts.map((account) => (
         <Chip
           key={account.id}

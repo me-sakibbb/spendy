@@ -30,9 +30,7 @@ export function ContactsScreen() {
       <ScreenHeader
         title="Contacts"
         onBack={() => router.back(ROUTES.settings)}
-        action={
-          <IconButton icon="plus" label="Add contact" onPress={() => setEditorOpen(true)} />
-        }
+        action={<IconButton icon="plus" label="Add contact" onPress={() => setEditorOpen(true)} />}
       />
 
       {importer.available ? (
@@ -89,4 +87,3 @@ export function ContactsScreen() {
     </Screen>
   )
 }
-

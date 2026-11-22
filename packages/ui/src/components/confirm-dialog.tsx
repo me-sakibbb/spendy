@@ -29,7 +29,14 @@ function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   return (
-    <Modal transparent visible={open} animationType="fade" onRequestClose={onCancel}>
+    <Modal
+      transparent
+      visible={open}
+      animationType="fade"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onCancel}
+    >
       <View className="flex-1 items-center justify-center px-5">
         <Pressable
           aria-label="Close"

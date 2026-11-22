@@ -45,18 +45,14 @@ export type LoanSummary = {
  * Derives a loan's repaid total, remaining balance, overpayment and status (F28, F29).
  * Overpayment is allowed and marks the loan settled with 0 remaining (decision 2026-11-22).
  */
-export function summarizeLoan(
-  principal: bigint,
-  repaymentAmounts: readonly bigint[],
-): LoanSummary {
+export function summarizeLoan(principal: bigint, repaymentAmounts: readonly bigint[]): LoanSummary {
   let repaid = 0n
   for (const amt of repaymentAmounts) {
     repaid += amt < 0n ? -amt : amt
   }
   const remaining = principal > repaid ? principal - repaid : 0n
   const overpaid = repaid > principal ? repaid - principal : 0n
-  const status: LoanStatus =
-    remaining === 0n ? 'settled' : repaid > 0n ? 'partial' : 'open'
+  const status: LoanStatus = remaining === 0n ? 'settled' : repaid > 0n ? 'partial' : 'open'
   const progress =
     principal <= 0n
       ? 1
@@ -124,8 +120,7 @@ export function loanNetWorthTotals(
 
   for (const loan of loans) {
     if (loan.remaining <= 0n) continue
-    const scale =
-      loan.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+    const scale = loan.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
     const base = toBase(loan.remaining, loan.asset, scale, rates)
     if (base === null) {
       missing.add(loan.asset)
@@ -251,4 +246,3 @@ export const repaymentFormSchema = z.object({
 
 export type RepaymentFormInput = z.input<typeof repaymentFormSchema>
 export type RepaymentFormValues = z.output<typeof repaymentFormSchema>
-

@@ -4,6 +4,12 @@
     "slug": "spendy",
     "scheme": "spendy",
     "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/7d257726-9fc8-481b-8a5b-7fc63e8daaed"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,7 +22,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": ["android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"]
     },
     "plugins": [
       "expo-router",
@@ -61,6 +68,17 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "7d257726-9fc8-481b-8a5b-7fc63e8daaed"
+      }
+    },
+    "owner": "sakibbb"
   }
 }

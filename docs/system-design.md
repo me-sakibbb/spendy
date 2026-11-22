@@ -258,13 +258,13 @@ ends_at, paused_at)` (F10).
   be soft-deleted while keeping historical loans readable.
 - **loans** `(id, user_id, contact_id, direction ('lent'|'borrowed'), account_id, asset, principal,
 opened_at, due_at?, note, interest jsonb?)` (F28, F29, F43). Outstanding = `max(0, principal −
-  repayments)`; overpayments are allowed and mark the loan `settled` with 0 remaining (no reverse
+repayments)`; overpayments are allowed and mark the loan `settled` with 0 remaining (no reverse
   debt). Status (`open`, `partial`, `settled`) is derived, never stored. Writes go through
   `upsert_loan`, `delete_loan`/`restore_loan` (soft-deletes/restores the loan and all its
   repayments together), and `upsert_repayment`, `delete_repayment`/`restore_repayment` (same asset
   as the loan). USD accounts are allowed and valued at today's FX rate in net worth.
 - **loan_reminder_log** `(id, user_id, loan_id, kind ('due_soon'|'due_today'|'overdue'), due_date,
-  created_at, sent_at?)`, unique per `(loan_id, kind, due_date)` (F29). Push delivery joins with F20.
+created_at, sent_at?)`, unique per `(loan_id, kind, due_date)` (F29). Push delivery joins with F20.
 
 ### 4.7 Smart features
 
@@ -389,52 +389,53 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 
 ## 11. Decisions log
 
-| Date       | Decision                                                                     |
-| ---------- | ---------------------------------------------------------------------------- |
-| 2026-10-25 | Many users, data private per user; no sharing                                |
-| 2026-10-25 | No cross-currency transactions; USD only through USD accounts                |
-| 2026-10-25 | Budgets at any category level; parents include subcategory spending          |
-| 2026-10-25 | Theme (light/dark) chosen during onboarding; changeable in Settings          |
-| 2026-10-25 | Crypto quantities capped at 8 decimals                                       |
-| 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income   |
-| 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it        |
-| 2026-10-25 | Email verification and password reset by 6-digit code; verify before use     |
-| 2026-10-25 | Ledger core (transactions, account_balances) built with wallets (F4-F7)      |
-| 2026-10-25 | Opening balance, type and currency fixed after creation; reconcile instead   |
-| 2026-10-25 | Archived accounts are left out of net worth                                  |
-| 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance           |
-| 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping      |
-| 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)             |
-| 2026-10-29 | Default categories (F13) ship with transactions; management UI is F14        |
-| 2026-10-29 | Expense/income can't be future-dated; planned items belong to recurring      |
-| 2026-10-29 | Tags are created on first use from quick add                                 |
-| 2026-10-29 | Quick add defaults derive from the ledger, not per-device storage            |
-| 2026-10-29 | Offline rows keep the device's cached FX rate; web uses the server's rate    |
-| 2026-10-29 | Delete is a soft delete with undo; no confirm dialog                         |
-| 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row         |
-| 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)      |
-| 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)     |
-| 2026-11-01 | Category kind/parent fixed after creation; system ones never archived        |
-| 2026-11-01 | Subcategories use parent color; archiving a parent archives its children     |
-| 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)            |
-| 2026-11-03 | Transfers may cross currencies; user enters sent and received amounts        |
-| 2026-11-03 | Transfer fee is a `fee` leg on the From account under Fees & Charges         |
-| 2026-11-03 | Fee presets use decimal percentages; users pick a preset or type the fee     |
-| 2026-11-03 | Transfer note is optional; transfers can't be future-dated                   |
-| 2026-11-03 | Activity shows one row per transfer plus its fee row; either edits all       |
-| 2026-11-03 | Budgets are per month; an empty month offers copy, suggestions or blank      |
-| 2026-11-03 | Rollover offers leftovers and overspends, chosen per budget, on the server   |
-| 2026-11-03 | Suggestions need 1+ complete month (median of up to 6); top-level only       |
-| 2026-11-03 | Budget alerts are queued in SQL now; push delivery and daily summary later   |
-| 2026-11-03 | Budgets and safe-to-spend are shown in BDT (base amounts)                    |
-| 2026-11-04 | Reports live in the Budgets tab (`?view=reports`); F25 is the Budgets view   |
-| 2026-11-04 | Budgets view: month hero, category ring tiles, unbudgeted spending, starters |
-| 2026-11-03 | The current month compares with the same days of last month                  |
-| 2026-11-03 | AI insight is cached per month; month in progress refreshes at most per 6 h  |
-| 2026-11-03 | AI insight context includes aggregates, budgets and top transactions' notes  |
-| 2026-11-03 | With no income logged, the summary shows "Spent", not "Overspent"            |
-| 2026-11-22 | USD loans allowed; repayments match loan currency; valued at today's FX      |
-| 2026-11-22 | Loan overpayment allowed; marks settled (0 remaining), no reverse debt       |
-| 2026-11-22 | Loans fully editable; delete cascades soft-delete to repayments with undo    |
-| 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)  |
-| 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown |
+| Date       | Decision                                                                           |
+| ---------- | ---------------------------------------------------------------------------------- |
+| 2026-10-25 | Many users, data private per user; no sharing                                      |
+| 2026-10-25 | No cross-currency transactions; USD only through USD accounts                      |
+| 2026-10-25 | Budgets at any category level; parents include subcategory spending                |
+| 2026-10-25 | Theme (light/dark) chosen during onboarding; changeable in Settings                |
+| 2026-10-25 | Crypto quantities capped at 8 decimals                                             |
+| 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income         |
+| 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it              |
+| 2026-10-25 | Email verification and password reset by 6-digit code; verify before use           |
+| 2026-10-25 | Ledger core (transactions, account_balances) built with wallets (F4-F7)            |
+| 2026-10-25 | Opening balance, type and currency fixed after creation; reconcile instead         |
+| 2026-10-25 | Archived accounts are left out of net worth                                        |
+| 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance                 |
+| 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping            |
+| 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)                   |
+| 2026-10-29 | Default categories (F13) ship with transactions; management UI is F14              |
+| 2026-10-29 | Expense/income can't be future-dated; planned items belong to recurring            |
+| 2026-10-29 | Tags are created on first use from quick add                                       |
+| 2026-10-29 | Quick add defaults derive from the ledger, not per-device storage                  |
+| 2026-10-29 | Offline rows keep the device's cached FX rate; web uses the server's rate          |
+| 2026-10-29 | Delete is a soft delete with undo; no confirm dialog                               |
+| 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row               |
+| 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)            |
+| 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)           |
+| 2026-11-01 | Category kind/parent fixed after creation; system ones never archived              |
+| 2026-11-01 | Subcategories use parent color; archiving a parent archives its children           |
+| 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)                  |
+| 2026-11-03 | Transfers may cross currencies; user enters sent and received amounts              |
+| 2026-11-03 | Transfer fee is a `fee` leg on the From account under Fees & Charges               |
+| 2026-11-03 | Fee presets use decimal percentages; users pick a preset or type the fee           |
+| 2026-11-03 | Transfer note is optional; transfers can't be future-dated                         |
+| 2026-11-03 | Activity shows one row per transfer plus its fee row; either edits all             |
+| 2026-11-03 | Budgets are per month; an empty month offers copy, suggestions or blank            |
+| 2026-11-03 | Rollover offers leftovers and overspends, chosen per budget, on the server         |
+| 2026-11-03 | Suggestions need 1+ complete month (median of up to 6); top-level only             |
+| 2026-11-03 | Budget alerts are queued in SQL now; push delivery and daily summary later         |
+| 2026-11-03 | Budgets and safe-to-spend are shown in BDT (base amounts)                          |
+| 2026-11-04 | Reports live in the Budgets tab (`?view=reports`); F25 is the Budgets view         |
+| 2026-11-04 | Budgets view: month hero, category ring tiles, unbudgeted spending, starters       |
+| 2026-11-03 | The current month compares with the same days of last month                        |
+| 2026-11-03 | AI insight is cached per month; month in progress refreshes at most per 6 h        |
+| 2026-11-03 | AI insight context includes aggregates, budgets and top transactions' notes        |
+| 2026-11-03 | With no income logged, the summary shows "Spent", not "Overspent"                  |
+| 2026-11-22 | USD loans allowed; repayments match loan currency; valued at today's FX            |
+| 2026-11-22 | Loan overpayment allowed; marks settled (0 remaining), no reverse debt             |
+| 2026-11-22 | Loans fully editable; delete cascades soft-delete to repayments with undo          |
+| 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)        |
+| 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown      |
+| 2026-11-22 | Android OTA via EAS Update (`appVersion` policy, background check + reload banner) |

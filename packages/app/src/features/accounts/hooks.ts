@@ -216,12 +216,7 @@ export function useNetWorth() {
     const formatDisplay = (base: bigint) =>
       displayCurrency === 'USD' && usdBdt
         ? formatMoney(
-            convertMinorInverse(
-              base,
-              FIAT_CURRENCIES.BDT.scale,
-              usdBdt,
-              FIAT_CURRENCIES.USD.scale,
-            ),
+            convertMinorInverse(base, FIAT_CURRENCIES.BDT.scale, usdBdt, FIAT_CURRENCIES.USD.scale),
             'USD',
             FIAT_CURRENCIES.USD.scale,
           )

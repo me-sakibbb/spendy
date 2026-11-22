@@ -206,7 +206,12 @@ export function SuggestionsSheet({
         {items.length === 0 ? (
           <Text className="text-muted-foreground">No more suggestions for this month.</Text>
         ) : (
-          <ScrollView className="max-h-96" contentContainerClassName="gap-2.5">
+          <ScrollView
+            className="max-h-96"
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-2.5"
+          >
             {items.map((item) => (
               <View
                 key={item.categoryId ?? 'overall'}
@@ -278,7 +283,11 @@ export function BudgetSheet({ sheet }: { sheet: BudgetSheetModel }) {
           sheet.pickGroups.length === 0 ? (
             <Text className="text-muted-foreground">Every category has a budget this month.</Text>
           ) : (
-            <ScrollView className="max-h-96">
+            <ScrollView
+              className="max-h-96"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+            >
               <CategoryChipGroups
                 groups={sheet.pickGroups}
                 selectedId={null}

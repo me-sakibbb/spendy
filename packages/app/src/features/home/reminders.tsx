@@ -25,13 +25,7 @@ function ReminderRow({ item, onPress }: { item: ReminderItem; onPress: () => voi
           <Icon
             name={isCollect ? 'arrow-down-left' : 'arrow-up-right'}
             size={18}
-            className={
-              isOverdue
-                ? 'text-destructive'
-                : isCollect
-                  ? 'text-income'
-                  : 'text-expense'
-            }
+            className={isOverdue ? 'text-destructive' : isCollect ? 'text-income' : 'text-expense'}
           />
         </View>
 
@@ -123,4 +117,3 @@ export function RemindersSection({
     </View>
   )
 }
-
