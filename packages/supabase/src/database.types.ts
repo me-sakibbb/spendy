@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.18"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       account_balances: {
@@ -659,7 +684,7 @@ export type Database = {
       }
       loans: {
         Row: {
-          account_id: string
+          account_id: string | null
           asset: string
           contact_id: string
           created_at: string
@@ -676,7 +701,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
-          account_id: string
+          account_id?: string | null
           asset: string
           contact_id: string
           created_at?: string
@@ -693,7 +718,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
-          account_id?: string
+          account_id?: string | null
           asset?: string
           contact_id?: string
           created_at?: string
@@ -1232,6 +1257,7 @@ export type Database = {
           base_amount: string
           category_id: string
           group_id: string
+          group_kind: string
           id: string
           kind: string
           loan_id: string
@@ -1348,9 +1374,12 @@ export type Database = {
       upsert_loan: {
         Args: {
           p_account_id: string
+          p_asset?: string
           p_contact_id: string
           p_direction: string
           p_due_at: string
+          p_fee_amount?: string
+          p_fee_id?: string
           p_id: string
           p_note: string
           p_opened_at: string
@@ -1366,6 +1395,8 @@ export type Database = {
         Args: {
           p_account_id: string
           p_amount: string
+          p_fee_amount?: string
+          p_fee_id?: string
           p_id: string
           p_loan_id: string
           p_note: string
@@ -1403,6 +1434,8 @@ export type Database = {
           p_account_id: string
           p_amount: string
           p_category_id: string
+          p_fee_amount?: string
+          p_fee_id?: string
           p_id: string
           p_kind: string
           p_note: string
@@ -1571,6 +1604,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

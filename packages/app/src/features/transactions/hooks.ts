@@ -67,6 +67,18 @@ export function useTransaction(id: string | undefined) {
   })
 }
 
+/** Live `fee` leg linked to a transaction group (for editing an expense's fee). */
+export function useGroupFee(groupId: string | null | undefined) {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.groupFee(userId, groupId ?? undefined),
+    enabled: Boolean(userId && groupId),
+    queryFn: () => ledger.getGroupFee(groupId ?? ''),
+  })
+}
+
 /** Last used account and recent categories for quick add (F8), from the ledger. */
 export function useQuickAddDefaults() {
   const ledger = useLedger()
@@ -122,7 +134,7 @@ export function useDeleteTransaction() {
 
   const remove = useMutation({
     mutationFn: (id: string) => ledger.deleteTransaction(id, new Date().toISOString()),
-    onMutate: (id) => removeFromLists((t) => t.id === id),
+    onMutate: (id) => removeFromLists((t) => t.id === id || t.groupId === id),
     onSuccess: (_deleted, id) =>
       toast.show({
         message: 'Transaction deleted',

@@ -94,6 +94,8 @@ Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/
 - 2026-11-22: Due date reminders store `due_at`, show due-soon/overdue states in-app, and prepare `loan_reminder_log` in SQL (mirroring F20); push delivery is built later with F20.
 - 2026-11-22: Home screen surfaces overdue and upcoming (30-day window) loan collection and payment dates in the Reminders section right below Quick Log.
 - 2026-11-22: Activity list rows and TransactionDetailsSheet include the loan's contact name (e.g. "Lent to …", "Borrowed from …", "Repayment from …", "Repaid …" and a "Person" detail row).
+- 2026-11-23: Outgoing non-cash loan entries (lending `loan_out` and repayments paid `repay_out`) offer an optional transaction fee defaulting to 0 (hidden/zeroed for Cash or incoming directions), written as a linked `fee` row under Fees & Charges (`group_id` + `loan_id`) without affecting loan principal or remaining balance.
+- 2026-11-23: Loans always offer a "None (no account)" option alongside accounts for pre-existing/past loans already reflected in balances (no account balance change, no principal ledger row, no fee); when None is selected, a `BDT | USD` currency switch (default BDT) sets `loans.asset`. Repayments still pick an account matching the loan's currency.
 
 ## Open questions
 

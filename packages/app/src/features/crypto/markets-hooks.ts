@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { queryKeys } from '../../lib/query-keys'
 import { useServices } from '../../provider/services'
 import { useAssets } from '../accounts/hooks'
+import { UserError } from '../auth/errors'
 import { useSession } from '../auth/session'
 
 export type LiveBinanceCoin = {
@@ -152,7 +153,7 @@ export function useEnsureMarketAsset() {
 
   return useMutation({
     mutationFn: async (input: EnsureMarketAssetInput) => {
-      if (!accessToken) throw new Error('Sign in required')
+      if (!accessToken) throw new UserError('Sign in required.')
       const res = await fetch(`${apiUrl}/api/markets/ensure-asset`, {
         method: 'POST',
         headers: {
@@ -169,7 +170,7 @@ export function useEnsureMarketAsset() {
         error?: string
       } | null
       if (!res.ok || !body?.code) {
-        throw new Error(body?.error ?? `Couldn't verify ${input.code}`)
+        throw new UserError(body?.error ?? `Couldn't verify ${input.code}.`)
       }
       return body
     },

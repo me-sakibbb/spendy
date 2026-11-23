@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { BASE_CURRENCY, FIAT_CURRENCIES } from './constants'
-import { convertMinor, formatMinorUnits, impliedRate } from './money'
+import { convertMinor, formatMinorUnits, impliedRate, pow10 } from './money'
 import { baseRate, toBase, type Rates } from './net-worth'
 import { amountInputSchema } from './profile'
 import { FUTURE_SKEW_MS, MAX_NOTE_LENGTH } from './transactions'
@@ -102,10 +102,7 @@ export function divideRates(a: string, b: string, decimals = 8): string | null {
   const pa = parseRateParts(a)
   const pb = parseRateParts(b)
   if (!pa || !pb || pb.numerator === 0n) return null
-  const scaled = divRound(
-    pa.numerator * 10n ** BigInt(pb.scale + decimals),
-    pb.numerator * 10n ** BigInt(pa.scale),
-  )
+  const scaled = divRound(pa.numerator * pow10(pb.scale + decimals), pb.numerator * pow10(pa.scale))
   return formatMinorUnits(scaled, decimals).replace(/\.?0+$/, '') || '0'
 }
 
@@ -329,7 +326,7 @@ const occurredAtSchema = z
   .refine((d) => d.getTime() <= Date.now() + FUTURE_SKEW_MS, 'Date can’t be in the future')
 
 const typedAmountSchema = amountInputSchema.refine(
-  (v) => v.replaceAll(',', '') !== '',
+  (v) => v.replace(/,/g, '') !== '',
   'Enter an amount',
 )
 

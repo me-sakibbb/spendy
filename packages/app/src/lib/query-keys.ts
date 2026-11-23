@@ -34,6 +34,8 @@ export const queryKeys = {
     ] as const,
   transaction: (userId: string | undefined, id: string | undefined) =>
     ['transactions', userId, 'detail', id] as const,
+  groupFee: (userId: string | undefined, groupId: string | undefined) =>
+    ['transactions', userId, 'group-fee', groupId] as const,
   transfer: (userId: string | undefined, groupId: string | undefined) =>
     ['transactions', userId, 'transfer', groupId] as const,
   trade: (userId: string | undefined, groupId: string | undefined) =>

@@ -201,7 +201,7 @@ export function normalizePhone(phone: string | null | undefined): string {
 }
 
 const typedAmountSchema = amountInputSchema.refine(
-  (v) => v.replaceAll(',', '') !== '',
+  (v) => v.replace(/,/g, '') !== '',
   'Enter an amount',
 )
 
@@ -224,11 +224,17 @@ export const contactFormSchema = z.object({
 export type ContactFormInput = z.input<typeof contactFormSchema>
 export type ContactFormValues = z.output<typeof contactFormSchema>
 
+export const LOAN_CURRENCIES = ['BDT', 'USD'] as const
+export type LoanCurrency = (typeof LOAN_CURRENCIES)[number]
+
 export const loanFormSchema = z.object({
   direction: z.enum(LOAN_DIRECTIONS),
   contactId: z.guid('Pick a contact'),
-  accountId: z.guid('Pick an account'),
+  /** Empty string represents "None" (pre-existing loan with no source account). */
+  accountId: z.union([z.guid('Pick an account'), z.literal('')]),
+  asset: z.enum(LOAN_CURRENCIES),
   amount: typedAmountSchema,
+  fee: amountInputSchema,
   openedAt: notFutureDateSchema,
   dueAt: z.date().nullable(),
   note: z.string().trim().max(MAX_NOTE_LENGTH, `Use at most ${MAX_NOTE_LENGTH} characters`),
@@ -240,6 +246,7 @@ export type LoanFormValues = z.output<typeof loanFormSchema>
 export const repaymentFormSchema = z.object({
   accountId: z.guid('Pick an account'),
   amount: typedAmountSchema,
+  fee: amountInputSchema,
   occurredAt: notFutureDateSchema,
   note: z.string().trim().max(MAX_NOTE_LENGTH, `Use at most ${MAX_NOTE_LENGTH} characters`),
 })

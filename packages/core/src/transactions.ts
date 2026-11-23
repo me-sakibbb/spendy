@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
+import type { AccountType } from './accounts'
 import { BASE_CURRENCY, FIAT_CURRENCIES } from './constants'
-import { convertMinor } from './money'
+import { convertMinor, parseAmount } from './money'
 import { amountInputSchema } from './profile'
 
 /** Mirrors the `kind` check on transactions (system-design 4.4). */
@@ -87,6 +88,21 @@ export function signedAmount(kind: EntryKind, amount: bigint): bigint {
   return kind === 'expense' ? -magnitude : magnitude
 }
 
+/** Outgoing non-cash entries (expenses, loans lent, repayments paid) can carry a fee. */
+export function canHaveTransactionFee(
+  accountType: AccountType | null | undefined,
+  isOutgoing: boolean,
+): boolean {
+  return isOutgoing && Boolean(accountType) && accountType !== 'cash'
+}
+
+/** Parses an optional fee input: empty or "0" is 0n; null when invalid or decimals exceed `scale`. */
+export function parseOptionalFee(input: string, scale: number): bigint | null {
+  const cleaned = input.trim().replace(/,/g, '')
+  if (cleaned === '') return 0n
+  return parseAmount(cleaned, scale)
+}
+
 /**
  * BDT poisha for minor units at `scale`, using `rate` (BDT per major unit, decimal string).
  * BDT amounts (rate null) are already in base. Matches the server's `to_base_at` rounding.
@@ -122,7 +138,7 @@ const occurredAtSchema = z
   .refine((d) => d.getTime() <= Date.now() + FUTURE_SKEW_MS, 'Date can’t be in the future')
 
 const typedAmountSchema = amountInputSchema.refine(
-  (v) => v.replaceAll(',', '') !== '',
+  (v) => v.replace(/,/g, '') !== '',
   'Enter an amount',
 )
 
@@ -133,6 +149,7 @@ const typedAmountSchema = amountInputSchema.refine(
 export const transactionFormSchema = z.object({
   kind: z.enum(ENTRY_KINDS),
   amount: typedAmountSchema,
+  fee: amountInputSchema,
   // guid, not uuid: default categories get md5-derived ids (seed_user_categories), which are
   // valid Postgres uuids but not RFC version 4/7, and z.uuid() checks the version.
   accountId: z.guid('Pick an account'),

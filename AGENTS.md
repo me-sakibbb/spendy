@@ -62,7 +62,7 @@ Platforms
 
 - Add mobile dependencies with `npx expo install <pkg>` from `apps/mobile` (SDK-matched versions).
 - Next 16 and Expo SDK 58 have breaking changes from older versions. Check `apps/web/AGENTS.md` and `apps/mobile/AGENTS.md` and the versioned docs before using their APIs.
-- Shipping Android updates: when the owner asks for an updated APK / mobile update, use EAS Update OTA (`npx eas-cli update --channel preview --environment preview --message "<summary>"` from `apps/mobile`) for JS/asset-only changes. Only rebuild the APK (`npx eas-cli build --profile preview --platform android --non-interactive` from `apps/mobile`) when native dependencies, Expo SDK, or `app.json` plugins/permissions/native config changed — and bump `version` in `apps/mobile/app.json` first (`runtimeVersion` uses `appVersion`).
+- Shipping Android updates: when the owner asks for an updated APK / mobile update, use EAS Update OTA (`npx eas-cli update --platform android --channel preview --environment preview --message "<summary>"` from `apps/mobile`) for JS/asset-only changes. Only rebuild the APK (`npx eas-cli build --profile preview --platform android --non-interactive` from `apps/mobile`) when native dependencies, Expo SDK, or `app.json` plugins/permissions/native config changed — and bump `version` in `apps/mobile/app.json` first (`runtimeVersion` uses `appVersion`).
 
 Working with the owner
 

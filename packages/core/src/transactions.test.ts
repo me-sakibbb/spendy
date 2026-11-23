@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  canHaveTransactionFee,
   normalizeTags,
+  parseOptionalFee,
   signedAmount,
   toBaseAmount,
   transactionFormSchema,
@@ -49,6 +51,7 @@ describe('normalizeTags', () => {
 const valid: TransactionFormInput = {
   kind: 'expense',
   amount: '250',
+  fee: '0',
   accountId: '0190f5c2-3b4a-7c1d-8e2f-0a1b2c3d4e5f',
   categoryId: '0190f5c2-3b4a-7c1d-8e2f-0a1b2c3d4e60',
   occurredAt: new Date(Date.now() - 60_000),
@@ -90,6 +93,34 @@ describe('transactionFormSchema', () => {
     expect(transactionFormSchema.safeParse({ ...valid, tags: ['x'.repeat(31)] }).success).toBe(
       false,
     )
+  })
+
+  it('validates optional fee inputs', () => {
+    expect(transactionFormSchema.safeParse({ ...valid, fee: '' }).success).toBe(true)
+    expect(transactionFormSchema.safeParse({ ...valid, fee: '5.50' }).success).toBe(true)
+    expect(transactionFormSchema.safeParse({ ...valid, fee: 'abc' }).success).toBe(false)
+  })
+})
+
+describe('canHaveTransactionFee and parseOptionalFee', () => {
+  it('allows fees only on outgoing non-cash entries', () => {
+    expect(canHaveTransactionFee('mobile_wallet', true)).toBe(true)
+    expect(canHaveTransactionFee('bank', true)).toBe(true)
+    expect(canHaveTransactionFee('virtual_card', true)).toBe(true)
+    expect(canHaveTransactionFee('cash', true)).toBe(false)
+    expect(canHaveTransactionFee('mobile_wallet', false)).toBe(false)
+    expect(canHaveTransactionFee(undefined, true)).toBe(false)
+  })
+
+  it('parses empty or zero as 0n and validates decimals against scale', () => {
+    expect(parseOptionalFee('', 2)).toBe(0n)
+    expect(parseOptionalFee('  ', 2)).toBe(0n)
+    expect(parseOptionalFee('0', 2)).toBe(0n)
+    expect(parseOptionalFee('5', 2)).toBe(500n)
+    expect(parseOptionalFee('18.50', 2)).toBe(1850n)
+    expect(parseOptionalFee('1,200.5', 2)).toBe(120050n)
+    expect(parseOptionalFee('1.234', 2)).toBeNull()
+    expect(parseOptionalFee('abc', 2)).toBeNull()
   })
 })
 

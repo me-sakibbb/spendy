@@ -4,7 +4,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["NEXT_PUBLIC_*", "SUPABASE_*", "GEMINI_API_KEY"],
+      "env": ["NEXT_PUBLIC_*", "SUPABASE_*", "GEMINI_*", "GROQ_*"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     "dev": {

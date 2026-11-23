@@ -5,13 +5,19 @@
 
 const AMOUNT_PATTERN = /^(\d+)(?:\.(\d*))?$/
 
+/** Exact integer power of 10 as bigint without using the `**` operator (Hermes-safe). */
+export function pow10(exponent: number): bigint {
+  if (exponent <= 0) return 1n
+  return BigInt(`1${'0'.repeat(exponent)}`)
+}
+
 /**
  * Parses a non-negative decimal like "1,250.5" into minor units at `scale` decimals.
  * Thousands separators (commas) and surrounding spaces are ignored.
  * Returns null for anything that isn't a plain amount or has more decimals than `scale`.
  */
 export function parseAmount(input: string, scale: number): bigint | null {
-  const match = AMOUNT_PATTERN.exec(input.trim().replaceAll(',', ''))
+  const match = AMOUNT_PATTERN.exec(input.trim().replace(/,/g, ''))
   if (!match) return null
   const [, whole = '', fraction = ''] = match
   if (fraction.length > scale) return null
@@ -49,7 +55,7 @@ export function convertMinor(
   toScale: number,
 ): bigint {
   const { numerator, scale } = parseRate(rate)
-  return divRound(amount * numerator * 10n ** BigInt(toScale), 10n ** BigInt(scale + fromScale))
+  return divRound(amount * numerator * pow10(toScale), pow10(scale + fromScale))
 }
 
 /**
@@ -64,7 +70,7 @@ export function convertMinorInverse(
 ): bigint {
   const { numerator, scale } = parseRate(rate)
   if (numerator === 0n) throw new Error('Rate must be positive')
-  return divRound(amount * 10n ** BigInt(toScale + scale), numerator * 10n ** BigInt(fromScale))
+  return divRound(amount * pow10(toScale + scale), numerator * pow10(fromScale))
 }
 
 /** "122.45" -> 12245n at scale 2. */
@@ -88,17 +94,14 @@ export function impliedRate(
   decimals = 4,
 ): string | null {
   if (sent <= 0n || received <= 0n) return null
-  const scaled = divRound(
-    received * 10n ** BigInt(sentScale + decimals),
-    sent * 10n ** BigInt(receivedScale),
-  )
+  const scaled = divRound(received * pow10(sentScale + decimals), sent * pow10(receivedScale))
   return formatMinorUnits(scaled, decimals).replace(/\.?0+$/, '')
 }
 
 /** Multiplies two decimal-string rates exactly, e.g. a coin's USDT price by USD/BDT. */
 export function multiplyRates(a: string, b: string): string {
   const scale = 12
-  const one = 10n ** BigInt(scale)
+  const one = pow10(scale)
   const product = convertMinor(convertMinor(one, 0, a, 0), scale, b, scale)
   return formatMinorUnits(product, scale)
 }

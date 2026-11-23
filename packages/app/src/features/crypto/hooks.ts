@@ -19,14 +19,14 @@ import {
   type AddStockHoldingFormValues,
   type CryptoHolding,
 } from '@spendy/core'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { queryKeys } from '../../lib/query-keys'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useSupabase } from '../../provider/services'
 import { useAssets, useInvalidateAccounts, useRates, type Account } from '../accounts/hooks'
-import { errorMessage } from '../auth/errors'
+import { errorMessage, UserError } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
@@ -294,9 +294,17 @@ export function useCryptoPortfolio(account: Account) {
   ])
 }
 
+function normalizeDecimalInput(raw: string): string {
+  const cleaned = raw.trim().replace(/,/g, '')
+  if (!cleaned) return ''
+  const withLeadingZero = cleaned.startsWith('.') ? `0${cleaned}` : cleaned
+  return withLeadingZero.endsWith('.') ? withLeadingZero.slice(0, -1) : withLeadingZero
+}
+
 /** Add an existing crypto holding to a Binance / crypto exchange account (F33, F34). */
 export function useAddHolding(account: Account, onSaved: () => void) {
   const supabase = useSupabase()
+  const queryClient = useQueryClient()
   const haptics = useHaptics()
   const invalidateAccounts = useInvalidateAccounts()
   const invalidateLedger = useInvalidateLedger()
@@ -351,22 +359,41 @@ export function useAddHolding(account: Account, onSaved: () => void) {
         if (typeof ensured.scale === 'number') effectiveScale = ensured.scale
       }
 
-      const addedQty = parseAmount(values.quantity, effectiveScale)
+      const qtyInput = normalizeDecimalInput(values.quantity)
+      const addedQty = parseAmount(qtyInput, effectiveScale)
       if (addedQty === null || addedQty <= 0n) {
-        throw new Error(`Use at most ${effectiveScale} decimal places`)
+        throw new UserError(`Enter a positive quantity (at most ${effectiveScale} decimal places).`)
       }
 
       let rateToBase: string | undefined
-      const priceStr = values.avgBuyPrice.trim().replaceAll(',', '')
+      const priceStr = normalizeDecimalInput(values.avgBuyPrice)
       if (priceStr) {
         if (!/^\d{1,18}(?:\.\d{1,12})?$/.test(priceStr) || !/[1-9]/.test(priceStr)) {
-          throw new Error('Enter a valid positive buy price')
+          throw new UserError('Enter a valid positive buy price.')
         }
         if (values.costCurrency === 'BDT') {
           rateToBase = priceStr
         } else {
-          const usdtBdt = rates.data?.usdtBdt ?? rates.data?.usdBdt
-          if (!usdtBdt) throw new Error('USDT/BDT rate not loaded yet; enter price in BDT instead')
+          const cachedRates = queryClient.getQueryData<{
+            usdBdt?: string | null
+            usdtBdt?: string | null
+          }>(queryKeys.rates)
+          let usdtBdt =
+            cachedRates?.usdtBdt ?? cachedRates?.usdBdt ?? rates.data?.usdtBdt ?? rates.data?.usdBdt
+          if (!usdtBdt) {
+            const { data: fxRows } = await supabase
+              .from('fx_rates')
+              .select('base, rate::text')
+              .in('base', ['USDT', 'USD'])
+              .eq('quote', 'BDT')
+            usdtBdt =
+              fxRows?.find((r) => r.base === 'USDT')?.rate ??
+              fxRows?.find((r) => r.base === 'USD')?.rate ??
+              null
+          }
+          if (!usdtBdt) {
+            throw new UserError('USDT/BDT rate not loaded yet; enter price in BDT instead.')
+          }
           rateToBase = multiplyRates(priceStr, usdtBdt)
         }
       }
@@ -424,6 +451,7 @@ export function useAddHolding(account: Account, onSaved: () => void) {
 /** Add an existing US or DSE stock holding to a Stock brokerage account with optional avg buy price. */
 export function useAddStockHolding(account: Account, onSaved: () => void) {
   const supabase = useSupabase()
+  const queryClient = useQueryClient()
   const haptics = useHaptics()
   const invalidateAccounts = useInvalidateAccounts()
   const invalidateLedger = useInvalidateLedger()
@@ -480,7 +508,7 @@ export function useAddStockHolding(account: Account, onSaved: () => void) {
     mutationFn: async (values: AddStockHoldingFormValues) => {
       const code = values.asset.trim().toUpperCase()
       const market = assetMarket(code)
-      if (!market) throw new Error('Pick a US or DSE stock first')
+      if (!market) throw new UserError('Pick a US or DSE stock first.')
 
       const known = assets.data?.byCode.get(code)
       let effectiveScale = existingHolding?.scale ?? inferMarketScale(code, known)
@@ -497,22 +525,38 @@ export function useAddStockHolding(account: Account, onSaved: () => void) {
         if (typeof ensured.scale === 'number') effectiveScale = ensured.scale
       }
 
-      const addedQty = parseAmount(values.quantity, effectiveScale)
+      const qtyInput = normalizeDecimalInput(values.quantity)
+      const addedQty = parseAmount(qtyInput, effectiveScale)
       if (addedQty === null || addedQty <= 0n) {
-        throw new Error(`Use at most ${effectiveScale} decimal places`)
+        throw new UserError(
+          `Enter a positive share count (at most ${effectiveScale} decimal places).`,
+        )
       }
 
       let rateToBase: string | undefined
-      const priceStr = values.avgBuyPrice.trim().replaceAll(',', '')
+      const priceStr = normalizeDecimalInput(values.avgBuyPrice)
       if (priceStr) {
         if (!/^\d{1,18}(?:\.\d{1,12})?$/.test(priceStr) || !/[1-9]/.test(priceStr)) {
-          throw new Error('Enter a valid positive buy price')
+          throw new UserError('Enter a valid positive buy price.')
         }
         if (values.costCurrency === 'BDT') {
           rateToBase = priceStr
         } else {
-          if (!usdBdt) throw new Error('USD/BDT rate not loaded yet; enter price in BDT instead')
-          rateToBase = multiplyRates(priceStr, usdBdt)
+          const cachedRates = queryClient.getQueryData<{ usdBdt?: string | null }>(queryKeys.rates)
+          let effectiveUsdBdt = cachedRates?.usdBdt ?? usdBdt
+          if (!effectiveUsdBdt) {
+            const { data: fxRow } = await supabase
+              .from('fx_rates')
+              .select('rate::text')
+              .eq('base', 'USD')
+              .eq('quote', 'BDT')
+              .maybeSingle()
+            effectiveUsdBdt = fxRow?.rate ?? null
+          }
+          if (!effectiveUsdBdt) {
+            throw new UserError('USD/BDT rate not loaded yet; enter price in BDT instead.')
+          }
+          rateToBase = multiplyRates(priceStr, effectiveUsdBdt)
         }
       }
 

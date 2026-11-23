@@ -108,6 +108,7 @@ Routes: `/activity` (tab), `/activity/filters`, `/add`, `/transactions/[id]`.
 - 2026-10-29: Delete is a soft delete with undo; no confirm dialog.
 - 2026-10-29: Activity amount filter is in BDT, on abs(base_amount), for every row.
 - 2026-10-31: Note is mandatory on expense/income; date is optional (defaults to now).
+- 2026-11-23: Non-cash expenses offer an optional transaction fee defaulting to 0 (hidden/zeroed for Cash or Income), written as a linked `fee` row under Fees & Charges (`group_id = expense.id`), shown in Activity and edited/deleted together like transfer fees.
 
 ## Open questions
 

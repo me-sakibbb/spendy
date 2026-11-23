@@ -1,4 +1,4 @@
-import { initials, type LoanDirection } from '@spendy/core'
+import { initials, LOAN_CURRENCIES, type LoanCurrency, type LoanDirection } from '@spendy/core'
 import {
   Avatar,
   Button,
@@ -33,6 +33,11 @@ const DIRECTION_OPTIONS: { value: LoanDirection; label: string }[] = [
   { value: 'lent', label: 'I lent' },
   { value: 'borrowed', label: 'I borrowed' },
 ]
+
+const CURRENCY_OPTIONS: { value: LoanCurrency; label: string }[] = LOAN_CURRENCIES.map((c) => ({
+  value: c,
+  label: c === 'BDT' ? 'BDT (৳)' : 'USD ($)',
+}))
 
 function LoanFormBody({
   title,
@@ -102,9 +107,13 @@ function LoanFormBody({
               )}
             />
             <Text className="text-muted-foreground text-center text-xs">
-              {direction === 'lent'
-                ? 'Decreases your account balance · Tracked as money owed to you'
-                : 'Increases your account balance · Tracked as money you owe'}
+              {editor.isNoAccount
+                ? direction === 'lent'
+                  ? 'No account balance change · Tracked as money owed to you'
+                  : 'No account balance change · Tracked as money you owe'
+                : direction === 'lent'
+                  ? 'Decreases your account balance · Tracked as money owed to you'
+                  : 'Increases your account balance · Tracked as money you owe'}
             </Text>
           </View>
 
@@ -116,7 +125,9 @@ function LoanFormBody({
             keyboardType="decimal-pad"
             autoFocus={!loan}
           />
-          <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={editor.scale} />
+          {!editor.isNoAccount ? (
+            <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={editor.scale} />
+          ) : null}
 
           <Field
             label={direction === 'lent' ? 'Lent to' : 'Borrowed from'}
@@ -160,6 +171,11 @@ function LoanFormBody({
 
           <Field
             label={direction === 'lent' ? 'From account' : 'Into account'}
+            hint={
+              editor.isNoAccount
+                ? 'Already reflected in your balances — won’t change any account or appear in Activity.'
+                : 'Choose None if this loan happened earlier and is already reflected in your balances.'
+            }
             error={errors.accountId?.message}
           >
             <Controller
@@ -171,12 +187,53 @@ function LoanFormBody({
                   selectedId={field.value}
                   onPick={(id) => {
                     haptics.tap()
-                    field.onChange(id)
+                    editor.pickAccount(id)
                   }}
+                  leading={
+                    <Chip
+                      label="None"
+                      selected={field.value === ''}
+                      onPress={() => {
+                        haptics.tap()
+                        editor.pickAccount('')
+                      }}
+                    />
+                  }
                 />
               )}
             />
           </Field>
+
+          {editor.isNoAccount ? (
+            <Field label="Currency">
+              <Controller
+                control={editor.form.control}
+                name="asset"
+                render={({ field }) => (
+                  <SegmentedControl<LoanCurrency>
+                    label="Currency"
+                    options={CURRENCY_OPTIONS}
+                    value={field.value}
+                    onChange={(next) => {
+                      haptics.tap()
+                      field.onChange(next)
+                    }}
+                  />
+                )}
+              />
+            </Field>
+          ) : null}
+
+          {editor.canHaveFee ? (
+            <FormInput
+              control={editor.form.control}
+              name="fee"
+              label={`Transaction fee (${editor.currencyCode})`}
+              hint="Deducted from this account under Fees & Charges; doesn’t change the loan principal."
+              placeholder="0"
+              keyboardType="decimal-pad"
+            />
+          ) : null}
 
           <Controller
             control={editor.form.control}

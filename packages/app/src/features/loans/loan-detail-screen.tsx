@@ -202,6 +202,7 @@ export function LoanDetailScreen() {
               }
             />
             <MetaRow label="Account" value={`${loan.accountName} (${loan.asset})`} />
+            {loan.feeLabel ? <MetaRow label="Fee" value={loan.feeLabel} /> : null}
             <MetaRow label="Date" value={loan.openedLabel} />
             {loan.dueLabel ? <MetaRow label="Due" value={loan.dueLabel} /> : null}
             {loan.note ? <MetaRow label="Note" value={loan.note} /> : null}
@@ -218,7 +219,11 @@ export function LoanDetailScreen() {
                 <ListRow
                   key={rep.id}
                   title={rep.note || rep.accountName}
-                  subtitle={[rep.note ? rep.accountName : null, rep.dateLabel]
+                  subtitle={[
+                    rep.note ? rep.accountName : null,
+                    rep.feeLabel ? `Fee ${rep.feeLabel}` : null,
+                    rep.dateLabel,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                   leading={

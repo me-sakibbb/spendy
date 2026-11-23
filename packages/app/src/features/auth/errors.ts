@@ -16,6 +16,14 @@ const MESSAGES: Record<string, string> = {
 
 const FALLBACK = 'Something went wrong. Check your connection and try again.'
 
+/** An Error whose message was written specifically to show to the user. */
+export class UserError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UserError'
+  }
+}
+
 /**
  * SQLSTATEs our RPCs raise with messages written for users (see supabase/migrations):
  * 22023 invalid input (e.g. "Account is archived"), 55000 not ready (e.g. no exchange rate yet).
@@ -34,6 +42,7 @@ function isDbError(error: unknown): error is { code: string; message: string } {
 
 /** A user-facing message for any error from an auth, profile or data call. */
 export function errorMessage(error: unknown): string {
+  if (error instanceof UserError) return error.message
   if (isAuthError(error)) {
     if (error.code && MESSAGES[error.code]) return MESSAGES[error.code] as string
     // Network failures surface as AuthRetryableFetchError with no code.

@@ -187,10 +187,27 @@ describe('normalizePhone and schemas', () => {
         direction: 'lent',
         contactId: validUuid,
         accountId: validUuid,
+        asset: 'BDT',
         amount: '500',
+        fee: '5',
         openedAt: new Date(),
         dueAt: null,
         note: 'Lunch',
+      }).success,
+    ).toBe(true)
+
+    // Pre-existing/past loan with no source account (accountId: '') and explicit currency.
+    expect(
+      loanFormSchema.safeParse({
+        direction: 'borrowed',
+        contactId: validUuid,
+        accountId: '',
+        asset: 'USD',
+        amount: '100',
+        fee: '0',
+        openedAt: new Date(Date.now() - 86_400_000),
+        dueAt: null,
+        note: 'Old loan',
       }).success,
     ).toBe(true)
 
@@ -198,6 +215,7 @@ describe('normalizePhone and schemas', () => {
       repaymentFormSchema.safeParse({
         accountId: validUuid,
         amount: '250.50',
+        fee: '0',
         occurredAt: new Date(),
         note: '',
       }).success,

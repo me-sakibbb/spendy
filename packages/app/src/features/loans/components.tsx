@@ -402,6 +402,17 @@ export function RepaymentSheet({
           )}
         </Field>
 
+        {editor.canHaveFee ? (
+          <FormInput
+            control={editor.form.control}
+            name="fee"
+            label={`Transaction fee (${loan.asset})`}
+            hint="Deducted from this account under Fees & Charges."
+            placeholder="0"
+            keyboardType="decimal-pad"
+          />
+        ) : null}
+
         <Controller
           control={editor.form.control}
           name="occurredAt"

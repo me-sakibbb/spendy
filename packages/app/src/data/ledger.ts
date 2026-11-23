@@ -51,9 +51,11 @@ export type LedgerTransaction = {
   updatedAt: string
   deleted: boolean
   tags: Tag[]
-  /** Links the legs of a transfer (out, in, fee). */
+  /** Links the legs of a transfer, trade, or transaction + fee group. */
   groupId: string | null
-  /** Links loan principal and repayment rows to their loan (F28, F29). */
+  /** For `fee` rows in lists, the owning sibling leg's kind (expense, transfer_out, trade_out, loan_out, repay_out). */
+  groupKind?: TransactionKind | null
+  /** Links loan principal, repayment, and loan-fee rows to their loan (F28, F29). */
   loanId: string | null
   /**
    * In lists, a transfer's other leg (the in leg on an out row, and the reverse). Null for
@@ -100,6 +102,10 @@ export type TransactionDraft = {
   accountId: string
   /** Unsigned minor units; the sign comes from `kind`. */
   amount: bigint
+  /** Unsigned minor units of the account's asset; 0 for no fee (non-cash expenses only). */
+  fee?: bigint
+  /** Fee leg id, used only when the fee leg is first written. */
+  feeId?: string
   categoryId: string
   occurredAt: string
   note: string
@@ -266,6 +272,8 @@ export type LoanRepayment = {
   asset: string
   /** Unsigned minor units of `asset`. */
   amount: bigint
+  /** Unsigned minor units of `asset` for the linked fee leg (repay_out only); 0n when none. */
+  fee: bigint
   /** Unsigned BDT poisha at repayment time. */
   baseAmount: bigint
   occurredAt: string
@@ -278,10 +286,13 @@ export type Loan = {
   id: string
   contactId: string
   direction: LoanDirection
-  accountId: string
+  /** Null when recorded with "None" (pre-existing/past loan not linked to an account). */
+  accountId: string | null
   asset: string
   /** Unsigned minor units of `asset`. */
   principal: bigint
+  /** Unsigned minor units of `asset` for the linked fee leg (lent only); 0n when none. */
+  fee: bigint
   openedAt: string
   dueAt: string | null
   note: string | null
@@ -291,13 +302,20 @@ export type Loan = {
 
 export type LoanDraft = {
   id: string
-  /** Principal ledger row id, used only when the loan is first created. */
+  /** Principal ledger row id, used only when the loan is first created (ignored if accountId is null). */
   txId: string
   contactId: string
   direction: LoanDirection
-  accountId: string
-  /** Unsigned minor units of the account's asset. */
+  /** Null for pre-existing loans that don't affect any account balance. */
+  accountId: string | null
+  /** Currency when `accountId` is null (BDT or USD); derived from the account otherwise. */
+  asset: 'BDT' | 'USD'
+  /** Unsigned minor units of the loan's asset. */
   principal: bigint
+  /** Unsigned minor units of the account's asset; 0 for no fee (non-cash lent only). */
+  fee?: bigint
+  /** Fee leg id, used only when the fee leg is first written. */
+  feeId?: string
   openedAt: string
   dueAt: string | null
   note: string
@@ -312,6 +330,10 @@ export type RepaymentDraft = {
   accountId: string
   /** Unsigned minor units of the loan's asset. */
   amount: bigint
+  /** Unsigned minor units of the loan's asset; 0 for no fee (non-cash repay_out only). */
+  fee?: bigint
+  /** Fee leg id, used only when the fee leg is first written. */
+  feeId?: string
   occurredAt: string
   note: string
   rateToBase: string | null
@@ -329,6 +351,8 @@ export type LedgerRepository = {
   ): Promise<TransactionPage>
   /** Null when the row doesn't exist or isn't the user's. Deleted rows are returned. */
   getTransaction(id: string): Promise<LedgerTransaction | null>
+  /** Live `fee` leg linked to a transaction group, or null when none exists. */
+  getGroupFee(groupId: string): Promise<LedgerTransaction | null>
   /** False when a newer edit of the same row already exists (last write wins). */
   saveTransaction(draft: TransactionDraft): Promise<boolean>
   deleteTransaction(id: string, updatedAt: string): Promise<boolean>

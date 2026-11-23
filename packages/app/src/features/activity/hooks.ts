@@ -108,8 +108,9 @@ function peerAmountLabel(
   )}`
 }
 
-/** Transfer, trade and fee legs are edited and deleted as one group (F16, F36). */
+/** Transfer, trade and non-loan fee legs are edited and deleted as one group (F8, F16, F36). */
 function isGroupRow(t: LedgerTransaction) {
+  if (t.loanId !== null) return false
   return (isTransferKind(t.kind) || isTradeKind(t.kind)) && t.groupId !== null
 }
 
@@ -378,8 +379,16 @@ export function useTransactionDetails(transactions: readonly LedgerTransaction[]
         tradeDeletion.remove(t.groupId).catch(() => {})
         return
       }
-      if (t.kind === 'fee' && t.groupId && t.note === 'Trade fee') {
-        tradeDeletion.remove(t.groupId).catch(() => {})
+      if (t.kind === 'fee' && t.groupId) {
+        if (t.groupKind === 'expense') {
+          deletion.remove(t.groupId).catch(() => {})
+          return
+        }
+        if (t.groupKind === 'trade_out' || t.note === 'Trade fee') {
+          tradeDeletion.remove(t.groupId).catch(() => {})
+          return
+        }
+        transferDeletion.remove(t.groupId).catch(() => {})
         return
       }
       const removal =

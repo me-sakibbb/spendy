@@ -59,6 +59,7 @@ type ListRow = {
   source: string
   updated_at: string
   group_id: string | null
+  group_kind?: string | null
   loan_id: string | null
 }
 
@@ -93,6 +94,7 @@ function toTransaction(
     deleted,
     tags,
     groupId: row.group_id,
+    groupKind: (row.group_kind as TransactionKind | null) ?? null,
     loanId: row.loan_id,
     peer,
   }
@@ -225,6 +227,18 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       return data ? fromDetailRow(data) : null
     },
 
+    async getGroupFee(groupId) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select(TRANSACTION_COLUMNS)
+        .eq('group_id', groupId)
+        .eq('kind', 'fee')
+        .is('deleted_at', null)
+        .maybeSingle()
+      if (error) throw error
+      return data ? fromDetailRow(data) : null
+    },
+
     async saveTransaction(draft) {
       const { data, error } = await supabase.rpc('upsert_transaction', {
         p_id: draft.id,
@@ -238,6 +252,8 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_updated_at: draft.updatedAt,
         p_rate_to_base: draft.rateToBase ?? undefined,
         p_source: draft.source,
+        p_fee_amount: (draft.fee ?? 0n).toString(),
+        p_fee_id: draft.feeId,
       })
       if (error) throw error
       return data
@@ -690,7 +706,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     },
 
     async listLoans() {
-      const [loansRes, repayRes] = await Promise.all([
+      const [loansRes, txRes] = await Promise.all([
         supabase
           .from('loans')
           .select(
@@ -701,18 +717,30 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         supabase
           .from('transactions')
           .select(
-            'id, loan_id, account_id, asset, amount::text, base_amount::text, occurred_at, note, updated_at',
+            'id, kind, loan_id, group_id, account_id, asset, amount::text, base_amount::text, occurred_at, note, updated_at',
           )
-          .in('kind', ['repay_in', 'repay_out'])
+          .in('kind', ['loan_out', 'repay_in', 'repay_out', 'fee'])
+          .not('loan_id', 'is', null)
           .is('deleted_at', null)
           .order('occurred_at', { ascending: false }),
       ])
       if (loansRes.error) throw loansRes.error
-      if (repayRes.error) throw repayRes.error
+      if (txRes.error) throw txRes.error
+
+      const feeByGroup = new Map<string, bigint>()
+      const principalGroupByLoan = new Map<string, string>()
+      for (const row of txRes.data) {
+        if (row.kind === 'fee' && row.group_id) {
+          const raw = BigInt(row.amount)
+          feeByGroup.set(row.group_id, raw < 0n ? -raw : raw)
+        } else if (row.kind === 'loan_out' && row.loan_id && row.group_id) {
+          principalGroupByLoan.set(row.loan_id, row.group_id)
+        }
+      }
 
       const byLoan = new Map<string, LoanRepayment[]>()
-      for (const row of repayRes.data) {
-        if (!row.loan_id) continue
+      for (const row of txRes.data) {
+        if (!row.loan_id || (row.kind !== 'repay_in' && row.kind !== 'repay_out')) continue
         const rawAmt = BigInt(row.amount)
         const rawBase = BigInt(row.base_amount)
         const item: LoanRepayment = {
@@ -721,6 +749,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           accountId: row.account_id,
           asset: row.asset,
           amount: rawAmt < 0n ? -rawAmt : rawAmt,
+          fee: row.group_id ? (feeByGroup.get(row.group_id) ?? 0n) : 0n,
           baseAmount: rawBase < 0n ? -rawBase : rawBase,
           occurredAt: row.occurred_at,
           note: row.note,
@@ -731,19 +760,23 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         else byLoan.set(row.loan_id, [item])
       }
 
-      return loansRes.data.map((row): Loan => ({
-        id: row.id,
-        contactId: row.contact_id,
-        direction: row.direction as LoanDirection,
-        accountId: row.account_id,
-        asset: row.asset,
-        principal: BigInt(row.principal),
-        openedAt: row.opened_at,
-        dueAt: row.due_at,
-        note: row.note,
-        updatedAt: row.updated_at,
-        repayments: byLoan.get(row.id) ?? [],
-      }))
+      return loansRes.data.map((row): Loan => {
+        const principalGroup = principalGroupByLoan.get(row.id)
+        return {
+          id: row.id,
+          contactId: row.contact_id,
+          direction: row.direction as LoanDirection,
+          accountId: row.account_id,
+          asset: row.asset,
+          principal: BigInt(row.principal),
+          fee: principalGroup ? (feeByGroup.get(principalGroup) ?? 0n) : 0n,
+          openedAt: row.opened_at,
+          dueAt: row.due_at,
+          note: row.note,
+          updatedAt: row.updated_at,
+          repayments: byLoan.get(row.id) ?? [],
+        }
+      })
     },
 
     async saveLoan(draft) {
@@ -752,15 +785,18 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_tx_id: draft.txId,
         p_contact_id: draft.contactId,
         p_direction: draft.direction,
-        p_account_id: draft.accountId,
+        // Nullable uuid/timestamptz: cast matches generated RPC signature.
+        p_account_id: draft.accountId as string,
         p_principal: draft.principal.toString(),
         p_opened_at: draft.openedAt,
-        // Nullable timestamptz/text: cast matches generated RPC signature.
         p_due_at: draft.dueAt as string,
         p_note: draft.note,
         p_updated_at: draft.updatedAt,
         p_rate_to_base: draft.rateToBase ?? undefined,
         p_source: draft.source,
+        p_fee_amount: (draft.fee ?? 0n).toString(),
+        p_fee_id: draft.feeId,
+        p_asset: draft.asset,
       })
       if (error) throw error
       return data
@@ -795,6 +831,8 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_updated_at: draft.updatedAt,
         p_rate_to_base: draft.rateToBase ?? undefined,
         p_source: draft.source,
+        p_fee_amount: (draft.fee ?? 0n).toString(),
+        p_fee_id: draft.feeId,
       })
       if (error) throw error
       return data

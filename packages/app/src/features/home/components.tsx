@@ -47,11 +47,7 @@ export function Tile({
 }) {
   const body = (
     <View
-      className={cn(
-        'bg-card border-border gap-3 rounded-lg border p-4',
-        fill && 'grow',
-        className,
-      )}
+      className={cn('bg-card border-border gap-3 rounded-lg border p-4', fill && 'grow', className)}
     >
       {children}
     </View>

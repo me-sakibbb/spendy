@@ -38,6 +38,7 @@ export function useLoansQuery() {
 export type RepaymentView = LoanRepayment & {
   accountName: string
   amountLabel: string
+  feeLabel: string | null
   dateLabel: string
 }
 
@@ -56,6 +57,7 @@ export type LoanView = Loan & {
   dueLabel: string | null
   openedLabel: string
   principalLabel: string
+  feeLabel: string | null
   repaidLabel: string
   remainingLabel: string
   overpaidLabel: string | null
@@ -113,7 +115,7 @@ export function useLoans() {
 
     const items: LoanView[] = loansQuery.data.map((loan) => {
       const contact = contactById.get(loan.contactId)
-      const account = accountById.get(loan.accountId)
+      const account = loan.accountId ? accountById.get(loan.accountId) : undefined
       const scale = accountScale(loan.asset, accounts)
       const summary = summarizeLoan(
         loan.principal,
@@ -138,7 +140,7 @@ export function useLoans() {
         ...loan,
         contactName: contact?.name ?? 'Unknown contact',
         contactDeleted: contact?.deleted ?? false,
-        accountName: account?.name ?? 'Deleted account',
+        accountName: loan.accountId === null ? 'No account' : (account?.name ?? 'Deleted account'),
         scale,
         ...summary,
         dueState: due.state,
@@ -146,6 +148,7 @@ export function useLoans() {
         dueLabel: formatDueLabel(loan.dueAt, due.state, due.daysDelta),
         openedLabel: formatDayHeading(dayKey(loan.openedAt)),
         principalLabel: formatMoney(loan.principal, loan.asset, scale),
+        feeLabel: loan.fee > 0n ? formatMoney(loan.fee, loan.asset, scale) : null,
         repaidLabel: formatMoney(summary.repaid, loan.asset, scale),
         remainingLabel: formatMoney(summary.remaining, loan.asset, scale),
         overpaidLabel:
@@ -158,6 +161,7 @@ export function useLoans() {
           ...r,
           accountName: accountById.get(r.accountId)?.name ?? 'Deleted account',
           amountLabel: formatMoney(r.amount, r.asset, scale),
+          feeLabel: r.fee > 0n ? formatMoney(r.fee, r.asset, scale) : null,
           dateLabel: formatDayHeading(dayKey(r.occurredAt)),
         })),
       }

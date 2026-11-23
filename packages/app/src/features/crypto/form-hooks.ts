@@ -31,7 +31,7 @@ import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { useAccounts, useAssets, useRates, type Account } from '../accounts/hooks'
-import { errorMessage } from '../auth/errors'
+import { errorMessage, UserError } from '../auth/errors'
 import { useInvalidateLedger } from '../transactions/hooks'
 import { useDeleteTrade } from './hooks'
 import {
@@ -484,14 +484,16 @@ export function useTradeEditor(existing: Trade | null, defaults?: TradeDefaults)
 
       const minor = parseAmount(values.amount, fScale)
       if (minor === null || minor <= 0n) {
-        throw new Error(
-          minor === null ? `Use at most ${fScale} decimal places` : 'Enter the amount sold',
+        throw new UserError(
+          minor === null ? `Use at most ${fScale} decimal places.` : 'Enter the amount sold.',
         )
       }
       const received = parseAmount(values.receivedAmount, tScale)
       if (received === null || received <= 0n) {
-        throw new Error(
-          received === null ? `Use at most ${tScale} decimal places` : 'Enter the amount received',
+        throw new UserError(
+          received === null
+            ? `Use at most ${tScale} decimal places.`
+            : 'Enter the amount received.',
         )
       }
 
@@ -499,7 +501,7 @@ export function useTradeEditor(existing: Trade | null, defaults?: TradeDefaults)
       if (input.feeEnabled && values.fee.trim()) {
         const parsedFee = parseAmount(values.fee, fScale)
         if (parsedFee === null) {
-          throw new Error(`Use at most ${fScale} decimal places for fee`)
+          throw new UserError(`Use at most ${fScale} decimal places for fee.`)
         }
         feeMinor = parsedFee
       }

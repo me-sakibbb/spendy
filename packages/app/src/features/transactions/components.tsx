@@ -57,12 +57,15 @@ export function AccountChips({
   accounts,
   selectedId,
   onPick,
+  leading,
 }: {
   accounts: Account[]
   selectedId: string
   onPick: (id: string) => void
+  /** Optional chip placed at the start of the row (e.g. "None" on loans). */
+  leading?: ReactNode
 }) {
-  if (accounts.length === 0) {
+  if (accounts.length === 0 && !leading) {
     return <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
   }
   return (
@@ -72,6 +75,7 @@ export function AccountChips({
       keyboardShouldPersistTaps="handled"
       contentContainerClassName="gap-2"
     >
+      {leading}
       {accounts.map((account) => (
         <Chip
           key={account.id}
@@ -181,6 +185,17 @@ export function TransactionForm({
               onPick={editor.pickAccount}
             />
           </Field>
+
+          {editor.canHaveFee ? (
+            <FormInput
+              control={editor.form.control}
+              name="fee"
+              label={`Transaction fee (${editor.asset})`}
+              hint="Taken from this account and counted under Fees & Charges."
+              placeholder="0"
+              keyboardType="decimal-pad"
+            />
+          ) : null}
 
           <Field
             label="Category"

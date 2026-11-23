@@ -1,0 +1,34 @@
+# Build / tool caches
+/.turbo
+dist
+out
+coverage
+*.tsbuildinfo
+
+# Local secrets & env files (Vercel default only ignores .env.local / .env.*.local)
+/secrets
+.env
+.env.*
+!.env.example
+
+# Expo / mobile build outputs (keep apps/mobile/package.json for pnpm workspace lockfile)
+.expo
+/apps/mobile/android
+/apps/mobile/ios
+/apps/mobile/assets
+/apps/mobile/src
+*.apk
+*.aab
+*.jks
+*.keystore
+google-services.json
+
+# Repo-only / editor / non-web folders (anchored to repo root)
+/.history
+/.vscode
+/.agents
+/.claude
+/docs
+/supabase
+/scripts
+*.log

@@ -1,6 +1,7 @@
 import {
   applyAmountKey,
   baseRate,
+  canHaveTransactionFee,
   dayKey,
   ENTRY_KIND_LABELS,
   ENTRY_KINDS,
@@ -10,6 +11,7 @@ import {
   isEntryKind,
   noteKeywords,
   parseAmount,
+  parseOptionalFee,
   toTypedAmount,
   transactionFormSchema,
   uuidv7,
@@ -52,11 +54,16 @@ export const KIND_OPTIONS = ENTRY_KINDS.map((kind) => ({
   label: ENTRY_KIND_LABELS[kind],
 }))
 
-function initialValues(existing: LedgerTransaction | null, scale: number): TransactionFormInput {
+function initialValues(
+  existing: LedgerTransaction | null,
+  scale: number,
+  existingFee: LedgerTransaction | null = null,
+): TransactionFormInput {
   if (!existing || !isEntryKind(existing.kind)) {
     return {
       kind: 'expense',
       amount: '',
+      fee: '0',
       accountId: '',
       categoryId: '',
       occurredAt: new Date(),
@@ -64,9 +71,15 @@ function initialValues(existing: LedgerTransaction | null, scale: number): Trans
       tags: [],
     }
   }
+  const feeMinor = existingFee
+    ? existingFee.amount < 0n
+      ? -existingFee.amount
+      : existingFee.amount
+    : 0n
   return {
     kind: existing.kind,
     amount: toTypedAmount(existing.amount, scale),
+    fee: feeMinor > 0n ? toTypedAmount(feeMinor, scale) : '0',
     accountId: existing.accountId,
     categoryId: existing.categoryId ?? '',
     occurredAt: new Date(existing.occurredAt),
@@ -87,7 +100,7 @@ export type CategoryMode = 'auto' | 'manual'
  */
 export function useTransactionEditor(
   existing: LedgerTransaction | null,
-  options?: { categoryId?: string },
+  options?: { categoryId?: string; existingFee?: LedgerTransaction | null },
 ) {
   const router = useAppRouter()
   const ledger = useLedger()
@@ -107,7 +120,7 @@ export function useTransactionEditor(
   const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
   const form = useZodForm(
     transactionFormSchema,
-    initialValues(existing, existingAccount?.scale ?? 2),
+    initialValues(existing, existingAccount?.scale ?? 2, options?.existingFee ?? null),
   )
   const { kind, amount, accountId, categoryId, occurredAt, note, tags } = form.watch()
   const auto = useAutoCategory(note, kind, categoryMode === 'auto')
@@ -128,6 +141,17 @@ export function useTransactionEditor(
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
   const asset = account?.asset ?? 'BDT'
+  const canHaveFee = canHaveTransactionFee(account?.type, kind === 'expense')
+
+  // Switching to Cash or Income hides the fee field and resets it to 0.
+  useEffect(() => {
+    if (canHaveFee) return
+    if (form.getValues('fee') !== '0') {
+      form.setValue('fee', '0', { shouldValidate: false })
+    }
+    form.clearErrors('fee')
+  }, [canHaveFee, form])
+
   const liveRate = rates.data ? baseRate(asset, rates.data) : null
   const fx = useFxRateOverride({
     asset,
@@ -221,6 +245,11 @@ export function useTransactionEditor(
         form.setError('amount', { message: 'Enter an amount' })
         return
       }
+      const feeMinor = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
+      if (feeMinor === null) {
+        form.setError('fee', { message: `Use at most ${scale} decimal places` })
+        return
+      }
       setStaleEdit(false)
       save.mutate({
         // Only manual picks teach category_rules so AI guesses don't create noisy feedback loops.
@@ -231,6 +260,8 @@ export function useTransactionEditor(
           kind: values.kind,
           accountId: values.accountId,
           amount: minor,
+          fee: feeMinor,
+          feeId: options?.existingFee?.id ?? uuidv7(randomBytes(10)),
           categoryId: values.categoryId,
           occurredAt: values.occurredAt.toISOString(),
           note: values.note,
@@ -285,6 +316,8 @@ export function useTransactionEditor(
     decimalDisabled: account?.scale === 0,
     accountOptions,
     accountId,
+    asset,
+    canHaveFee,
     pickAccount: (id: string) => form.setValue('accountId', id, { shouldValidate: true }),
     categoryOptions,
     categoryId,
