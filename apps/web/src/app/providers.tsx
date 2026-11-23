@@ -1,7 +1,8 @@
 'use client'
 
 import { SpendyProvider, type DeviceStorage, type GoogleSignInResult } from '@spendy/app'
-import { useState, type ReactNode } from 'react'
+import posthog from 'posthog-js'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { createClient } from '@/lib/supabase/client'
 
@@ -42,6 +43,7 @@ async function exportFile(filename: string, content: string, mimeType: string) {
     link.download = filename
     document.body.appendChild(link)
     link.click()
+    posthog.capture('data_exported', { file_format: mimeType })
     link.remove()
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -51,6 +53,33 @@ async function exportFile(filename: string, content: string, mimeType: string) {
 /** Web glue for the shared app: cookie-backed Supabase client and Google via OAuth redirect. */
 export function Providers({ children }: { children: ReactNode }) {
   const [supabase] = useState(createClient)
+  const identifiedUserId = useRef<string | null>(null)
+
+  useEffect(() => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        if (identifiedUserId.current) posthog.reset()
+        identifiedUserId.current = null
+        return
+      }
+
+      const user = session?.user
+      if (!user || identifiedUserId.current === user.id) return
+
+      if (identifiedUserId.current) posthog.reset()
+
+      const properties: Record<string, string> = {}
+      if (user.email) properties.email = user.email
+
+      const displayName = user.user_metadata?.full_name ?? user.user_metadata?.name
+      if (typeof displayName === 'string') properties.name = displayName
+
+      posthog.identify(user.id, properties)
+      identifiedUserId.current = user.id
+    })
+
+    return () => authListener.subscription.unsubscribe()
+  }, [supabase])
 
   async function signInWithGoogle(): Promise<GoogleSignInResult> {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -58,6 +87,7 @@ export function Providers({ children }: { children: ReactNode }) {
       options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
     if (error) throw error
+    posthog.capture('google_sign_in_started')
     return 'redirecting'
   }
 

@@ -5,6 +5,8 @@ import {
   requireBearerUser,
   searchUsStocks,
 } from '@/lib/markets'
+import { flushPostHogLogsAfterResponse, logPostHogInfo } from '@/lib/posthog-logs'
+import { captureServerEvent } from '@/lib/posthog-server'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 type EnsureBody =
@@ -90,6 +92,13 @@ export async function POST(request: Request) {
         fetched_at: nowIso,
       })
     }
+
+    await captureServerEvent(auth.user.id, 'market_asset_verified', {
+      asset_kind: 'crypto',
+      quote_currency: 'USDT',
+    })
+    logPostHogInfo('market asset verified', { asset_kind: 'crypto', quote_currency: 'USDT' })
+    flushPostHogLogsAfterResponse()
 
     return Response.json({
       code,
@@ -179,6 +188,18 @@ export async function POST(request: Request) {
       currency,
       fetched_at: nowIso,
     })
+
+    await captureServerEvent(auth.user.id, 'market_asset_verified', {
+      asset_kind: 'stock',
+      market,
+      quote_currency: currency,
+    })
+    logPostHogInfo('market asset verified', {
+      asset_kind: 'stock',
+      market,
+      quote_currency: currency,
+    })
+    flushPostHogLogsAfterResponse()
 
     return Response.json({
       code,

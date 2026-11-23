@@ -7,6 +7,7 @@ nodeLinker: hoisted
 
 allowBuilds:
   '@parcel/watcher': false
+  core-js: set this to true or false
   sharp: false
   unrs-resolver: false
 

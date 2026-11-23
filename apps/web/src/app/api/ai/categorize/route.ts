@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { createSupabaseLedger } from '@spendy/app/data'
 import {
   categorizePrompt,
@@ -8,6 +10,8 @@ import {
 } from '@spendy/core'
 import { createSpendyClient } from '@spendy/supabase'
 
+import { flushPostHogLogsAfterResponse, logPostHogInfo } from '@/lib/posthog-logs'
+import { captureAiGeneration, captureServerEvent } from '@/lib/posthog-server'
 import { supabaseEnv } from '@/lib/supabase/env'
 
 /**
@@ -48,9 +52,15 @@ async function classify(model: string, apiKey: string, system: string, user: str
   })
   if (!response.ok) throw new Error(`Groq responded ${response.status}`)
   const body = (await response.json()) as {
-    choices?: { message?: { content?: string | null } }[]
+    choices?: { finish_reason?: string | null; message?: { content?: string | null } }[]
+    usage?: { completion_tokens?: number; prompt_tokens?: number }
   }
-  return body.choices?.[0]?.message?.content ?? ''
+  return {
+    text: body.choices?.[0]?.message?.content ?? '',
+    inputTokens: body.usage?.prompt_tokens,
+    outputTokens: body.usage?.completion_tokens,
+    stopReason: body.choices?.[0]?.finish_reason ?? undefined,
+  }
 }
 
 export async function POST(request: Request) {
@@ -104,10 +114,35 @@ export async function POST(request: Request) {
     if (quota.error) throw quota.error
     if (!quota.data) return json({ status: 'limited' })
 
-    const rawText = await classify(model, apiKey, prompt.system, prompt.user)
-    const categoryId = parseCategorizeOutput(rawText, prompt.indexToId)
+    const traceId = randomUUID()
+    const startedAt = performance.now()
+    const generation = await classify(model, apiKey, prompt.system, prompt.user)
+    await captureAiGeneration(userId, {
+      $ai_trace_id: traceId,
+      $ai_session_id: null,
+      $ai_span_id: randomUUID(),
+      $ai_span_name: 'transaction_categorization',
+      $ai_model: model,
+      $ai_provider: 'groq',
+      $ai_input: [
+        { role: 'system', content: prompt.system },
+        { role: 'user', content: prompt.user },
+      ],
+      $ai_output_choices: [{ role: 'assistant', content: generation.text }],
+      $ai_input_tokens: generation.inputTokens,
+      $ai_output_tokens: generation.outputTokens,
+      $ai_latency: (performance.now() - startedAt) / 1000,
+      $ai_http_status: 200,
+      $ai_stop_reason: generation.stopReason,
+      $ai_temperature: 0.1,
+      $ai_max_tokens: 256,
+    })
+    const categoryId = parseCategorizeOutput(generation.text, prompt.indexToId)
     if (!categoryId) return json({ status: 'unavailable' })
 
+    await captureServerEvent(userId, 'ai_transaction_categorized', { transaction_kind: kind })
+    logPostHogInfo('transaction categorized by AI', { provider: 'groq', transaction_kind: kind })
+    flushPostHogLogsAfterResponse()
     return json({ status: 'ok', categoryId })
   } catch (error) {
     console.error('categorize failed', error instanceof Error ? error.message : error)

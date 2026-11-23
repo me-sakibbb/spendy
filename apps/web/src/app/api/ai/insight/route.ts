@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 import {
   createSupabaseLedger,
@@ -24,6 +24,8 @@ import {
 } from '@spendy/core'
 import { createSpendyClient } from '@spendy/supabase'
 
+import { flushPostHogLogsAfterResponse, logPostHogInfo } from '@/lib/posthog-logs'
+import { captureAiGeneration, captureServerEvent } from '@/lib/posthog-server'
 import { supabaseEnv } from '@/lib/supabase/env'
 
 /**
@@ -79,15 +81,24 @@ async function generate(model: string, apiKey: string, system: string, user: str
   )
   if (!response.ok) throw new Error(`Gemini responded ${response.status}`)
   const body = (await response.json()) as {
-    candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+    candidates?: {
+      content?: { parts?: { text?: string; thought?: boolean }[] }
+      finishReason?: string
+    }[]
+    usageMetadata?: { candidatesTokenCount?: number; promptTokenCount?: number }
   }
   const parts = body.candidates?.[0]?.content?.parts ?? []
-  return cleanInsight(
-    parts
-      .filter((p) => !p.thought)
-      .map((p) => p.text ?? '')
-      .join(' '),
-  )
+  return {
+    text: cleanInsight(
+      parts
+        .filter((p) => !p.thought)
+        .map((p) => p.text ?? '')
+        .join(' '),
+    ),
+    inputTokens: body.usageMetadata?.promptTokenCount,
+    outputTokens: body.usageMetadata?.candidatesTokenCount,
+    stopReason: body.candidates?.[0]?.finishReason,
+  }
 }
 
 export async function POST(request: Request) {
@@ -187,7 +198,30 @@ export async function POST(request: Request) {
     if (quota.error) throw quota.error
     if (!quota.data) return reuse({ status: 'limited' })
 
-    const text = await generate(model, apiKey, system, user)
+    const traceId = randomUUID()
+    const startedAt = performance.now()
+    const generation = await generate(model, apiKey, system, user)
+    await captureAiGeneration(userId, {
+      $ai_trace_id: traceId,
+      $ai_session_id: null,
+      $ai_span_id: randomUUID(),
+      $ai_span_name: 'financial_insight_generation',
+      $ai_model: model,
+      $ai_provider: 'gemini',
+      $ai_input: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      $ai_output_choices: [{ role: 'assistant', content: generation.text ?? '' }],
+      $ai_input_tokens: generation.inputTokens,
+      $ai_output_tokens: generation.outputTokens,
+      $ai_latency: (performance.now() - startedAt) / 1000,
+      $ai_http_status: 200,
+      $ai_stop_reason: generation.stopReason,
+      $ai_temperature: 0.4,
+      $ai_max_tokens: 1024,
+    })
+    const text = generation.text
     if (!text) return reuse({ status: 'unavailable' })
 
     const generatedAt = new Date().toISOString()
@@ -203,6 +237,9 @@ export async function POST(request: Request) {
       { onConflict: 'user_id,month' },
     )
     if (saved.error) console.error('report_insights upsert failed', saved.error.message)
+    await captureServerEvent(userId, 'financial_insight_generated')
+    logPostHogInfo('financial insight generated', { provider: 'gemini' })
+    flushPostHogLogsAfterResponse()
     return json({ status: 'ok', text, generatedAt, stale: false })
   } catch (error) {
     console.error('insight failed', error instanceof Error ? error.message : error)
