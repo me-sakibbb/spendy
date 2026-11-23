@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
 import { ConfirmBillSheet } from '../recurring'
+import { HomeBalances } from './balances'
 import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
 import { MonthTile } from './month-tile'
@@ -33,6 +34,13 @@ export function HomeScreen() {
         onToggleHidden={home.toggleHidden}
         onRetry={home.retryHero}
         onOpenBudgets={home.go.budgets}
+      />
+
+      <HomeBalances
+        accounts={home.homeBalances}
+        lowCash={home.lowCashAlert}
+        onOpenAccount={home.go.account}
+        onOpenMoney={home.go.money}
       />
 
       <QuickLog items={home.quickLog} onLog={home.logCategory} onOther={home.logOther} />

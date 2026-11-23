@@ -106,6 +106,7 @@ export const accountEditSchema = z.object({
   icon: iconSchema,
   color: colorSchema,
   includeInNetWorth: z.boolean(),
+  showOnHome: z.boolean(),
 })
 
 export type AccountEditInput = z.input<typeof accountEditSchema>

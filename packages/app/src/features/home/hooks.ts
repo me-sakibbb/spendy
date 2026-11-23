@@ -1,4 +1,6 @@
 import {
+  convertMinor,
+  FIAT_CURRENCIES,
   formatMonthLabel,
   formatWeekdayShort,
   indexSpending,
@@ -18,7 +20,7 @@ import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
-import { useNetWorth } from '../accounts/hooks'
+import { useNetWorth, useRates } from '../accounts/hooks'
 import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
 import { useSession } from '../auth/session'
 import {
@@ -500,11 +502,26 @@ export function useRecentActivity() {
 // Screen
 // ---------------------------------------------------------------------------
 
+export type HomeAccountBalance = {
+  id: string
+  name: string
+  icon: string
+  color: string
+  balanceLabel: string
+}
+
+export type LowCashAlertView = {
+  /** Single cash account id if only one exists, otherwise null (opens Money). */
+  accountId: string | null
+  subtitle: string
+}
+
 /** Everything Home shows, composed from the section hooks above. */
 export function useHomeScreen() {
   const router = useAppRouter()
   const haptics = useHaptics()
-  const name = useProfile().data?.display_name
+  const profile = useProfile().data
+  const name = profile?.display_name
   const hide = useHideAmounts()
   const safe = useSafeToSpend()
   const ready = safe.data?.state === 'ready' ? safe.data : null
@@ -515,6 +532,7 @@ export function useHomeScreen() {
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
   const netWorth = useNetWorth()
+  const rates = useRates().data
   const monthSummary = useMonthSummaryTile()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -581,6 +599,46 @@ export function useHomeScreen() {
       }
     : null
 
+  const homeBalances = useMemo((): HomeAccountBalance[] | null => {
+    if (!netWorth.data) return null
+    return netWorth.data.active
+      .filter((a) => a.showOnHome)
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        icon: a.icon,
+        color: a.color,
+        balanceLabel: hidden ? HIDDEN_AMOUNT : a.balanceLabel,
+      }))
+  }, [netWorth.data, hidden])
+
+  const lowCashAlert = useMemo((): LowCashAlertView | null => {
+    if (!netWorth.data) return null
+    const threshold = BigInt(profile?.low_cash_threshold_base ?? 50_000)
+    if (threshold <= 0n) return null
+
+    const cashAccounts = netWorth.data.active.filter((a) => a.type === 'cash')
+    if (cashAccounts.length === 0) return null
+
+    let totalBase = 0n
+    for (const acc of cashAccounts) {
+      if (acc.asset === 'BDT') {
+        totalBase += acc.balance
+      } else if (acc.asset === 'USD' && rates?.usdBdt) {
+        totalBase += convertMinor(acc.balance, acc.scale, rates.usdBdt, FIAT_CURRENCIES.BDT.scale)
+      }
+    }
+
+    if (totalBase >= threshold) return null
+
+    return {
+      accountId: cashAccounts.length === 1 ? (cashAccounts[0]?.id ?? null) : null,
+      subtitle: hidden
+        ? `Cash balance is below ${formatBdtWhole(threshold)}`
+        : `${formatBdt(totalBase)} left in Cash (below ${formatBdtWhole(threshold)})`,
+    }
+  }, [netWorth.data, profile?.low_cash_threshold_base, rates?.usdBdt, hidden])
+
   return {
     greeting: name ? `Hi, ${name}` : 'Spendy',
     hidden,
@@ -592,6 +650,9 @@ export function useHomeScreen() {
     hero,
     heroError: safe.isError,
     retryHero: () => void safe.refetch(),
+
+    homeBalances,
+    lowCashAlert,
 
     quickLog: quickLog.items,
     logCategory: (categoryId: string) => {
@@ -649,6 +710,7 @@ export function useHomeScreen() {
       budgets: () => router.push(ROUTES.budgets),
       activity: () => router.push(ROUTES.activity),
       money: () => router.push(ROUTES.money),
+      account: (id: string) => router.push(ROUTES.account(id)),
       loans: () => router.push(ROUTES.loans),
       loan: (id: string) => router.push(ROUTES.loan(id)),
       recurring: () => router.push(ROUTES.recurring),

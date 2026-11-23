@@ -59,6 +59,25 @@ function EditAccount({ account }: { account: AccountView }) {
           </View>
         )}
       />
+      <Controller
+        control={edit.form.control}
+        name="showOnHome"
+        render={({ field }) => (
+          <View className="bg-card border-border flex-row items-center gap-4 rounded-lg border p-4">
+            <View className="flex-1 gap-1">
+              <Text className="font-medium">Show balance on Home</Text>
+              <Text className="text-muted-foreground text-sm">
+                Pin this account above Quick Log on the Home screen.
+              </Text>
+            </View>
+            <Switch
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              aria-label="Show balance on Home"
+            />
+          </View>
+        )}
+      />
       <Text className="text-muted-foreground text-sm">
         Type ({account.typeLabel}) and currency ({account.asset}) can't be changed. To correct the
         balance, use Reconcile.

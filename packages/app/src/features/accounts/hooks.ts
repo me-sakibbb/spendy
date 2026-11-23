@@ -35,7 +35,7 @@ import { useToast } from '../toast/toast'
 // FK hints are required: account_balances also links accounts to assets, so the plain
 // accounts -> assets embed is ambiguous to PostgREST.
 const ACCOUNT_COLUMNS = `
-  id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth,
+  id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth, show_on_home,
   currency:assets!accounts_asset_fkey(code, scale),
   balances:account_balances(
     balance::text,
@@ -75,6 +75,7 @@ export type Account = {
   scale: number
   archived: boolean
   includeInNetWorth: boolean
+  showOnHome: boolean
   /** Balance in the account's own asset, minor units. */
   balance: bigint
   /** Every asset the account holds (several for crypto exchanges, F33). */
@@ -106,6 +107,7 @@ function toAccount(row: AccountRow): Account {
     scale: row.currency.scale,
     archived: Boolean(row.archived_at),
     includeInNetWorth: row.include_in_net_worth,
+    showOnHome: row.show_on_home,
     balance: holdings.find((h) => h.asset === row.currency.code)?.balance ?? 0n,
     holdings,
   }

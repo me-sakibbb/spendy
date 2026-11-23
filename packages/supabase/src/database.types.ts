@@ -94,6 +94,7 @@ export type Database = {
           name: string
           opening_balance: number
           server_seq: number
+          show_on_home: boolean
           sort_order: number
           template_id: string | null
           type: string
@@ -112,6 +113,7 @@ export type Database = {
           name: string
           opening_balance?: number
           server_seq: number
+          show_on_home?: boolean
           sort_order?: number
           template_id?: string | null
           type: string
@@ -130,6 +132,7 @@ export type Database = {
           name?: string
           opening_balance?: number
           server_seq?: number
+          show_on_home?: boolean
           sort_order?: number
           template_id?: string | null
           type?: string
@@ -842,6 +845,7 @@ export type Database = {
           display_currency: string
           display_name: string | null
           id: string
+          low_cash_threshold_base: number
           onboarding_completed_at: string | null
           theme: string
           updated_at: string
@@ -852,6 +856,7 @@ export type Database = {
           display_currency?: string
           display_name?: string | null
           id: string
+          low_cash_threshold_base?: number
           onboarding_completed_at?: string | null
           theme?: string
           updated_at?: string
@@ -862,6 +867,7 @@ export type Database = {
           display_currency?: string
           display_name?: string | null
           id?: string
+          low_cash_threshold_base?: number
           onboarding_completed_at?: string | null
           theme?: string
           updated_at?: string

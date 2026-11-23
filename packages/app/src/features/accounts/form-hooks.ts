@@ -133,6 +133,7 @@ export function useEditAccount(account: Account) {
     icon: account.icon,
     color: account.color,
     includeInNetWorth: account.includeInNetWorth,
+    showOnHome: account.showOnHome,
   })
 
   const save = useMutation({
@@ -144,6 +145,7 @@ export function useEditAccount(account: Account) {
           icon: values.icon,
           color: values.color,
           include_in_net_worth: values.includeInNetWorth,
+          show_on_home: values.showOnHome,
           updated_at: new Date().toISOString(),
         })
         .eq('id', account.id)

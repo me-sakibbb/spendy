@@ -31,6 +31,16 @@ export type PhoneContact = {
   phone: string | null
 }
 
+/** Privacy-safe product analytics (PostHog). Never pass amounts, balances, or transaction notes. */
+export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>
+
+export type Analytics = {
+  capture: (event: string, properties?: AnalyticsProperties) => void
+  screen?: (name: string, properties?: AnalyticsProperties) => void
+  identify?: (userId: string, properties?: AnalyticsProperties) => void
+  reset?: () => void
+}
+
 /** Platform glue each app supplies; shared screens never import platform SDKs directly. */
 export type PlatformServices = {
   supabase: SpendyClient
@@ -47,6 +57,8 @@ export type PlatformServices = {
   readPhoneContacts?: () => Promise<PhoneContact[]>
   /** Downloads (web) or opens the share sheet (Android) for an exported file (F30). */
   exportFile?: (filename: string, content: string, mimeType: string) => Promise<void>
+  /** Product analytics (PostHog). Optional; falls back to no-ops. */
+  analytics?: Analytics
   /**
    * Base URL of apps/web for its route handlers (AI, proxies). Web leaves it out (same origin);
    * Android passes EXPO_PUBLIC_API_URL.
@@ -74,8 +86,14 @@ export function useLedger() {
 }
 
 const NO_HAPTICS: Haptics = { tap: () => undefined, success: () => undefined }
+const NO_ANALYTICS: Analytics = { capture: () => undefined }
 
 /** The platform's haptics, or no-ops where there are none (web). */
 export function useHaptics(): Haptics {
   return useServices().haptics ?? NO_HAPTICS
+}
+
+/** Product analytics (PostHog), or a safe no-op fallback. */
+export function useAnalytics(): Analytics {
+  return useServices().analytics ?? NO_ANALYTICS
 }

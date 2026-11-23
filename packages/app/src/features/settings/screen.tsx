@@ -33,6 +33,7 @@ import { useSession } from '../auth/session'
 import { useIsAdmin, useProfile } from '../profile/hooks'
 import {
   useEditDisplayName,
+  useEditLowCashThreshold,
   useExportTransactionsCsv,
   usePreferenceSettings,
   useResetUserData,
@@ -61,6 +62,7 @@ export function SettingsScreen() {
   const { signOut, isPending: isSigningOut } = useSignOut()
   const { reset, isPending: isResetting } = useResetUserData()
   const editName = useEditDisplayName()
+  const lowCash = useEditLowCashThreshold()
   const prefs = usePreferenceSettings()
   const csvExport = useExportTransactionsCsv()
 
@@ -110,6 +112,13 @@ export function SettingsScreen() {
           leading={<AccountMark icon="banknote" />}
           trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
           onPress={() => setCurrencyOpen(true)}
+        />
+        <ListRow
+          title="Low cash alert"
+          subtitle={lowCash.subtitle}
+          leading={<AccountMark icon="alert-circle" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={lowCash.openSheet}
         />
         <ListRow
           title="Smart suggestions"
@@ -238,6 +247,65 @@ export function SettingsScreen() {
               className="flex-1"
               loading={editName.isPending}
               onPress={() => void editName.save()}
+            >
+              <Text>Save</Text>
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      {/* Edit low cash threshold */}
+      <BottomSheet open={lowCash.open} onClose={lowCash.closeSheet} label="Low cash alert">
+        <View className="gap-4">
+          <View className="gap-1">
+            <Text role="heading" className="text-lg font-semibold tracking-tight">
+              Low cash alert
+            </Text>
+            <Text className="text-muted-foreground text-sm">
+              Show a warning on Home when your total Cash balance drops below this amount. Set 0 to
+              turn off.
+            </Text>
+          </View>
+          <Field label="Threshold (BDT ৳)" error={lowCash.error ?? undefined}>
+            <Input
+              value={lowCash.draft}
+              onChangeText={lowCash.setDraft}
+              placeholder="500"
+              keyboardType="decimal-pad"
+              autoFocus
+              onSubmitEditing={() => void lowCash.save()}
+            />
+          </Field>
+          <View className="flex-row flex-wrap gap-2">
+            {[
+              { label: 'Off', value: '0' },
+              { label: '৳500', value: '500' },
+              { label: '৳1,000', value: '1000' },
+              { label: '৳2,000', value: '2000' },
+            ].map((preset) => (
+              <Button
+                key={preset.value}
+                variant={lowCash.draft === preset.value ? 'default' : 'secondary'}
+                size="sm"
+                onPress={() => lowCash.setDraft(preset.value)}
+              >
+                <Text>{preset.label}</Text>
+              </Button>
+            ))}
+          </View>
+          <View className="flex-row gap-3">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={lowCash.isPending}
+              onPress={lowCash.closeSheet}
+            >
+              <Text>Cancel</Text>
+            </Button>
+            <Button
+              className="flex-1"
+              loading={lowCash.isPending}
+              onPress={() => void lowCash.save()}
             >
               <Text>Save</Text>
             </Button>

@@ -9,11 +9,13 @@ import {
   type DeviceStorage,
 } from '@spendy/app'
 import { getRandomBytes } from 'expo-crypto'
-import { Stack } from 'expo-router'
+import { Stack, usePathname } from 'expo-router'
 import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
+import { useEffect, useRef } from 'react'
 
 import { UpdatePrompt } from '../components/update-prompt'
+import { mobileAnalytics } from '../lib/analytics'
 import { readPhoneContacts } from '../lib/contacts'
 import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
@@ -29,6 +31,35 @@ const deviceStorage: DeviceStorage = {
 }
 
 export default function RootLayout() {
+  const identifiedUserId = useRef<string | null>(null)
+  const pathname = usePathname()
+
+  useEffect(() => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        if (identifiedUserId.current) mobileAnalytics.reset?.()
+        identifiedUserId.current = null
+        return
+      }
+      const user = session?.user
+      if (!user || identifiedUserId.current === user.id) return
+      if (identifiedUserId.current) mobileAnalytics.reset?.()
+
+      const props: Record<string, string> = {}
+      if (user.email) props.email = user.email
+      const displayName = user.user_metadata?.full_name ?? user.user_metadata?.name
+      if (typeof displayName === 'string') props.name = displayName
+
+      mobileAnalytics.identify?.(user.id, props)
+      identifiedUserId.current = user.id
+    })
+    return () => authListener.subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    if (pathname) mobileAnalytics.screen?.(pathname)
+  }, [pathname])
+
   return (
     <SpendyProvider
       supabase={supabase}
@@ -39,6 +70,7 @@ export default function RootLayout() {
       haptics={haptics}
       readPhoneContacts={readPhoneContacts}
       exportFile={exportFile}
+      analytics={mobileAnalytics}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
       <RootNavigator />

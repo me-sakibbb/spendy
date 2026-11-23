@@ -1,6 +1,11 @@
 'use client'
 
-import { SpendyProvider, type DeviceStorage, type GoogleSignInResult } from '@spendy/app'
+import {
+  SpendyProvider,
+  type Analytics,
+  type DeviceStorage,
+  type GoogleSignInResult,
+} from '@spendy/app'
 import posthog from 'posthog-js'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -48,6 +53,21 @@ async function exportFile(filename: string, content: string, mimeType: string) {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+}
+
+const webAnalytics: Analytics = {
+  capture: (event, properties) => {
+    posthog.capture(event, { ...properties, platform: 'web' })
+  },
+  screen: (name, properties) => {
+    posthog.capture('$pageview', { screen_name: name, ...properties, platform: 'web' })
+  },
+  identify: (userId, properties) => {
+    posthog.identify(userId, { ...properties, platform: 'web' })
+  },
+  reset: () => {
+    posthog.reset()
+  },
 }
 
 /** Web glue for the shared app: cookie-backed Supabase client and Google via OAuth redirect. */
@@ -98,6 +118,7 @@ export function Providers({ children }: { children: ReactNode }) {
       signInWithGoogle={signInWithGoogle}
       randomBytes={randomBytes}
       exportFile={exportFile}
+      analytics={webAnalytics}
     >
       {children}
     </SpendyProvider>

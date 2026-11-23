@@ -10,7 +10,10 @@ import { useToast } from '../toast/toast'
 export type Profile = Tables<'profiles'>
 
 export type ProfileChanges = Partial<
-  Pick<Profile, 'display_name' | 'theme' | 'display_currency' | 'cloud_ai_enabled'>
+  Pick<
+    Profile,
+    'display_name' | 'theme' | 'display_currency' | 'cloud_ai_enabled' | 'low_cash_threshold_base'
+  >
 >
 
 /** The signed-in user's profile row (created by the sign-up trigger). */

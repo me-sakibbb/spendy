@@ -1,8 +1,13 @@
 import {
+  BASE_CURRENCY,
   buildTransactionsCsv,
   displayNameSchema,
   exportDateRange,
   exportFilename,
+  FIAT_CURRENCIES,
+  formatMoney,
+  parseAmount,
+  toTypedAmount,
   type CsvTransactionRow,
   type ExportRange,
   type FiatCurrency,
@@ -15,7 +20,7 @@ import { useState } from 'react'
 import type { LedgerTransaction, TransactionCursor, TransactionFilter } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
-import { useHaptics, useLedger, useServices } from '../../provider/services'
+import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
 import { useAccounts } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
@@ -100,6 +105,73 @@ export function useEditDisplayName() {
   }
 }
 
+export const DEFAULT_LOW_CASH_THRESHOLD_BASE = 50_000n
+
+/** Edits the low-cash alert threshold in BDT (0 disables the alert). */
+export function useEditLowCashThreshold() {
+  const raw = useProfile().data?.low_cash_threshold_base
+  const currentBase =
+    raw !== undefined && raw !== null ? BigInt(raw) : DEFAULT_LOW_CASH_THRESHOLD_BASE
+  const updateProfile = useUpdateProfile()
+  const haptics = useHaptics()
+  const toast = useToast()
+  const analytics = useAnalytics()
+
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [validationError, setValidationError] = useState<string | null>(null)
+
+  const subtitle =
+    currentBase > 0n
+      ? `Alert on Home below ${formatMoney(currentBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
+      : 'Off'
+
+  function openSheet() {
+    setDraft(currentBase > 0n ? toTypedAmount(currentBase, FIAT_CURRENCIES.BDT.scale) : '0')
+    setValidationError(null)
+    setOpen(true)
+  }
+
+  function closeSheet() {
+    if (!updateProfile.isPending) setOpen(false)
+  }
+
+  async function save(overrideAmount?: string) {
+    const input = (overrideAmount ?? draft).trim()
+    const parsed = input === '' ? 0n : parseAmount(input, FIAT_CURRENCIES.BDT.scale)
+    if (parsed === null || parsed < 0n) {
+      setValidationError('Enter a valid BDT amount (or 0 to turn off)')
+      return
+    }
+    setValidationError(null)
+    await updateProfile.mutateAsync({ low_cash_threshold_base: Number(parsed) })
+    analytics.capture('low_cash_threshold_updated', { enabled: parsed > 0n })
+    haptics.success()
+    toast.show({
+      message:
+        parsed > 0n
+          ? `Low cash alert set to ${formatMoney(parsed, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
+          : 'Low cash alert turned off',
+    })
+    setOpen(false)
+  }
+
+  return {
+    open,
+    draft,
+    subtitle,
+    setDraft: (value: string) => {
+      setDraft(value)
+      if (validationError) setValidationError(null)
+    },
+    error: validationError,
+    isPending: updateProfile.isPending,
+    openSheet,
+    closeSheet,
+    save,
+  }
+}
+
 /** Preference pickers and toggles for Settings (F30): theme, display currency, cloud AI. */
 export function usePreferenceSettings() {
   const profile = useProfile().data
@@ -154,6 +226,7 @@ export function useExportTransactionsCsv() {
   const accountsQuery = useAccounts()
   const haptics = useHaptics()
   const toast = useToast()
+  const analytics = useAnalytics()
 
   const mutation = useMutation({
     mutationFn: async ({ range, includeOtherKinds }: ExportCsvOptions) => {
@@ -226,6 +299,7 @@ export function useExportTransactionsCsv() {
       const csv = buildTransactionsCsv(csvRows)
       const filename = exportFilename(range, now)
       await exportFile(filename, csv, 'text/csv;charset=utf-8')
+      analytics.capture('csv_exported', { range, include_other_kinds: includeOtherKinds })
       return { count: rows.length }
     },
     onSuccess: ({ count }) => {
