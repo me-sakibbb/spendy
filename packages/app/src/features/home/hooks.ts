@@ -19,8 +19,8 @@ import { useMemo, useState } from 'react'
 import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
-import { useHaptics, useLedger, useServices } from '../../provider/services'
-import { useNetWorth, useRates } from '../accounts/hooks'
+import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
+import { useNetWorth, useRates, useReorderHomeAccounts } from '../accounts/hooks'
 import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
 import { useSession } from '../auth/session'
 import {
@@ -520,6 +520,8 @@ export type LowCashAlertView = {
 export function useHomeScreen() {
   const router = useAppRouter()
   const haptics = useHaptics()
+  const analytics = useAnalytics()
+  const reorderHome = useReorderHomeAccounts()
   const profile = useProfile().data
   const name = profile?.display_name
   const hide = useHideAmounts()
@@ -653,6 +655,11 @@ export function useHomeScreen() {
 
     homeBalances,
     lowCashAlert,
+    reorderHomeBalances: (fromIndex: number, toIndex: number) => {
+      if (!netWorth.data) return
+      reorderHome.reorder(netWorth.data.active, fromIndex, toIndex)
+      analytics.capture('home_balances_reordered')
+    },
 
     quickLog: quickLog.items,
     logCategory: (categoryId: string) => {

@@ -680,4 +680,56 @@ export function useReorderAccounts(active: Account[]) {
   }
 }
 
+/**
+ * Drag-to-reorder for the pinned accounts strip on Home. Reorders the `showOnHome` subset
+ * in-place within the full active accounts list and persists via `reorder_accounts` RPC.
+ */
+export function useReorderHomeAccounts() {
+  const supabase = useSupabase()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const key = queryKeys.accounts(userId)
+
+  const mutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.rpc('reorder_accounts', { p_ids: ids })
+      if (error) throw error
+    },
+    onMutate: async (ids) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<AccountRow[]>(key)
+      const order = new Map(ids.map((id, i) => [id, (i + 1) * 10]))
+      queryClient.setQueryData<AccountRow[]>(key, (rows) =>
+        rows?.map((r) => ({ ...r, sort_order: order.get(r.id) ?? r.sort_order })),
+      )
+      return { previous }
+    },
+    onError: (_error, _ids, context) => queryClient.setQueryData(key, context?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+
+  function reorder(activeAccounts: Account[], fromHomeIndex: number, toHomeIndex: number) {
+    if (fromHomeIndex === toHomeIndex) return
+    const homeIds = activeAccounts.filter((a) => a.showOnHome).map((a) => a.id)
+    if (
+      fromHomeIndex < 0 ||
+      toHomeIndex < 0 ||
+      fromHomeIndex >= homeIds.length ||
+      toHomeIndex >= homeIds.length
+    ) {
+      return
+    }
+    const nextHomeIds = [...homeIds]
+    const [moved] = nextHomeIds.splice(fromHomeIndex, 1)
+    if (!moved) return
+    nextHomeIds.splice(toHomeIndex, 0, moved)
+
+    let cursor = 0
+    const nextAllIds = activeAccounts.map((a) => (a.showOnHome ? nextHomeIds[cursor++]! : a.id))
+    mutation.mutate(nextAllIds)
+  }
+
+  return { reorder, isPending: mutation.isPending }
+}
+
 export { useInvalidateAccounts }

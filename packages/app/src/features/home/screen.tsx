@@ -41,6 +41,7 @@ export function HomeScreen() {
         lowCash={home.lowCashAlert}
         onOpenAccount={home.go.account}
         onOpenMoney={home.go.money}
+        onReorder={home.reorderHomeBalances}
       />
 
       <QuickLog items={home.quickLog} onLog={home.logCategory} onOther={home.logOther} />
