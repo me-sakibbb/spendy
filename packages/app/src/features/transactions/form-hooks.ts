@@ -17,18 +17,25 @@ import {
   type EntryKind,
   type TransactionFormInput,
 } from '@spendy/core'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { LedgerTransaction, TransactionDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
+import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
 import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
-import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
+import { useSession } from '../auth/session'
+import {
+  useAutoCategory,
+  useCategories,
+  useExpandedCategories,
+  type AutoCategoryStatus,
+} from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
 import {
   quickCategories,
@@ -85,6 +92,8 @@ export function useTransactionEditor(
   const router = useAppRouter()
   const ledger = useLedger()
   const { randomBytes } = useServices()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
   const invalidate = useInvalidateLedger()
   const accounts = useAccounts()
   const rates = useRates()
@@ -101,16 +110,16 @@ export function useTransactionEditor(
     initialValues(existing, existingAccount?.scale ?? 2),
   )
   const { kind, amount, accountId, categoryId, occurredAt, note, tags } = form.watch()
-  const auto = useAutoCategory(note, kind)
+  const auto = useAutoCategory(note, kind, categoryMode === 'auto')
 
-  // In auto mode the form's category follows the note (and the type).
+  // In auto mode the form's category follows AI detection (and the type).
   useEffect(() => {
     if (categoryMode !== 'auto') return
-    const next = auto?.categoryId ?? ''
+    const next = auto.categoryId ?? ''
     if (form.getValues('categoryId') !== next) {
       form.setValue('categoryId', next, { shouldValidate: form.formState.isSubmitted })
     }
-  }, [categoryMode, auto?.categoryId, form])
+  }, [categoryMode, auto.categoryId, form])
 
   // Active accounts, plus an edited row's archived account so it still shows as picked.
   const accountOptions = useMemo(
@@ -163,21 +172,39 @@ export function useTransactionEditor(
 
   const save = useMutation({
     // Learning is best effort: a failed lookup table write never fails the save.
-    mutationFn: async ({ draft, learn }: { draft: TransactionDraft; learn: boolean }) => {
-      const applied = await ledger.saveTransaction(draft)
+    mutationFn: async ({
+      draft,
+      learn,
+      resolveAuto,
+    }: {
+      draft: TransactionDraft
+      learn: boolean
+      resolveAuto: boolean
+    }) => {
+      let resolvedCategoryId = draft.categoryId
+      if (resolveAuto) {
+        const picked = await auto.resolveNow(draft.note, draft.kind)
+        if (picked) resolvedCategoryId = picked
+      }
+      const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
       if (applied && learn) {
         await ledger
-          .learnCategoryRules(noteKeywords(draft.note), draft.categoryId, draft.updatedAt)
+          .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
           .catch(() => {})
       }
-      return applied
+      return { applied, learned: applied && learn }
     },
-    onSuccess: async (applied) => {
+    onSuccess: async ({ applied, learned }) => {
       if (!applied) {
         setStaleEdit(true)
         return
       }
-      await invalidate()
+      await Promise.all([
+        invalidate(),
+        learned
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) })
+          : Promise.resolve(),
+      ])
       router.back(existing ? ROUTES.activity : ROUTES.home)
     },
   })
@@ -196,8 +223,9 @@ export function useTransactionEditor(
       }
       setStaleEdit(false)
       save.mutate({
-        // A fallback to "Other" isn't a pick worth learning.
-        learn: categoryMode === 'manual' || auto?.source !== 'fallback',
+        // Only manual picks teach category_rules so AI guesses don't create noisy feedback loops.
+        learn: categoryMode === 'manual',
+        resolveAuto: categoryMode === 'auto',
         draft: {
           id: existing?.id ?? uuidv7(randomBytes(10)),
           kind: values.kind,
@@ -214,6 +242,26 @@ export function useTransactionEditor(
         },
       })
     })()
+
+  const autoHint = useMemo(() => {
+    if (categoryMode !== 'auto') return null
+    const hints: Record<AutoCategoryStatus, string> = {
+      idle: 'Type a note to detect the category with AI.',
+      detecting: 'Detecting category…',
+      ai: 'Picked by AI from your note. Tap another to change it.',
+      disabled: 'Cloud AI is off in Settings, so Auto uses Other. Pick a category below.',
+      limited: 'Daily AI limit reached, so Auto uses Other. Pick a category below.',
+      unavailable: 'AI unavailable right now, so Auto uses Other. Pick a category below.',
+      fallback: 'No match yet, so it goes under Other. Pick a category below.',
+    }
+    return hints[auto.status]
+  }, [categoryMode, auto.status])
+
+  const isDetectingCategory = categoryMode === 'auto' && auto.isDetecting
+  const autoDetectedName =
+    categoryMode === 'auto' && !isDetectingCategory && note.trim().length > 0
+      ? (category?.name ?? null)
+      : null
 
   return {
     form,
@@ -247,14 +295,9 @@ export function useTransactionEditor(
     },
     categoryMode,
     switchToAuto: () => setCategoryMode('auto'),
-    autoHint:
-      categoryMode !== 'auto'
-        ? null
-        : !note.trim()
-          ? 'Picked from your note.'
-          : auto?.source === 'fallback'
-            ? 'No match for this note yet, so it goes under Other. Pick one to teach Spendy.'
-            : 'Picked from your note. Tap another to change it.',
+    isDetectingCategory,
+    autoDetectedName,
+    autoHint,
     categoryExpanded,
     showAllCategories,
     toggleAllCategories: () => setShowAllCategories((v) => !v),

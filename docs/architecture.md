@@ -43,7 +43,7 @@ supabase/       Supabase CLI: config, SQL migrations, Edge Functions.
 - Server logic is split:
   - Supabase Edge Functions: DB-adjacent jobs (recurring transactions, reminders, rollover prompts, push fan-out), triggered by **pg_cron**.
   - Next.js route handlers (Vercel): AI calls, price/FX proxies, anything needing Node.
-- AI: Google Gemini API (AI Studio key), server-side only (T3). Free tier may use prompts to improve Google products; review before launch (T7).
+- AI: Google Gemini API (AI Studio key) for insights and complex tasks, and Groq free tier (`GROQ_API_KEY`, `qwen/qwen3.8-27b`) for lightweight auto-categorization (F15); all keys server-side only (T3). Free tiers may use prompts to improve provider products; review before launch (T7).
 
 ## Offline (F12)
 

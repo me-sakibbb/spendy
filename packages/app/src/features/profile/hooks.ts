@@ -72,6 +72,7 @@ export function useUpdateProfile() {
       queryClient.setQueryData(queryKeys.profile(userId), data)
       if ('cloud_ai_enabled' in changes) {
         void queryClient.invalidateQueries({ queryKey: ['report-insight', userId] })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) })
       }
     },
     onError: (err, _changes, context) => {

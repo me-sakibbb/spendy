@@ -387,13 +387,19 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 
 ## 9. AI pipeline
 
-1. On-device first (packages/core): parse amount, date words ("yesterday"), account aliases
-   ("bkash"), and categorize from `category_rules`.
-2. If confidence is low and cloud AI is on, call `/api/ai/parse` or `/api/ai/categorize`
-   (Next.js route handler, JWT-checked, rate-limited via `ai_usage`) which calls Gemini.
-3. The user always confirms the draft before it's saved (F11). Corrections update `category_rules`.
-4. Voice (F11): Android on-device speech-to-text produces text, then the same pipeline.
-5. Monthly insight (F23): `POST /api/ai/insight {month}` (bearer JWT). The route reads the
+1. Auto-categorization (F15): `POST /api/ai/categorize {note, kind}` (bearer JWT, rate-limited via
+   `ai_usage` at 200/day per user). Reads the user's live categories for `kind` and any matching
+   learned corrections from `category_rules` (saved only when the user manually picks a category)
+   as contextual hints, builds a compact prompt with `categorizePrompt` from core, and calls Groq's
+   free tier (`GROQ_API_KEY`, default `qwen/qwen3.8-27b`, keeping Gemini for heavier tasks),
+   preferring specific subcategories when clear, parent otherwise. No hardcoded keyword list.
+   Triggered live after a 600 ms pause while typing and resolved on Save if still pending. Cloud AI
+   off (`cloud_ai_enabled = false`), offline, quota hit or errors fall back to the kind's Other
+   category.
+2. Natural-language quick add (F11, planned): on-device parsing for amount/date/account aliases,
+   cloud fallback via `/api/ai/parse` when confidence is low. The user always confirms the draft
+   before it's saved; voice uses Android on-device speech-to-text.
+3. Monthly insight (F23): `POST /api/ai/insight {month}` (bearer JWT). The route reads the
    month's totals, comparison period, budgets and largest transactions (notes included) as the
    caller, builds the prompt with `buildInsightInput`/`insightPrompt` from core, and returns the
    cached insight when its hash matches. The month in progress regenerates at most every 6 hours;
@@ -413,69 +419,71 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 
 ## 11. Decisions log
 
-| Date       | Decision                                                                                      |
-| ---------- | --------------------------------------------------------------------------------------------- |
-| 2026-10-25 | Many users, data private per user; no sharing                                                 |
-| 2026-10-25 | No cross-currency transactions; USD only through USD accounts                                 |
-| 2026-10-25 | Budgets at any category level; parents include subcategory spending                           |
-| 2026-10-25 | Theme (light/dark) chosen during onboarding; changeable in Settings                           |
-| 2026-10-25 | Crypto quantities capped at 8 decimals                                                        |
-| 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income                    |
-| 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it                         |
-| 2026-10-25 | Email verification and password reset by 6-digit code; verify before use                      |
-| 2026-10-25 | Ledger core (transactions, account_balances) built with wallets (F4-F7)                       |
-| 2026-10-25 | Opening balance, type and currency fixed after creation; reconcile instead                    |
-| 2026-10-25 | Archived accounts are left out of net worth                                                   |
-| 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance                            |
-| 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping                       |
-| 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)                              |
-| 2026-10-29 | Default categories (F13) ship with transactions; management UI is F14                         |
-| 2026-10-29 | Expense/income can't be future-dated; planned items belong to recurring                       |
-| 2026-10-29 | Tags are created on first use from quick add                                                  |
-| 2026-10-29 | Quick add defaults derive from the ledger, not per-device storage                             |
-| 2026-10-29 | Offline rows keep the device's cached FX rate; web uses the server's rate                     |
-| 2026-10-29 | Delete is a soft delete with undo; no confirm dialog                                          |
-| 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row                          |
-| 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)                       |
-| 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)                      |
-| 2026-11-01 | Category kind/parent fixed after creation; system ones never archived                         |
-| 2026-11-01 | Subcategories use parent color; archiving a parent archives its children                      |
-| 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)                             |
-| 2026-11-03 | Transfers may cross currencies; user enters sent and received amounts                         |
-| 2026-11-03 | Transfer fee is a `fee` leg on the From account under Fees & Charges                          |
-| 2026-11-03 | Fee presets use decimal percentages; users pick a preset or type the fee                      |
-| 2026-11-03 | Transfer note is optional; transfers can't be future-dated                                    |
-| 2026-11-03 | Activity shows one row per transfer plus its fee row; either edits all                        |
-| 2026-11-03 | Budgets are per month; an empty month offers copy, suggestions or blank                       |
-| 2026-11-03 | Rollover offers leftovers and overspends, chosen per budget, on the server                    |
-| 2026-11-03 | Suggestions need 1+ complete month (median of up to 6); top-level only                        |
-| 2026-11-03 | Budget alerts are queued in SQL now; push delivery and daily summary later                    |
-| 2026-11-03 | Budgets and safe-to-spend are shown in BDT (base amounts)                                     |
-| 2026-11-04 | Reports live in the Budgets tab (`?view=reports`); F25 is the Budgets view                    |
-| 2026-11-04 | Budgets view: month hero, category ring tiles, unbudgeted spending, starters                  |
-| 2026-11-03 | The current month compares with the same days of last month                                   |
-| 2026-11-03 | AI insight is cached per month; month in progress refreshes at most per 6 h                   |
-| 2026-11-03 | AI insight context includes aggregates, budgets and top transactions' notes                   |
-| 2026-11-03 | With no income logged, the summary shows "Spent", not "Overspent"                             |
-| 2026-11-22 | USD loans allowed; repayments match loan currency; valued at today's FX                       |
-| 2026-11-22 | Loan overpayment allowed; marks settled (0 remaining), no reverse debt                        |
-| 2026-11-22 | Loans fully editable; delete cascades soft-delete to repayments with undo                     |
-| 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)                   |
-| 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown                 |
-| 2026-11-22 | Android OTA via EAS Update (`appVersion` policy, background check + reload banner)            |
-| 2026-11-23 | CSV export runs client-side via paged `list_transactions` (offline-ready for F12)             |
-| 2026-11-23 | Android CSV export uses `expo-file-system` + `expo-sharing`; web downloads Blob               |
-| 2026-11-23 | `/admin` uses a desktop sidebar layout (web-only) + admin-only Settings shortcut              |
-| 2026-11-23 | `default_categories` edits affect only new sign-ups and data resets, not existing             |
-| 2026-11-23 | First admin bootstrapped via SQL insert into `user_roles`; guard last-admin demote            |
-| 2026-11-23 | Popular crypto coins seeded in `assets` + admin `/admin/assets` manages Binance pairs         |
-| 2026-11-23 | Crypto Convert lives on Crypto account detail & Money tab (`/add` stays 3 types)              |
-| 2026-11-23 | Existing crypto holdings added via "Add holding" (optional avg cost) + per-coin reconcile     |
-| 2026-11-23 | Crypto trade fees logged as `fee` rows under Fees & Charges (same as F17 transfers)           |
-| 2026-11-23 | Manual FX override (F35): compact tappable rate pill on all non-BDT forms                     |
-| 2026-11-23 | Deleting an account soft-deletes it only; past rows stay intact as Deleted account            |
-| 2026-11-23 | Crypto uses Binance BDT_USD (`fx_rates` USDT/BDT, fallback USD/BDT); fiat USD uses FX API     |
-| 2026-11-23 | Binance coin list read live from Binance API (`/api/markets/binance`); auto-registered on use |
-| 2026-11-23 | Convert crypto button only inside crypto accounts (not on Money/Accounts tab)                 |
-| 2026-11-23 | Added Stocks (`stock_broker`: US USD + DSE BDT via TradingView API, `stock_prices`, no seed)  |
-| 2026-11-23 | Added Virtual card (`virtual_card`, pick USD/BDT) and Transit card (`transit_card`, BDT)      |
+| Date       | Decision                                                                                                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-10-25 | Many users, data private per user; no sharing                                                                                                                                                                                       |
+| 2026-10-25 | No cross-currency transactions; USD only through USD accounts                                                                                                                                                                       |
+| 2026-10-25 | Budgets at any category level; parents include subcategory spending                                                                                                                                                                 |
+| 2026-10-25 | Theme (light/dark) chosen during onboarding; changeable in Settings                                                                                                                                                                 |
+| 2026-10-25 | Crypto quantities capped at 8 decimals                                                                                                                                                                                              |
+| 2026-10-25 | Adjustments, transfers, loans and trades are excluded from spending/income                                                                                                                                                          |
+| 2026-10-25 | Safe-to-spend allowance fixed per day; only today's spending moves it                                                                                                                                                               |
+| 2026-10-25 | Email verification and password reset by 6-digit code; verify before use                                                                                                                                                            |
+| 2026-10-25 | Ledger core (transactions, account_balances) built with wallets (F4-F7)                                                                                                                                                             |
+| 2026-10-25 | Opening balance, type and currency fixed after creation; reconcile instead                                                                                                                                                          |
+| 2026-10-25 | Archived accounts are left out of net worth                                                                                                                                                                                         |
+| 2026-10-25 | USDT valued as 1 USD; FX from open.er-api.com, prices from Binance                                                                                                                                                                  |
+| 2026-10-25 | BDT shown with lakh/crore grouping; other assets international grouping                                                                                                                                                             |
+| 2026-10-25 | refresh-rates is called by pg_cron with a shared secret (no JWT)                                                                                                                                                                    |
+| 2026-10-29 | Default categories (F13) ship with transactions; management UI is F14                                                                                                                                                               |
+| 2026-10-29 | Expense/income can't be future-dated; planned items belong to recurring                                                                                                                                                             |
+| 2026-10-29 | Tags are created on first use from quick add                                                                                                                                                                                        |
+| 2026-10-29 | Quick add defaults derive from the ledger, not per-device storage                                                                                                                                                                   |
+| 2026-10-29 | Offline rows keep the device's cached FX rate; web uses the server's rate                                                                                                                                                           |
+| 2026-10-29 | Delete is a soft delete with undo; no confirm dialog                                                                                                                                                                                |
+| 2026-10-29 | Activity amount filter is in BDT, on abs(base_amount), for every row                                                                                                                                                                |
+| 2026-10-31 | Note is mandatory on expense/income; date is optional (defaults to now)                                                                                                                                                             |
+| 2026-10-31 | Quick add category defaults to Auto (on-device + learning; cloud in F11)                                                                                                                                                            |
+| 2026-11-01 | Category kind/parent fixed after creation; system ones never archived                                                                                                                                                               |
+| 2026-11-01 | Subcategories use parent color; archiving a parent archives its children                                                                                                                                                            |
+| 2026-11-01 | Subcategories collapsed by default (Categories screen and picker)                                                                                                                                                                   |
+| 2026-11-03 | Transfers may cross currencies; user enters sent and received amounts                                                                                                                                                               |
+| 2026-11-03 | Transfer fee is a `fee` leg on the From account under Fees & Charges                                                                                                                                                                |
+| 2026-11-03 | Fee presets use decimal percentages; users pick a preset or type the fee                                                                                                                                                            |
+| 2026-11-03 | Transfer note is optional; transfers can't be future-dated                                                                                                                                                                          |
+| 2026-11-03 | Activity shows one row per transfer plus its fee row; either edits all                                                                                                                                                              |
+| 2026-11-03 | Budgets are per month; an empty month offers copy, suggestions or blank                                                                                                                                                             |
+| 2026-11-03 | Rollover offers leftovers and overspends, chosen per budget, on the server                                                                                                                                                          |
+| 2026-11-03 | Suggestions need 1+ complete month (median of up to 6); top-level only                                                                                                                                                              |
+| 2026-11-03 | Budget alerts are queued in SQL now; push delivery and daily summary later                                                                                                                                                          |
+| 2026-11-03 | Budgets and safe-to-spend are shown in BDT (base amounts)                                                                                                                                                                           |
+| 2026-11-04 | Reports live in the Budgets tab (`?view=reports`); F25 is the Budgets view                                                                                                                                                          |
+| 2026-11-04 | Budgets view: month hero, category ring tiles, unbudgeted spending, starters                                                                                                                                                        |
+| 2026-11-03 | The current month compares with the same days of last month                                                                                                                                                                         |
+| 2026-11-03 | AI insight is cached per month; month in progress refreshes at most per 6 h                                                                                                                                                         |
+| 2026-11-03 | AI insight context includes aggregates, budgets and top transactions' notes                                                                                                                                                         |
+| 2026-11-03 | With no income logged, the summary shows "Spent", not "Overspent"                                                                                                                                                                   |
+| 2026-11-22 | USD loans allowed; repayments match loan currency; valued at today's FX                                                                                                                                                             |
+| 2026-11-22 | Loan overpayment allowed; marks settled (0 remaining), no reverse debt                                                                                                                                                              |
+| 2026-11-22 | Loans fully editable; delete cascades soft-delete to repayments with undo                                                                                                                                                           |
+| 2026-11-22 | Block deleting contacts with open loans; loan push reminders deferred (F20)                                                                                                                                                         |
+| 2026-11-22 | Loans live in Money tab (`Accounts \| Loans`); Net Worth hero shows breakdown                                                                                                                                                       |
+| 2026-11-22 | Android OTA via EAS Update (`appVersion` policy, background check + reload banner)                                                                                                                                                  |
+| 2026-11-23 | CSV export runs client-side via paged `list_transactions` (offline-ready for F12)                                                                                                                                                   |
+| 2026-11-23 | Android CSV export uses `expo-file-system` + `expo-sharing`; web downloads Blob                                                                                                                                                     |
+| 2026-11-23 | `/admin` uses a desktop sidebar layout (web-only) + admin-only Settings shortcut                                                                                                                                                    |
+| 2026-11-23 | `default_categories` edits affect only new sign-ups and data resets, not existing                                                                                                                                                   |
+| 2026-11-23 | First admin bootstrapped via SQL insert into `user_roles`; guard last-admin demote                                                                                                                                                  |
+| 2026-11-23 | Popular crypto coins seeded in `assets` + admin `/admin/assets` manages Binance pairs                                                                                                                                               |
+| 2026-11-23 | Crypto Convert lives on Crypto account detail & Money tab (`/add` stays 3 types)                                                                                                                                                    |
+| 2026-11-23 | Existing crypto holdings added via "Add holding" (optional avg cost) + per-coin reconcile                                                                                                                                           |
+| 2026-11-23 | Crypto trade fees logged as `fee` rows under Fees & Charges (same as F17 transfers)                                                                                                                                                 |
+| 2026-11-23 | Manual FX override (F35): compact tappable rate pill on all non-BDT forms                                                                                                                                                           |
+| 2026-11-23 | Deleting an account soft-deletes it only; past rows stay intact as Deleted account                                                                                                                                                  |
+| 2026-11-23 | Crypto uses Binance BDT_USD (`fx_rates` USDT/BDT, fallback USD/BDT); fiat USD uses FX API                                                                                                                                           |
+| 2026-11-23 | Binance coin list read live from Binance API (`/api/markets/binance`); auto-registered on use                                                                                                                                       |
+| 2026-11-23 | Convert crypto button only inside crypto accounts (not on Money/Accounts tab)                                                                                                                                                       |
+| 2026-11-23 | Added Stocks (`stock_broker`: US USD + DSE BDT via TradingView API, `stock_prices`, no seed)                                                                                                                                        |
+| 2026-11-23 | Added Virtual card (`virtual_card`, pick USD/BDT) and Transit card (`transit_card`, BDT)                                                                                                                                            |
+| 2026-11-23 | F15 auto-categorization uses Groq free tier (`/api/ai/categorize`, `qwen/qwen3.8-27b`, 200/day) instead of hardcoded keyword rules (keeping Gemini for all other AI tasks); manual picks feed `category_rules` as AI hints; live 600ms debounce + resolve on Save; subcategories preferred when clear |
+| 2026-11-23 | Money tab Net Worth card hides crypto breakdown (shown only inside crypto exchange accounts); USDT treated as stablecoin (counts in value, excluded from P&L/cost-basis display) |

@@ -131,6 +131,11 @@ export function formatPnlPercent(delta: bigint, base: bigint): string | null {
   return `${sign}${formatMinorUnits(hundredths, 2)}%`
 }
 
+/** USD-pegged stablecoins whose P&L / growth / loss isn't tracked like volatile coins. */
+export function isStablecoin(asset: string): boolean {
+  return asset === 'USDT'
+}
+
 /** Live price of 1 major unit in USDT, treating USDT and USD as 1. */
 export function usdtUnitPrice(asset: string, rates: Rates): string | null {
   if (asset === 'USDT' || asset === 'USD') return '1'
@@ -143,6 +148,7 @@ export function usdtUnitPrice(asset: string, rates: Rates): string | null {
 
 /** Computes live value, average cost per unit and unrealized P&L for one crypto or stock holding (F33, F34). */
 export function holdingMetrics(holding: CryptoHolding, rates: Rates): HoldingMetrics {
+  const stable = isStablecoin(holding.asset)
   const stockQuote = rates.stockPrices?.[holding.asset] ?? null
   const unitPriceUsdt = stockQuote ? null : usdtUnitPrice(holding.asset, rates)
   const unitPriceQuote = stockQuote ? stockQuote.price : unitPriceUsdt
@@ -155,21 +161,22 @@ export function holdingMetrics(holding: CryptoHolding, rates: Rates): HoldingMet
   const currentValueBase = toBase(holding.balance, holding.asset, holding.scale, rates)
 
   const avgCostBasePerUnit =
-    holding.balance > 0n && holding.costBase > 0n
+    !stable && holding.balance > 0n && holding.costBase > 0n
       ? impliedRate(holding.balance, holding.scale, holding.costBase, FIAT_CURRENCIES.BDT.scale, 6)
       : null
 
   const cryptoBdt = rates.usdtBdt ?? rates.usdBdt
   const avgCostUsdtPerUnit =
-    !stockQuote && avgCostBasePerUnit !== null && cryptoBdt
+    !stable && !stockQuote && avgCostBasePerUnit !== null && cryptoBdt
       ? divideRates(avgCostBasePerUnit, cryptoBdt, 6)
       : null
   const avgCostUsdPerUnit =
-    stockQuote?.currency === 'USD' && avgCostBasePerUnit !== null && rates.usdBdt
+    !stable && stockQuote?.currency === 'USD' && avgCostBasePerUnit !== null && rates.usdBdt
       ? divideRates(avgCostBasePerUnit, rates.usdBdt, 6)
       : null
 
-  const unrealizedPnlBase = currentValueBase !== null ? currentValueBase - holding.costBase : null
+  const unrealizedPnlBase =
+    !stable && currentValueBase !== null ? currentValueBase - holding.costBase : null
   const unrealizedPnlPct =
     unrealizedPnlBase !== null ? formatPnlPercent(unrealizedPnlBase, holding.costBase) : null
 
@@ -188,29 +195,37 @@ export function holdingMetrics(holding: CryptoHolding, rates: Rates): HoldingMet
   }
 }
 
-/** Summarizes total live value, cost basis and unrealized P&L across crypto holdings (F33, F34). */
+/**
+ * Summarizes total live value, cost basis and unrealized P&L across crypto holdings (F33, F34).
+ * Stablecoins (USDT) count toward total value, but are excluded from cost basis and P&L.
+ */
 export function summarizeCryptoPortfolio(
   holdings: readonly CryptoHolding[],
   rates: Rates,
 ): CryptoPortfolioSummary {
   let totalValueBase = 0n
+  let pnlValueBase = 0n
   let valuedCostBase = 0n
   let totalCostBase = 0n
   const missing = new Set<string>()
 
   for (const h of holdings) {
     if (h.balance === 0n && h.costBase === 0n) continue
-    totalCostBase += h.costBase
+    const stable = isStablecoin(h.asset)
+    if (!stable) totalCostBase += h.costBase
     const value = toBase(h.balance, h.asset, h.scale, rates)
     if (value === null) {
       if (h.balance !== 0n) missing.add(h.asset)
       continue
     }
     totalValueBase += value
-    valuedCostBase += h.costBase
+    if (!stable) {
+      pnlValueBase += value
+      valuedCostBase += h.costBase
+    }
   }
 
-  const unrealizedPnlBase = totalValueBase - valuedCostBase
+  const unrealizedPnlBase = pnlValueBase - valuedCostBase
   return {
     totalValueBase,
     valuedCostBase,

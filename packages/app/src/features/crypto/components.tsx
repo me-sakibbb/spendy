@@ -3,6 +3,7 @@ import {
   COST_CURRENCIES,
   formatMoney,
   formatRate,
+  isStablecoin,
   usdtUnitPrice,
   type CostCurrency,
 } from '@spendy/core'
@@ -465,7 +466,9 @@ export function CoinDetailSheet({
                   .join(' · ')}
               />
             ) : null}
-            <MetricRow label="Cost basis" value={holding.costBasisLabel} />
+            {!isStablecoin(holding.asset) ? (
+              <MetricRow label="Cost basis" value={holding.costBasisLabel} />
+            ) : null}
             {holding.unrealizedPnlLabel ? (
               <MetricRow
                 label="Unrealized P&L"

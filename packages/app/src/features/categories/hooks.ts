@@ -1,19 +1,22 @@
 import {
   ENTRY_KIND_LABELS,
+  fallbackCategory,
+  MIN_CATEGORIZE_NOTE_LENGTH,
   moveId,
-  noteKeywords,
-  suggestCategory,
+  normalizeCategorizeNote,
+  type CategorizeResponse,
   type EntryKind,
 } from '@spendy/core'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 
 import type { Category } from '../../data/ledger'
 import { useRouteParam } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
-import { useLedger } from '../../provider/services'
+import { useLedger, useServices } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
+import { useProfile } from '../profile/hooks'
 import { useDebounced } from '../tags/hooks'
 
 export type CategoryGroup = { parent: Category; children: Category[] }
@@ -55,11 +58,15 @@ export function useCategories() {
   })
 }
 
-/** Invalidates the categories list after a write. */
+/** Invalidates the categories list (and cached AI picks) after a write. */
 export function useInvalidateCategories() {
   const queryClient = useQueryClient()
   const userId = useSession().session?.user.id
-  return () => queryClient.invalidateQueries({ queryKey: queryKeys.categories(userId) })
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.categories(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) }),
+    ])
 }
 
 /** Ids plus their subcategories, so filtering by a parent includes its children. */
@@ -218,36 +225,150 @@ export function useArchiveCategory(category: Category | undefined, liveChildren:
   }
 }
 
-/**
- * Auto category for a note (F15, on-device): learned rules for the note's keywords (looked up on
- * the server, debounced), then names and built-in keywords, else the kind's "Other".
- */
-export function useAutoCategory(note: string, kind: EntryKind) {
-  const ledger = useLedger()
-  const userId = useSession().session?.user.id
-  const categories = useCategories()
-  const keywords = useDebounced(noteKeywords(note).join(' '))
-  const patterns = useMemo(() => (keywords ? keywords.split(' ') : []), [keywords])
+const AUTO_CATEGORY_DEBOUNCE_MS = 600
+const AUTO_CATEGORY_STALE_MS = 10 * 60_000
 
-  const rules = useQuery({
-    queryKey: queryKeys.categoryRules(userId, patterns),
-    enabled: Boolean(userId) && patterns.length > 0,
-    placeholderData: keepPreviousData,
-    queryFn: () => ledger.findCategoryRules(patterns),
+export type AutoCategoryStatus =
+  'idle' | 'detecting' | 'ai' | 'disabled' | 'limited' | 'unavailable' | 'fallback'
+
+async function requestAiCategory({
+  apiUrl,
+  token,
+  note,
+  kind,
+}: {
+  apiUrl: string
+  token: string
+  note: string
+  kind: EntryKind
+}): Promise<CategorizeResponse> {
+  try {
+    const response = await fetch(`${apiUrl}/api/ai/categorize`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ note, kind }),
+    })
+    if (!response.ok) return { status: 'unavailable' }
+    return (await response.json()) as CategorizeResponse
+  } catch {
+    return { status: 'unavailable' }
+  }
+}
+
+/**
+ * Auto category for a note (F15): calls `POST /api/ai/categorize` live after a ~600 ms pause
+ * and exposes `resolveNow` so tapping Save immediately still waits for AI. Falls back to the
+ * kind's "Other" category whenever cloud AI is off, offline, rate-limited or unavailable.
+ */
+export function useAutoCategory(note: string, kind: EntryKind, enabled = true) {
+  const { apiUrl = '' } = useServices()
+  const { session } = useSession()
+  const userId = session?.user.id
+  const token = session?.access_token
+  const queryClient = useQueryClient()
+  const categories = useCategories()
+  const profile = useProfile()
+  const cloudAi = profile.data?.cloud_ai_enabled ?? false
+
+  const normalized = normalizeCategorizeNote(note)
+  const debounced = useDebounced(normalized, AUTO_CATEGORY_DEBOUNCE_MS)
+  const hasEnoughText = normalized.length >= MIN_CATEGORIZE_NOTE_LENGTH
+  const canCallAi = Boolean(token) && cloudAi && enabled
+  const readyToFetch = canCallAi && debounced.length >= MIN_CATEGORIZE_NOTE_LENGTH
+
+  const query = useQuery({
+    queryKey: queryKeys.aiCategory(userId, kind, debounced),
+    enabled: readyToFetch,
+    staleTime: (q) => (q.state.data?.status === 'ok' ? AUTO_CATEGORY_STALE_MS : 0),
+    retry: false,
+    queryFn: () => requestAiCategory({ apiUrl, token: token ?? '', note: debounced, kind }),
   })
 
-  return useMemo(
-    () =>
-      categories.data
-        ? suggestCategory({
-            note,
-            kind,
-            categories: categories.data.all,
-            rules: patterns.length > 0 ? (rules.data ?? []) : [],
-          })
-        : null,
-    [categories.data, note, kind, patterns.length, rules.data],
+  const fallbackId = useMemo(
+    () => (categories.data ? (fallbackCategory(categories.data.all, kind)?.id ?? null) : null),
+    [categories.data, kind],
   )
+
+  const resolveValidId = useCallback(
+    (candidateId: string, targetKind: EntryKind): string | null => {
+      const cat = categories.data?.byId.get(candidateId)
+      return cat && !cat.archived && cat.kind === targetKind ? cat.id : null
+    },
+    [categories.data],
+  )
+
+  const isWaitingDebounce = canCallAi && hasEnoughText && normalized !== debounced
+  const isDetecting = isWaitingDebounce || (readyToFetch && query.isFetching)
+
+  const resolved = useMemo((): { categoryId: string | null; status: AutoCategoryStatus } => {
+    if (!categories.data) return { categoryId: null, status: 'idle' }
+    if (!enabled) return { categoryId: fallbackId, status: 'idle' }
+    if (profile.data && !cloudAi) return { categoryId: fallbackId, status: 'disabled' }
+    if (!hasEnoughText) return { categoryId: fallbackId, status: 'idle' }
+    if (isDetecting) return { categoryId: fallbackId, status: 'detecting' }
+
+    if (normalized === debounced && query.data) {
+      if (query.data.status === 'ok') {
+        const valid = resolveValidId(query.data.categoryId, kind)
+        if (valid) return { categoryId: valid, status: 'ai' }
+        return { categoryId: fallbackId, status: 'fallback' }
+      }
+      return { categoryId: fallbackId, status: query.data.status }
+    }
+    return { categoryId: fallbackId, status: 'fallback' }
+  }, [
+    categories.data,
+    enabled,
+    profile.data,
+    cloudAi,
+    hasEnoughText,
+    isDetecting,
+    normalized,
+    debounced,
+    query.data,
+    resolveValidId,
+    kind,
+    fallbackId,
+  ])
+
+  /** Resolves the AI category right now (reusing cache or in-flight request if present). */
+  const resolveNow = useCallback(
+    async (targetNote: string, targetKind: EntryKind): Promise<string | null> => {
+      const targetFallback = categories.data
+        ? (fallbackCategory(categories.data.all, targetKind)?.id ?? null)
+        : null
+      const clean = normalizeCategorizeNote(targetNote)
+      if (!token || !cloudAi || clean.length < MIN_CATEGORIZE_NOTE_LENGTH) {
+        return targetFallback
+      }
+      try {
+        const key = queryKeys.aiCategory(userId, targetKind, clean)
+        const cached = queryClient.getQueryData<CategorizeResponse>(key)
+        const data = await queryClient.fetchQuery({
+          queryKey: key,
+          staleTime: cached?.status === 'ok' ? AUTO_CATEGORY_STALE_MS : 0,
+          queryFn: () => requestAiCategory({ apiUrl, token, note: clean, kind: targetKind }),
+        })
+        if (data.status === 'ok') {
+          return resolveValidId(data.categoryId, targetKind) ?? targetFallback
+        }
+        return targetFallback
+      } catch {
+        return targetFallback
+      }
+    },
+    [categories.data, token, cloudAi, queryClient, userId, apiUrl, resolveValidId],
+  )
+
+  return {
+    categoryId: resolved.categoryId,
+    status: resolved.status,
+    isDetecting,
+    resolveNow,
+  }
 }
 
 /** Categories screen (F14): one kind at a time, collapsed parents, reorder mode. */

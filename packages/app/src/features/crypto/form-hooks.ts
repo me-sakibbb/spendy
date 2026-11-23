@@ -11,6 +11,7 @@ import {
   formatMoney,
   formatTime,
   impliedRate,
+  isStablecoin,
   parseAmount,
   toBaseAmount,
   toTypedAmount,
@@ -269,7 +270,9 @@ export function useTradeEditor(existing: Trade | null, defaults?: TradeDefaults)
   const estimatedPnl = useMemo(() => {
     if (!sentMinor || sentMinor <= 0n || !receivedMinor || receivedMinor <= 0n) return null
     const fKind = fromAsset ? kindOf(fromAsset) : 'fiat'
-    if (!fromAsset || (fKind !== 'crypto' && fKind !== 'stock')) return null
+    if (!fromAsset || isStablecoin(fromAsset) || (fKind !== 'crypto' && fKind !== 'stock')) {
+      return null
+    }
     if (!fromHolding || fromHolding.balance <= 0n || fromHolding.costBase <= 0n) return null
 
     let proceedsBase: bigint | null = null

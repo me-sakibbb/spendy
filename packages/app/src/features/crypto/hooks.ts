@@ -9,6 +9,7 @@ import {
   formatMoney,
   formatRate,
   holdingMetrics,
+  isStablecoin,
   multiplyRates,
   parseAmount,
   summarizeCryptoPortfolio,
@@ -104,13 +105,15 @@ function useAccountRealizedPnl(accountId: string) {
       if (error) throw error
       const byAsset = new Map<string, bigint>()
       let total = 0n
+      let count = 0
       for (const row of data) {
-        if (!row.realized_pnl_base) continue
+        if (!row.realized_pnl_base || isStablecoin(row.asset)) continue
         const pnl = BigInt(row.realized_pnl_base)
         total += pnl
+        count += 1
         byAsset.set(row.asset, (byAsset.get(row.asset) ?? 0n) + pnl)
       }
-      return { total, byAsset, count: data.length }
+      return { total, byAsset, count }
     },
   })
 }

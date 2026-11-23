@@ -10,6 +10,7 @@ import {
   formatRate,
   formatTime,
   isEntryKind,
+  isStablecoin,
   isTradeKind,
   isTransferKind,
 } from '@spendy/core'
@@ -243,7 +244,7 @@ function toDetails(
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
   const parent = category?.parentId ? categories?.byId.get(category.parentId) : undefined
   const contactName = t.loanId ? (loanContacts.get(t.loanId) ?? null) : null
-  const realized = t.realizedPnlBase
+  const realized = isStablecoin(t.asset) ? null : t.realizedPnlBase
   const realizedPnlLabel =
     realized !== null ? signedLabel(realized, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale) : null
   const realizedPnlTone: TransactionDetails['realizedPnlTone'] =

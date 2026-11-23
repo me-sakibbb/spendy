@@ -440,22 +440,6 @@ export function useNetWorth() {
     const formatDisplay = (base: bigint) => formatDisplayMoney(base, displayCurrency, usdBdt)
 
     const activeRaw = accounts.data.filter((a) => !a.archived)
-    const cryptoAccounts = activeRaw.filter((a) => a.type === 'crypto_exchange')
-    const cryptoHoldings: CryptoHolding[] = cryptoAccounts
-      .filter((a) => a.includeInNetWorth)
-      .flatMap((a) =>
-        a.holdings.map((h) => ({
-          accountId: h.accountId,
-          asset: h.asset,
-          name: h.name,
-          scale: h.scale,
-          balance: h.balance,
-          costBase: h.costBase,
-        })),
-      )
-    const cryptoSummary = summarizeCryptoPortfolio(cryptoHoldings, rates.data)
-    const hasCryptoHoldings = cryptoHoldings.some((h) => h.balance !== 0n)
-
     const stockAccounts = activeRaw.filter((a) => a.type === 'stock_broker')
     const stockHoldings: CryptoHolding[] = stockAccounts
       .filter((a) => a.includeInNetWorth)
@@ -486,19 +470,6 @@ export function useNetWorth() {
       receivablesLabel: formatDisplay(loanTotals.receivablesBase),
       payablesLabel: formatDisplay(loanTotals.payablesBase),
       hasLoanBalance: loanTotals.receivablesBase > 0n || loanTotals.payablesBase > 0n,
-      hasCryptoAccount: cryptoAccounts.length > 0,
-      hasCryptoHoldings,
-      cryptoValueLabel: hasCryptoHoldings ? formatDisplay(cryptoSummary.totalValueBase) : null,
-      cryptoPnlLabel:
-        hasCryptoHoldings && cryptoSummary.valuedCostBase > 0n
-          ? `${formatSignedDisplay(cryptoSummary.unrealizedPnlBase, displayCurrency, usdBdt)}${cryptoSummary.unrealizedPnlPct ? ` (${cryptoSummary.unrealizedPnlPct})` : ''}`
-          : null,
-      cryptoPnlTone:
-        cryptoSummary.unrealizedPnlBase > 0n
-          ? ('income' as const)
-          : cryptoSummary.unrealizedPnlBase < 0n
-            ? ('expense' as const)
-            : ('neutral' as const),
       hasStockAccount: stockAccounts.length > 0,
       hasStockHoldings,
       stocksValueLabel: hasStockHoldings ? formatDisplay(stockSummary.totalValueBase) : null,

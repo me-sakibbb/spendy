@@ -57,9 +57,9 @@ export function HomeScreen() {
 
       <View className="gap-1">
         <SectionHeader title="Overview" />
-        <View className="flex-row gap-2.5">
+        <View className="flex-row items-stretch gap-2.5">
           <View className="flex-1">
-            <Tile onPress={home.go.money} label="Net worth. Open Money" className="h-full">
+            <Tile onPress={home.go.money} label="Net worth. Open Money" fill>
               <View className="flex-row items-center justify-between">
                 <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">
                   <Icon name="landmark" size={18} className="text-muted-foreground" />

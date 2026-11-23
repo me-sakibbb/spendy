@@ -7,11 +7,14 @@ import { useReduceMotion } from '../lib/reduce-motion'
 type PressableScaleProps = React.ComponentProps<typeof Pressable> & {
   /** Scale while pressed. */
   pressedScale?: number
+  /** Optional classes for the outer animated wrapper (e.g. `grow` in equal-height flex rows). */
+  containerClassName?: string
 }
 
 /** Pressable that shrinks slightly while held: press feedback within one frame. */
 function PressableScale({
   pressedScale = 0.97,
+  containerClassName,
   onPressIn,
   onPressOut,
   children,
@@ -29,7 +32,7 @@ function PressableScale({
     }).start()
 
   return (
-    <Animated.View style={{ transform: [{ scale }] }}>
+    <Animated.View className={containerClassName} style={{ transform: [{ scale }] }}>
       <Pressable
         onPressIn={(e) => {
           if (!reduceMotion) to(pressedScale)

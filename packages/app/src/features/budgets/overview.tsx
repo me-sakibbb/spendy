@@ -134,11 +134,12 @@ function BudgetTile({ row, onPress }: { row: BudgetRowView; onPress: () => void 
       role="button"
       aria-label={`${row.name} budget: ${row.usageShortLabel}, ${row.remainingShortLabel}. Edit`}
       onPress={onPress}
-      className="flex-1"
+      containerClassName="flex-1"
+      className="grow"
     >
       <View
         className={cn(
-          'bg-card border-border h-full gap-3 rounded-lg border p-3.5',
+          'bg-card border-border grow gap-3 rounded-lg border p-3.5',
           over && 'border-destructive/40',
         )}
       >

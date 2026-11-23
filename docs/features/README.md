@@ -32,7 +32,7 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 |                                       | F12 Offline-first logging and sync                                                     | MVP     | Not started |
 | [4. Categories](04-categories.md)     | F13 Default category set                                                               | MVP     | Done        |
 |                                       | F14 Custom categories and subcategories                                                | MVP     | Done        |
-|                                       | F15 Auto-categorization                                                                | MVP     | Partial     |
+|                                       | F15 Auto-categorization                                                                | MVP     | Done        |
 | [5. Transfers](05-transfers.md)       | F16 Transfers between accounts                                                         | MVP     | Done        |
 |                                       | F17 Transfer fees                                                                      | MVP     | Done        |
 | [6. Budgets](06-budgets.md)           | F18 Monthly budgets                                                                    | MVP     | Done        |

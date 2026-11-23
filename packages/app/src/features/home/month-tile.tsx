@@ -20,7 +20,8 @@ export function MonthTile({
     <Tile
       onPress={onPress}
       label={view ? `This month. ${title} ${view.amountLabel}. Open reports` : 'Open reports'}
-      className={cn('h-full', className)}
+      fill
+      className={className}
     >
       <View className="flex-row items-center justify-between">
         <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">

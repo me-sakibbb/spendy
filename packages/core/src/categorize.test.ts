@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { noteKeywords, suggestCategory, type CategoryCandidate } from './categorize'
+import {
+  categorizePrompt,
+  categorizeRequestSchema,
+  fallbackCategory,
+  normalizeCategorizeNote,
+  noteKeywords,
+  parseCategorizeOutput,
+  type CategoryCandidate,
+} from './categorize'
 
 const category = (
   id: string,
@@ -29,8 +37,11 @@ const categories = [
   category('old', 'Shopping', 'expense', { archived: true }),
 ]
 
-const suggest = (note: string, kind: CategoryCandidate['kind'] = 'expense', rules = []) =>
-  suggestCategory({ note, kind, categories, rules })
+describe('normalizeCategorizeNote', () => {
+  it('trims and collapses whitespace', () => {
+    expect(normalizeCategorizeNote('  Lunch   at\tSultan  ')).toBe('Lunch at Sultan')
+  })
+})
 
 describe('noteKeywords', () => {
   it('keeps meaningful lowercased words', () => {
@@ -42,38 +53,107 @@ describe('noteKeywords', () => {
   })
 })
 
-describe('suggestCategory', () => {
-  it('uses built-in keywords', () => {
-    expect(suggest('Lunch with team')).toEqual({ categoryId: 'restaurants', source: 'keyword' })
-    expect(suggest('Uber to office')).toEqual({ categoryId: 'ride', source: 'keyword' })
-    expect(suggest('October salary', 'income')).toEqual({ categoryId: 'salary', source: 'name' })
+describe('fallbackCategory', () => {
+  it('returns the live Other system category for each kind', () => {
+    expect(fallbackCategory(categories, 'expense')?.id).toBe('other')
+    expect(fallbackCategory(categories, 'income')?.id).toBe('income-other')
   })
 
-  it('matches category names', () => {
-    expect(suggest('groceries for the week')?.categoryId).toBe('groceries')
+  it('returns null when missing', () => {
+    expect(fallbackCategory([], 'expense')).toBeNull()
   })
+})
 
-  it('prefers what the user taught it', () => {
-    const rules = [{ pattern: 'sultan', categoryId: 'groceries', hits: 2 }]
-    expect(suggestCategory({ note: 'Sultan lunch', kind: 'expense', categories, rules })).toEqual({
-      categoryId: 'groceries',
-      source: 'rule',
+describe('categorizeRequestSchema', () => {
+  it('accepts a valid expense or income note', () => {
+    expect(categorizeRequestSchema.parse({ note: '  Uber to office ', kind: 'expense' })).toEqual({
+      note: 'Uber to office',
+      kind: 'expense',
     })
   })
 
-  it('ignores rules pointing at the other kind or archived categories', () => {
-    const rules = [
-      { pattern: 'bonus', categoryId: 'salary', hits: 5 },
-      { pattern: 'mall', categoryId: 'old', hits: 5 },
-    ]
-    expect(suggestCategory({ note: 'bonus mall', kind: 'expense', categories, rules })).toEqual({
-      categoryId: 'other',
-      source: 'fallback',
-    })
+  it('rejects empty notes and invalid kinds', () => {
+    expect(categorizeRequestSchema.safeParse({ note: '   ', kind: 'expense' }).success).toBe(false)
+    expect(categorizeRequestSchema.safeParse({ note: 'Lunch', kind: 'transfer' }).success).toBe(
+      false,
+    )
+  })
+})
+
+describe('categorizePrompt', () => {
+  it('lists only live categories of the requested kind with parent > child labels', () => {
+    const prompt = categorizePrompt({ note: 'Kacchi', kind: 'expense', categories })
+    expect(prompt).not.toBeNull()
+    const payload = JSON.parse(prompt!.user) as {
+      type: string
+      note: string
+      categories: { id: number; name: string; isSubcategory?: boolean }[]
+      pastUserPreferences?: unknown
+    }
+    expect(payload.type).toBe('expense')
+    expect(payload.note).toBe('Kacchi')
+    expect(payload.categories.map((c) => c.name)).toEqual([
+      'Food & Dining',
+      'Food & Dining > Restaurants',
+      'Food & Dining > Groceries',
+      'Transport',
+      'Transport > Ride-sharing',
+      'Other',
+    ])
+    expect(payload.categories[1]?.isSubcategory).toBe(true)
+    expect(payload.categories[0]?.isSubcategory).toBeUndefined()
+    expect(payload.pastUserPreferences).toBeUndefined()
+    expect(prompt!.indexToId.get(2)).toBe('restaurants')
+    expect(prompt!.indexToId.get(6)).toBe('other')
   })
 
-  it('falls back to the kind’s Other', () => {
-    expect(suggest('something random')).toEqual({ categoryId: 'other', source: 'fallback' })
-    expect(suggest('', 'income')).toEqual({ categoryId: 'income-other', source: 'fallback' })
+  it('includes matching live user hints sorted by hits and ignores archived or other-kind rules', () => {
+    const prompt = categorizePrompt({
+      note: 'Sultan lunch',
+      kind: 'expense',
+      categories,
+      rules: [
+        { pattern: 'lunch', categoryId: 'restaurants', hits: 1 },
+        { pattern: 'sultan', categoryId: 'groceries', hits: 4 },
+        { pattern: 'bonus', categoryId: 'salary', hits: 9 },
+        { pattern: 'mall', categoryId: 'old', hits: 9 },
+      ],
+    })
+    const payload = JSON.parse(prompt!.user) as {
+      pastUserPreferences: { keyword: string; category: string; times: number }[]
+    }
+    expect(payload.pastUserPreferences).toEqual([
+      { keyword: 'sultan', category: 'Food & Dining > Groceries', times: 4 },
+      { keyword: 'lunch', category: 'Food & Dining > Restaurants', times: 1 },
+    ])
+  })
+
+  it('returns null when there are no live categories for the kind', () => {
+    expect(categorizePrompt({ note: 'Test', kind: 'expense', categories: [] })).toBeNull()
+  })
+})
+
+describe('parseCategorizeOutput', () => {
+  const indexToId = new Map<number, string>([
+    [1, 'food'],
+    [2, 'restaurants'],
+    [6, 'other'],
+  ])
+
+  it('parses clean JSON responses', () => {
+    expect(parseCategorizeOutput('{"id": 2}', indexToId)).toBe('restaurants')
+    expect(parseCategorizeOutput('{"id": "6"}', indexToId)).toBe('other')
+  })
+
+  it('handles markdown fences and bare integers', () => {
+    expect(parseCategorizeOutput('```json\n{"id": 1}\n```', indexToId)).toBe('food')
+    expect(parseCategorizeOutput('2', indexToId)).toBe('restaurants')
+  })
+
+  it('rejects unknown indices and garbage', () => {
+    expect(parseCategorizeOutput('{"id": 99}', indexToId)).toBeNull()
+    expect(parseCategorizeOutput('{"id": 1.5}', indexToId)).toBeNull()
+    expect(parseCategorizeOutput('Restaurants', indexToId)).toBeNull()
+    expect(parseCategorizeOutput('', indexToId)).toBeNull()
   })
 })

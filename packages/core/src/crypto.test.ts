@@ -97,6 +97,10 @@ describe('holdingMetrics & portfolio summary (F33, F34)', () => {
     const m = holdingMetrics(usdt, dualRates)
     expect(m.currentValueBase).toBe(12_463_00n)
     expect(m.unitPriceBase).toBe('124.63')
+    expect(m.unrealizedPnlBase).toBeNull()
+    expect(m.unrealizedPnlPct).toBeNull()
+    expect(m.avgCostBasePerUnit).toBeNull()
+    expect(m.avgCostUsdtPerUnit).toBeNull()
   })
 
   it('flags missing rates cleanly without throwing', () => {
@@ -114,21 +118,27 @@ describe('holdingMetrics & portfolio summary (F33, F34)', () => {
     expect(m.missingRate).toBe(true)
   })
 
-  it('summarizes multi-coin portfolio accurately', () => {
+  it('summarizes multi-coin portfolio while excluding USDT stablecoin from P&L', () => {
     const usdtHolding: CryptoHolding = {
       accountId: 'acc-1',
       asset: 'USDT',
       name: 'Tether',
       scale: 6,
       balance: 500_000_000n, // 500 USDT -> ৳60,000
-      costBase: 60_000_00n,
+      costBase: 58_000_00n,
     }
     const summary = summarizeCryptoPortfolio([btcHolding, usdtHolding], RATES)
     expect(summary.totalValueBase).toBe(420_000_00n)
-    expect(summary.totalCostBase).toBe(360_000_00n)
+    expect(summary.totalCostBase).toBe(300_000_00n)
     expect(summary.unrealizedPnlBase).toBe(60_000_00n)
-    expect(summary.unrealizedPnlPct).toBe('+16.67%')
+    expect(summary.unrealizedPnlPct).toBe('+20.00%')
     expect(summary.missingRates).toEqual([])
+
+    const usdtOnly = summarizeCryptoPortfolio([usdtHolding], RATES)
+    expect(usdtOnly.totalValueBase).toBe(60_000_00n)
+    expect(usdtOnly.valuedCostBase).toBe(0n)
+    expect(usdtOnly.unrealizedPnlBase).toBe(0n)
+    expect(usdtOnly.unrealizedPnlPct).toBeNull()
   })
 })
 

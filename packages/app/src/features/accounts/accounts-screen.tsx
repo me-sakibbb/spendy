@@ -56,10 +56,6 @@ export function AccountsScreen() {
             receivablesLabel={data.receivablesLabel}
             payablesLabel={data.payablesLabel}
             hasLoanBalance={data.hasLoanBalance || tab.view === 'loans'}
-            cryptoValueLabel={data.cryptoValueLabel}
-            cryptoPnlLabel={data.cryptoPnlLabel}
-            cryptoPnlTone={data.cryptoPnlTone}
-            hasCryptoAccount={data.hasCryptoAccount}
             stocksValueLabel={data.stocksValueLabel}
             stocksPnlLabel={data.stocksPnlLabel}
             stocksPnlTone={data.stocksPnlTone}

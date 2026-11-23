@@ -190,9 +190,13 @@ export function TransactionForm({
             <View className="flex-row flex-wrap gap-2">
               <Chip
                 label={
-                  editor.categoryMode === 'auto' && editor.category
-                    ? `Auto · ${editor.category.name}`
-                    : 'Auto'
+                  editor.categoryMode !== 'auto'
+                    ? 'Auto'
+                    : editor.isDetectingCategory
+                      ? 'Auto · Detecting…'
+                      : editor.autoDetectedName
+                        ? `Auto · ${editor.autoDetectedName}`
+                        : 'Auto'
                 }
                 selected={editor.categoryMode === 'auto'}
                 onPress={editor.switchToAuto}

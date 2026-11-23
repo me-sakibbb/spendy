@@ -1,9 +1,11 @@
-import type { EntryKind } from './transactions'
+import { z } from 'zod'
+
+import { ENTRY_KINDS, MAX_NOTE_LENGTH, type EntryKind } from './transactions'
 
 /**
- * Auto category (F15, on-device part): picks a category for a note from the user's learned
- * rules, then category names, then built-in keywords, else the kind's "Other" category.
- * Cloud AI joins as a fallback with F11 (Phase 4).
+ * Auto category (F15, system-design 9): cloud AI picks the best category for a note using the
+ * user's live categories and matching learned correction hints (`category_rules`), falling back
+ * to the kind's "Other" category when AI is off or unavailable.
  */
 
 export type CategoryCandidate = {
@@ -15,14 +17,28 @@ export type CategoryCandidate = {
   archived: boolean
 }
 
-/** A learned keyword -> category mapping (category_rules). */
+/** A learned keyword -> category mapping (category_rules), passed to AI as a hint. */
 export type CategoryRule = { pattern: string; categoryId: string; hits: number }
 
-export type CategorySuggestion = {
-  categoryId: string
-  /** `fallback` means nothing matched and the kind's "Other" was used. */
-  source: 'rule' | 'name' | 'keyword' | 'fallback'
-}
+/** Minimum normalized note length before calling AI categorization. */
+export const MIN_CATEGORIZE_NOTE_LENGTH = 2
+
+/** Request payload for `POST /api/ai/categorize`. */
+export const categorizeRequestSchema = z.object({
+  note: z.string().trim().min(1).max(MAX_NOTE_LENGTH),
+  kind: z.enum(ENTRY_KINDS),
+})
+export type CategorizeRequest = z.infer<typeof categorizeRequestSchema>
+
+/** What `POST /api/ai/categorize` answers (F15). Anything but `ok` falls back to Other. */
+export type CategorizeResponse =
+  | { status: 'ok'; categoryId: string }
+  /** Cloud AI is off in Settings (T7). */
+  | { status: 'disabled' }
+  /** Daily AI limit reached (T3). */
+  | { status: 'limited' }
+  /** Not configured, or the AI call failed. */
+  | { status: 'unavailable' }
 
 const STOPWORDS = new Set([
   'a',
@@ -55,8 +71,16 @@ const STOPWORDS = new Set([
 ])
 
 const MAX_KEYWORDS = 10
+const MAX_HINTS = 10
 
-/** Lowercased words of a note worth matching and learning: no stopwords or bare numbers. */
+const FALLBACK_KEYS: Record<EntryKind, string> = { expense: 'other', income: 'income_other' }
+
+/** Trims and collapses whitespace so equivalent notes share one cache key. */
+export function normalizeCategorizeNote(note: string): string {
+  return note.trim().replace(/\s+/g, ' ')
+}
+
+/** Lowercased words of a note worth saving/looking up as learned correction hints. */
 export function noteKeywords(note: string): string[] {
   const seen = new Set<string>()
   // \p{M} keeps combining marks (e.g. Bangla vowel signs) inside their word.
@@ -68,154 +92,141 @@ export function noteKeywords(note: string): string[] {
   return [...seen]
 }
 
+/** The kind's live "Other" system category, used when AI is off, empty or unavailable. */
+export function fallbackCategory(
+  categories: readonly CategoryCandidate[],
+  kind: EntryKind,
+): CategoryCandidate | null {
+  return (
+    categories.find((c) => c.kind === kind && !c.archived && c.systemKey === FALLBACK_KEYS[kind]) ??
+    null
+  )
+}
+
+export type CategorizePrompt = {
+  system: string
+  user: string
+  /** Maps the short 1-based numeric index shown to the model back to the real category UUID. */
+  indexToId: Map<number, string>
+}
+
+function categoryLabel(
+  category: CategoryCandidate,
+  byId: ReadonlyMap<string, CategoryCandidate>,
+): string {
+  const parent = category.parentId ? byId.get(category.parentId) : undefined
+  return parent ? `${parent.name} > ${category.name}` : category.name
+}
+
 /**
- * Built-in keywords by default category name (F13, lowercased). A category the user renames
- * stops matching these but still learns from their own picks.
+ * Builds the system and user prompt for Gemini auto-categorization (F15, system-design 9).
+ * Uses short integer indices instead of UUIDs so the model never hallucinates an ID.
  */
-const BUILTIN_KEYWORDS: Record<string, readonly string[]> = {
-  groceries: [
-    'grocery',
-    'groceries',
-    'bazar',
-    'bazaar',
-    'vegetables',
-    'rice',
-    'fish',
-    'meat',
-    'chicken',
-    'eggs',
-    'milk',
-    'shwapno',
-    'agora',
-    'meenabazar',
-  ],
-  restaurants: [
-    'lunch',
-    'dinner',
-    'breakfast',
-    'restaurant',
-    'cafe',
-    'coffee',
-    'biryani',
-    'kacchi',
-    'pizza',
-    'burger',
-  ],
-  'street food/snacks': [
-    'snack',
-    'snacks',
-    'tea',
-    'cha',
-    'fuchka',
-    'singara',
-    'samosa',
-    'jhalmuri',
-    'chotpoti',
-  ],
-  delivery: ['foodpanda', 'delivery'],
-  'rickshaw/cng': ['rickshaw', 'cng'],
-  'ride-sharing': ['uber', 'pathao', 'obhai', 'ride'],
-  fuel: ['fuel', 'petrol', 'octane', 'diesel'],
-  'bus/metro': ['bus', 'metro', 'train'],
-  electricity: ['electricity', 'desco', 'dpdc', 'nesco'],
-  gas: ['titas', 'cylinder', 'lpg'],
-  water: ['wasa', 'water'],
-  internet: ['internet', 'wifi', 'broadband'],
-  'mobile recharge': [
-    'recharge',
-    'flexiload',
-    'topup',
-    'gp',
-    'robi',
-    'banglalink',
-    'teletalk',
-    'airtel',
-  ],
-  rent: ['rent', 'landlord'],
-  maintenance: ['repair', 'plumber', 'electrician', 'maintenance'],
-  health: ['medicine', 'pharmacy', 'doctor', 'hospital', 'clinic', 'dental'],
-  education: ['tuition', 'school', 'college', 'university', 'course', 'book', 'books', 'exam'],
-  clothes: ['clothes', 'shirt', 'pant', 'pants', 'saree', 'shoes', 'panjabi', 'tshirt'],
-  electronics: ['phone', 'laptop', 'charger', 'headphone', 'earphone', 'electronics'],
-  household: ['household', 'detergent', 'soap', 'furniture'],
-  entertainment: ['movie', 'cinema', 'game', 'concert'],
-  'personal care': ['salon', 'haircut', 'barber', 'cosmetics', 'parlour', 'parlor'],
-  subscriptions: ['netflix', 'spotify', 'youtube', 'subscription', 'icloud', 'chatgpt'],
-  'family & gifts': ['gift', 'birthday', 'wedding', 'family'],
-  'donations/zakat': ['zakat', 'donation', 'charity', 'sadaqah', 'mosque'],
-  travel: ['hotel', 'flight', 'travel', 'trip', 'tour', 'resort'],
-  'fees & charges': ['fee', 'fees', 'charge', 'charges', 'cashout', 'vat'],
-  salary: ['salary', 'payroll', 'wage', 'wages'],
-  'business/freelance': ['freelance', 'client', 'upwork', 'fiverr', 'invoice', 'business'],
-  'gifts received': ['gift', 'eid', 'salami'],
-  'investment returns': ['dividend', 'interest', 'profit', 'fdr', 'dps'],
-  refunds: ['refund', 'cashback', 'reversal'],
-}
-
-const FALLBACK_KEYS: Record<EntryKind, string> = { expense: 'other', income: 'income_other' }
-
-// Weights: a learned pick beats a name match, which beats a built-in keyword.
-const RULE_SCORE = 3
-const RULE_HIT_BONUS = 0.4
-const MAX_COUNTED_HITS = 5
-const NAME_SCORE = 2
-const KEYWORD_SCORE = 1.5
-/** Breaks ties toward the more specific subcategory. */
-const SUBCATEGORY_BONUS = 0.1
-/** The strongest kind of evidence for a category names its source. */
-const SOURCE_RANK: Record<CategorySuggestion['source'], number> = {
-  rule: 3,
-  name: 2,
-  keyword: 1,
-  fallback: 0,
-}
-
-export function suggestCategory({
+export function categorizePrompt({
   note,
   kind,
   categories,
-  rules,
+  rules = [],
 }: {
   note: string
   kind: EntryKind
   categories: readonly CategoryCandidate[]
-  rules: readonly CategoryRule[]
-}): CategorySuggestion | null {
+  rules?: readonly CategoryRule[]
+}): CategorizePrompt | null {
   const live = categories.filter((c) => c.kind === kind && !c.archived)
-  const words = new Set(noteKeywords(note))
-  const scores = new Map<string, { score: number; source: CategorySuggestion['source'] }>()
+  if (live.length === 0) return null
 
-  function add(category: CategoryCandidate, score: number, source: CategorySuggestion['source']) {
-    const current = scores.get(category.id)
-    const bonus = current ? 0 : category.parentId ? SUBCATEGORY_BONUS : 0
-    scores.set(category.id, {
-      score: (current?.score ?? 0) + score + bonus,
-      source:
-        current && SOURCE_RANK[current.source] > SOURCE_RANK[source] ? current.source : source,
-    })
-  }
+  const byId = new Map(live.map((c) => [c.id, c]))
+  const indexToId = new Map<number, string>()
 
-  if (words.size > 0) {
-    const byId = new Map(live.map((c) => [c.id, c]))
-    for (const rule of rules) {
-      const category = byId.get(rule.categoryId)
-      if (category && words.has(rule.pattern)) {
-        add(category, RULE_SCORE + Math.min(rule.hits, MAX_COUNTED_HITS) * RULE_HIT_BONUS, 'rule')
+  // Group parents with their subcategories so the hierarchy is clear to the model.
+  const ordered: CategoryCandidate[] = []
+  const placed = new Set<string>()
+  for (const c of live) {
+    if (c.parentId && byId.has(c.parentId)) continue
+    ordered.push(c)
+    placed.add(c.id)
+    for (const child of live) {
+      if (child.parentId === c.id) {
+        ordered.push(child)
+        placed.add(child.id)
       }
     }
-    for (const category of live) {
-      if (noteKeywords(category.name).some((w) => words.has(w))) add(category, NAME_SCORE, 'name')
-      const keywords = BUILTIN_KEYWORDS[category.name.toLowerCase()] ?? []
-      if (keywords.some((k) => words.has(k))) add(category, KEYWORD_SCORE, 'keyword')
+  }
+  for (const c of live) {
+    if (!placed.has(c.id)) ordered.push(c)
+  }
+
+  const categoryEntries = ordered.map((c, i) => {
+    const idx = i + 1
+    indexToId.set(idx, c.id)
+    const isSubcategory = Boolean(c.parentId && byId.has(c.parentId))
+    return {
+      id: idx,
+      name: categoryLabel(c, byId),
+      ...(isSubcategory ? { isSubcategory: true } : {}),
+    }
+  })
+
+  const hints = [...rules]
+    .filter((r) => byId.has(r.categoryId))
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, MAX_HINTS)
+    .map((r) => ({
+      keyword: r.pattern,
+      category: categoryLabel(byId.get(r.categoryId)!, byId),
+      times: r.hits,
+    }))
+
+  const system = [
+    'You are Spendy, a personal finance app used in Bangladesh.',
+    'Transaction notes may be in English, Banglish (Romanized Bangla, e.g. bazar, kacchi, cha, rickshaw, flexiload, salami), or Bangla script.',
+    'Pick the single best category id from the provided categories list for the given note and transaction type.',
+    'Prefer a specific subcategory (marked isSubcategory: true, shown as "Parent > Subcategory") whenever it clearly fits; use a parent category when the note fits the broad group but none of its subcategories specifically; use "Other" only when nothing else fits.',
+    'If pastUserPreferences are provided, treat them as helpful hints from the user’s past manual picks (especially for personal shop names or nicknames), but prioritize the full meaning of the note if a hint conflicts with it.',
+    'Reply with ONLY valid JSON of the form {"id": <number>}.',
+  ].join(' ')
+
+  const payload = {
+    type: kind,
+    note: normalizeCategorizeNote(note),
+    categories: categoryEntries,
+    ...(hints.length > 0 ? { pastUserPreferences: hints } : {}),
+  }
+
+  return { system, user: JSON.stringify(payload), indexToId }
+}
+
+/**
+ * Extracts and validates the chosen category UUID from Gemini's JSON response.
+ * Returns null if the output can't be parsed or doesn't match a live category index.
+ */
+export function parseCategorizeOutput(
+  text: string,
+  indexToId: ReadonlyMap<number, string>,
+): string | null {
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim()
+  if (!trimmed) return null
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (typeof parsed === 'number' && Number.isInteger(parsed)) {
+      return indexToId.get(parsed) ?? null
+    }
+    if (parsed && typeof parsed === 'object' && 'id' in parsed) {
+      const raw = (parsed as { id: unknown }).id
+      const num = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+      if (Number.isInteger(num)) return indexToId.get(num) ?? null
+    }
+  } catch {
+    const match = trimmed.match(/"id"\s*:\s*(\d+)/) ?? trimmed.match(/^\s*(\d+)\s*$/)
+    if (match?.[1]) {
+      return indexToId.get(Number(match[1])) ?? null
     }
   }
-
-  let best: { id: string; score: number; source: CategorySuggestion['source'] } | null = null
-  for (const [id, entry] of scores) {
-    if (!best || entry.score > best.score) best = { id, ...entry }
-  }
-  if (best) return { categoryId: best.id, source: best.source }
-
-  const fallback = live.find((c) => c.systemKey === FALLBACK_KEYS[kind])
-  return fallback ? { categoryId: fallback.id, source: 'fallback' } : null
+  return null
 }

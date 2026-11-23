@@ -35,21 +35,36 @@ export function Tile({
   children,
   onPress,
   label,
+  fill = false,
   className,
 }: {
   children: ReactNode
   onPress?: () => void
   label?: string
+  /** Grow to match a taller sibling in a flex row (safe in Android ScrollViews, unlike `h-full`). */
+  fill?: boolean
   className?: string
 }) {
   const body = (
-    <View className={cn('bg-card border-border gap-3 rounded-lg border p-4', className)}>
+    <View
+      className={cn(
+        'bg-card border-border gap-3 rounded-lg border p-4',
+        fill && 'grow',
+        className,
+      )}
+    >
       {children}
     </View>
   )
   if (!onPress) return body
   return (
-    <PressableScale role="button" aria-label={label} onPress={onPress}>
+    <PressableScale
+      role="button"
+      aria-label={label}
+      onPress={onPress}
+      containerClassName={fill ? 'grow' : undefined}
+      className={fill ? 'grow' : undefined}
+    >
       {body}
     </PressableScale>
   )
