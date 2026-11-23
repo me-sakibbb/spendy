@@ -8,10 +8,16 @@ import {
   Screen,
   ScreenHeader,
   SegmentedControl,
+  Switch,
   TagInput,
   Text,
 } from '@spendy/ui'
-import { ACTIVITY_KIND_LABELS, ACTIVITY_KINDS, type ActivityKind } from '@spendy/core'
+import {
+  ACTIVITY_KIND_LABELS,
+  ACTIVITY_KINDS,
+  RECURRING_FREQ_LABELS,
+  type ActivityKind,
+} from '@spendy/core'
 import type { ReactNode } from 'react'
 import { ScrollView, View } from 'react-native'
 
@@ -202,7 +208,12 @@ export function TransactionForm({
             hint={editor.autoHint ?? undefined}
             error={errors.categoryId?.message}
           >
-            <View className="flex-row flex-wrap gap-2">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="gap-2"
+            >
               <Chip
                 label={
                   editor.categoryMode !== 'auto'
@@ -245,7 +256,7 @@ export function TransactionForm({
                 label={editor.showAllCategories ? 'Fewer' : 'All categories'}
                 onPress={editor.toggleAllCategories}
               />
-            </View>
+            </ScrollView>
             {editor.showAllCategories ? (
               <View className="pt-2">
                 <CategoryChipGroups
@@ -269,6 +280,66 @@ export function TransactionForm({
               suggestions={editor.tagInput.suggestions}
             />
           </Field>
+
+          {editor.canRepeat ? (
+            <View className="bg-card border-border gap-3.5 rounded-lg border p-4">
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center gap-2.5 flex-1">
+                  <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">
+                    <Icon name="repeat" size={17} className="text-link" />
+                  </View>
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-sm font-semibold">Repeat this transaction</Text>
+                    <Text className="text-muted-foreground text-xs">
+                      Logs today &amp; schedules future cycles
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  checked={editor.repeatEnabled}
+                  onCheckedChange={editor.setRepeatEnabled}
+                  aria-label="Repeat this transaction"
+                />
+              </View>
+
+              {editor.repeatEnabled ? (
+                <View className="border-border gap-3 border-t pt-3">
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerClassName="gap-2"
+                  >
+                    {(['daily', 'weekly', 'monthly', 'yearly'] as const).map((freq) => (
+                      <Chip
+                        key={freq}
+                        label={RECURRING_FREQ_LABELS[freq]}
+                        selected={editor.repeatFreq === freq}
+                        onPress={() => editor.setRepeatFreq(freq)}
+                      />
+                    ))}
+                  </ScrollView>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerClassName="gap-2"
+                  >
+                    <Chip
+                      label="Remind & confirm"
+                      selected={editor.repeatMode === 'confirm'}
+                      onPress={() => editor.setRepeatMode('confirm')}
+                    />
+                    <Chip
+                      label="Auto-post"
+                      selected={editor.repeatMode === 'auto'}
+                      onPress={() => editor.setRepeatMode('auto')}
+                    />
+                  </ScrollView>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {editor.canDelete ? (
             <Button variant="ghost" onPress={editor.remove} disabled={editor.isDeleting}>

@@ -27,7 +27,7 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 |                                       | F7 Admin-managed asset source templates                                                | MVP     | Partial     |
 | [3. Transactions](03-transactions.md) | F8 Quick add transaction                                                               | MVP     | Done        |
 |                                       | F9 Edit, delete, search and filter                                                     | MVP     | Done        |
-|                                       | F10 Recurring transactions                                                             | MVP     | Not started |
+|                                       | F10 Recurring transactions                                                             | MVP     | Done        |
 |                                       | F11 Natural-language quick add                                                         | MVP     | Not started |
 |                                       | F12 Offline-first logging and sync                                                     | MVP     | Not started |
 | [4. Categories](04-categories.md)     | F13 Default category set                                                               | MVP     | Done        |

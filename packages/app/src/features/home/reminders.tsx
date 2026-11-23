@@ -1,13 +1,22 @@
-import { cn, Icon, PressableScale, Skeleton, Text } from '@spendy/ui'
-import { View } from 'react-native'
+import { AccountMark, cn, Icon, PressableScale, Skeleton, Text } from '@spendy/ui'
+import { Pressable, View } from 'react-native'
 
 import { SectionHeader } from './components'
 import type { ReminderItem } from './hooks'
 
-function ReminderRow({ item, onPress }: { item: ReminderItem; onPress: () => void }) {
-  const isCollect = item.direction === 'lent'
+function ReminderRow({
+  item,
+  onPress,
+  onQuickConfirm,
+}: {
+  item: ReminderItem
+  onPress: () => void
+  onQuickConfirm?: () => void
+}) {
   const isOverdue = item.dueState === 'overdue'
   const isDueToday = item.dueState === 'due_today'
+  const isPositive =
+    item.kind === 'loan' ? item.direction === 'lent' : item.entryKind === 'income'
 
   return (
     <PressableScale
@@ -16,18 +25,24 @@ function ReminderRow({ item, onPress }: { item: ReminderItem; onPress: () => voi
       onPress={onPress}
     >
       <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3">
-        <View
-          className={cn(
-            'h-10 w-10 items-center justify-center rounded-md',
-            isOverdue ? 'bg-destructive/10' : 'bg-secondary',
-          )}
-        >
-          <Icon
-            name={isCollect ? 'arrow-down-left' : 'arrow-up-right'}
-            size={18}
-            className={isOverdue ? 'text-destructive' : isCollect ? 'text-income' : 'text-expense'}
-          />
-        </View>
+        {item.kind === 'recurring' ? (
+          <AccountMark icon={item.icon} color={item.color} />
+        ) : (
+          <View
+            className={cn(
+              'h-10 w-10 items-center justify-center rounded-md',
+              isOverdue ? 'bg-destructive/10' : 'bg-secondary',
+            )}
+          >
+            <Icon
+              name={isPositive ? 'arrow-down-left' : 'arrow-up-right'}
+              size={18}
+              className={
+                isOverdue ? 'text-destructive' : isPositive ? 'text-income' : 'text-expense'
+              }
+            />
+          </View>
+        )}
 
         <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-[15px] font-medium" numberOfLines={1}>
@@ -39,7 +54,7 @@ function ReminderRow({ item, onPress }: { item: ReminderItem; onPress: () => voi
               isOverdue
                 ? 'text-destructive font-medium'
                 : isDueToday
-                  ? 'text-foreground font-medium'
+                  ? 'text-link font-medium'
                   : 'text-muted-foreground',
             )}
             numberOfLines={1}
@@ -48,40 +63,59 @@ function ReminderRow({ item, onPress }: { item: ReminderItem; onPress: () => voi
           </Text>
         </View>
 
-        <View className="flex-row items-center gap-1">
-          <Text
-            className={cn(
-              'text-[15px] font-semibold tabular-nums',
-              isCollect ? 'text-income' : 'text-expense',
-            )}
+        {item.kind === 'recurring' && item.needsAction && onQuickConfirm ? (
+          <Pressable
+            role="button"
+            aria-label={`Confirm ${item.title}`}
+            onPress={(e) => {
+              e.stopPropagation?.()
+              onQuickConfirm()
+            }}
+            className="bg-primary h-8 flex-row items-center gap-1 rounded-full px-3 active:opacity-80"
           >
-            {item.amountLabel}
-          </Text>
-          <Icon name="chevron-right" size={16} className="text-muted-foreground -mr-1" />
-        </View>
+            <Icon name="check" size={13} className="text-primary-foreground" />
+            <Text className="text-primary-foreground text-xs font-semibold tabular-nums">
+              {item.amountLabel}
+            </Text>
+          </Pressable>
+        ) : (
+          <View className="flex-row items-center gap-1">
+            <Text
+              className={cn(
+                'text-[15px] font-semibold tabular-nums',
+                isPositive ? 'text-income' : 'text-expense',
+              )}
+            >
+              {item.amountLabel}
+            </Text>
+            <Icon name="chevron-right" size={16} className="text-muted-foreground -mr-1" />
+          </View>
+        )}
       </View>
     </PressableScale>
   )
 }
 
 /**
- * Upcoming and overdue reminders: loan collection/pay dates (F29), and future bills (F10).
+ * Upcoming and overdue reminders: recurring bills (F10) and loan collection/pay dates (F29).
  * Always visible right below Quick Log so nothing due is missed.
  */
 export function RemindersSection({
   items,
   isPending,
   onOpenItem,
+  onQuickConfirm,
   onSeeAll,
 }: {
   items: ReminderItem[]
   isPending: boolean
-  onOpenItem: (id: string) => void
+  onOpenItem: (item: ReminderItem) => void
+  onQuickConfirm: (item: Extract<ReminderItem, { kind: 'recurring' }>) => void
   onSeeAll: () => void
 }) {
   return (
     <View className="gap-1">
-      <SectionHeader title="Reminders" actionLabel="See all" onAction={onSeeAll} />
+      <SectionHeader title="Reminders" actionLabel="Recurring" onAction={onSeeAll} />
       {isPending ? (
         <View className="gap-2.5">
           {[0, 1].map((i) => (
@@ -91,7 +125,7 @@ export function RemindersSection({
       ) : items.length === 0 ? (
         <PressableScale
           role="button"
-          aria-label="No upcoming reminders. Open loans"
+          aria-label="No upcoming reminders. Open recurring bills"
           onPress={onSeeAll}
         >
           <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3.5">
@@ -101,7 +135,7 @@ export function RemindersSection({
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="text-[15px] font-medium">All caught up</Text>
               <Text className="text-muted-foreground text-[13px]" numberOfLines={1}>
-                Due payments, bills and loan dates appear here.
+                Due bills, subscriptions and loan dates appear here.
               </Text>
             </View>
             <Icon name="chevron-right" size={16} className="text-muted-foreground -mr-1" />
@@ -110,7 +144,14 @@ export function RemindersSection({
       ) : (
         <View className="gap-2.5">
           {items.map((item) => (
-            <ReminderRow key={item.id} item={item} onPress={() => onOpenItem(item.id)} />
+            <ReminderRow
+              key={`${item.kind}:${item.id}`}
+              item={item}
+              onPress={() => onOpenItem(item)}
+              onQuickConfirm={
+                item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined
+              }
+            />
           ))}
         </View>
       )}

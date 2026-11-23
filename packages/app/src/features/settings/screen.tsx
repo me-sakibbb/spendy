@@ -134,6 +134,13 @@ export function SettingsScreen() {
           Organize
         </Text>
         <ListRow
+          title="Recurring bills & income"
+          subtitle="Rent, utilities, subscriptions and salary"
+          leading={<AccountMark icon="repeat" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => router.push(ROUTES.recurring)}
+        />
+        <ListRow
           title="Categories"
           subtitle="Add, rename, archive and reorder"
           leading={<AccountMark icon="tag" />}

@@ -826,6 +826,156 @@ export type Database = {
         }
         Relationships: []
       }
+      recurring_reminder_log: {
+        Row: {
+          created_at: string
+          due_date: string
+          id: string
+          kind: string
+          recurring_rule_id: string
+          sent_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          due_date: string
+          id?: string
+          kind: string
+          recurring_rule_id: string
+          sent_at?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          due_date?: string
+          id?: string
+          kind?: string
+          recurring_rule_id?: string
+          sent_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_reminder_log_recurring_rule_id_fkey"
+            columns: ["recurring_rule_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_rules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recurring_rules: {
+        Row: {
+          account_id: string
+          amount: number
+          asset: string
+          by_monthday: number | null
+          by_weekday: number[] | null
+          category_id: string
+          created_at: string
+          deleted_at: string | null
+          ends_at: string | null
+          freq: string
+          id: string
+          interval_count: number
+          interval_unit: string
+          kind: string
+          last_due_date: string | null
+          last_posted_at: string | null
+          mode: string
+          next_due_date: string
+          note: string
+          occurrence_count: number
+          paused_at: string | null
+          remaining_occurrences: number | null
+          remind_days_before: number
+          server_seq: number
+          tags: string[]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          amount: number
+          asset: string
+          by_monthday?: number | null
+          by_weekday?: number[] | null
+          category_id: string
+          created_at?: string
+          deleted_at?: string | null
+          ends_at?: string | null
+          freq: string
+          id: string
+          interval_count?: number
+          interval_unit?: string
+          kind: string
+          last_due_date?: string | null
+          last_posted_at?: string | null
+          mode?: string
+          next_due_date: string
+          note: string
+          occurrence_count?: number
+          paused_at?: string | null
+          remaining_occurrences?: number | null
+          remind_days_before?: number
+          server_seq: number
+          tags?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          account_id?: string
+          amount?: number
+          asset?: string
+          by_monthday?: number | null
+          by_weekday?: number[] | null
+          category_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          ends_at?: string | null
+          freq?: string
+          id?: string
+          interval_count?: number
+          interval_unit?: string
+          kind?: string
+          last_due_date?: string | null
+          last_posted_at?: string | null
+          mode?: string
+          next_due_date?: string
+          note?: string
+          occurrence_count?: number
+          paused_at?: string | null
+          remaining_occurrences?: number | null
+          remind_days_before?: number
+          server_seq?: number
+          tags?: string[]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_rules_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_rules_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "recurring_rules_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       report_insights: {
         Row: {
           context_hash: string
@@ -1017,6 +1167,7 @@ export type Database = {
           occurred_at: string
           rate_to_base: number | null
           realized_pnl_base: number | null
+          recurring_rule_id: string | null
           server_seq: number
           source: string
           updated_at: string
@@ -1039,6 +1190,7 @@ export type Database = {
           occurred_at?: string
           rate_to_base?: number | null
           realized_pnl_base?: number | null
+          recurring_rule_id?: string | null
           server_seq: number
           source?: string
           updated_at?: string
@@ -1061,6 +1213,7 @@ export type Database = {
           occurred_at?: string
           rate_to_base?: number | null
           realized_pnl_base?: number | null
+          recurring_rule_id?: string | null
           server_seq?: number
           source?: string
           updated_at?: string
@@ -1093,6 +1246,13 @@ export type Database = {
             columns: ["loan_id"]
             isOneToOne: false
             referencedRelation: "loans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_recurring_rule_id_fkey"
+            columns: ["recurring_rule_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_rules"
             referencedColumns: ["id"]
           },
         ]
@@ -1167,6 +1327,30 @@ export type Database = {
         }
         Returns: undefined
       }
+      compute_next_due_date: {
+        Args: {
+          p_by_monthday?: number
+          p_by_weekday?: number[]
+          p_current: string
+          p_freq: string
+          p_interval: number
+          p_unit: string
+        }
+        Returns: string
+      }
+      confirm_recurring_occurrence: {
+        Args: {
+          p_account_id: string
+          p_amount: string
+          p_note: string
+          p_occurred_at: string
+          p_rate_to_base?: string
+          p_rule_id: string
+          p_tx_id: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
       create_account: {
         Args: {
           p_asset?: string
@@ -1204,6 +1388,10 @@ export type Database = {
         Returns: boolean
       }
       delete_loan: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_recurring_rule: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
@@ -1268,11 +1456,13 @@ export type Database = {
           peer_asset: string
           rate_to_base: string
           realized_pnl_base: string
+          recurring_rule_id: string
           source: string
           tags: Json
           updated_at: string
         }[]
       }
+      process_due_recurring_rules: { Args: never; Returns: number }
       queue_budget_alerts: {
         Args: { p_category_id: string; p_user_id: string }
         Returns: undefined
@@ -1319,6 +1509,10 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      restore_recurring_rule: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       restore_repayment: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -1340,6 +1534,10 @@ export type Database = {
         Args: { p_archived: boolean; p_id: string }
         Returns: undefined
       }
+      set_recurring_rule_paused: {
+        Args: { p_id: string; p_paused: boolean; p_updated_at: string }
+        Returns: boolean
+      }
       set_transaction_tags: {
         Args: {
           p_tags: string[]
@@ -1347,6 +1545,10 @@ export type Database = {
           p_updated_at: string
         }
         Returns: undefined
+      }
+      skip_recurring_occurrence: {
+        Args: { p_rule_id: string; p_updated_at: string }
+        Returns: boolean
       }
       to_base: { Args: { p_amount: number; p_asset: string }; Returns: number }
       to_base_at: {
@@ -1387,6 +1589,29 @@ export type Database = {
           p_rate_to_base?: string
           p_source?: string
           p_tx_id: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
+      upsert_recurring_rule: {
+        Args: {
+          p_account_id: string
+          p_amount: string
+          p_by_monthday: number
+          p_by_weekday: number[]
+          p_category_id: string
+          p_ends_at: string
+          p_freq: string
+          p_id: string
+          p_interval_count: number
+          p_interval_unit: string
+          p_kind: string
+          p_mode: string
+          p_next_due_date: string
+          p_note: string
+          p_remaining_occurrences: number
+          p_remind_days_before: number
+          p_tags: string[]
           p_updated_at: string
         }
         Returns: boolean

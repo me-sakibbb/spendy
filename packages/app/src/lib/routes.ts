@@ -3,6 +3,11 @@ export const ROUTES = {
   home: '/',
   activity: '/activity',
   activityFilters: '/activity/filters',
+  /** Recurring bills & income (F10) live in the Budgets tab behind Budgets | Reports | Recurring. */
+  recurring: '/budgets?view=recurring',
+  recurringNew: '/recurring/new',
+  recurringDetail: (id: string) => `/recurring/${id}`,
+  recurringEdit: (id: string) => `/recurring/${id}/edit`,
   add: '/add',
   addWithCategory: (categoryId: string) => `/add?category=${encodeURIComponent(categoryId)}`,
   budgets: '/budgets',

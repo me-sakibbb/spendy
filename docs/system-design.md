@@ -271,9 +271,16 @@ rollover_base, source ('manual'|'suggestion'))`, one row per `(user_id, month, c
 
 ### 4.6 Recurring, loans, contacts
 
-- **recurring_rules** `(id, user_id, template jsonb, freq ('daily'|'weekly'|'monthly'|'custom'),
-interval, by_weekday[], by_monthday, next_due_at, mode ('confirm'|'auto'), remind_days_before,
-ends_at, paused_at)` (F10).
+- **recurring_rules** `(id, user_id, kind ('expense'|'income'), account_id, asset, amount, category_id,
+  note, tags[], freq ('daily'|'weekly'|'monthly'|'yearly'|'custom'), interval_unit, interval_count,
+  by_weekday[], by_monthday (-1 = last day), next_due_date (Dhaka date), mode ('confirm'|'auto'),
+  remind_days_before, ends_at, remaining_occurrences, paused_at, last_posted_at, last_due_date,
+  occurrence_count)` (F10). Managed via `upsert_recurring_rule`, `delete_recurring_rule` /
+  `restore_recurring_rule`, `set_recurring_rule_paused`, `confirm_recurring_occurrence` (editable
+  amount/account/date for variable bills), and `skip_recurring_occurrence`.
+- **recurring_reminder_log** `(id, user_id, recurring_rule_id, kind ('due_soon'|'due_today'|'overdue'|'auto_posted'),
+  due_date, created_at, sent_at?)`, unique per `(recurring_rule_id, kind, due_date)` (F10).
+  Populated by the 15-minute `process_due_recurring_rules()` `pg_cron` job; push delivery joins with F20.
 - **contacts** `(id, user_id, name, phone?, source ('manual'|'phone'))` (F27). Deleting a contact
   with open/partial loans is blocked (`delete_contact`); contacts with only settled or no loans can
   be soft-deleted while keeping historical loans readable.
@@ -489,3 +496,4 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-23 | Money tab Net Worth card hides crypto breakdown (shown only inside crypto exchange accounts); USDT treated as stablecoin (counts in value, excluded from P&L/cost-basis display)                                                                                                                      |
 | 2026-11-23 | Outgoing non-cash transactions (expenses, lent loans, repayments paid) offer a transaction fee defaulting to 0 (hidden/zeroed for Cash); saved as a linked `fee` row under Fees & Charges via `group_id` (plus `loan_id` for loans/repayments) so edits, deletes and Activity match transfer fees     |
 | 2026-11-23 | Loans allow `account_id = null` ("None / No account") for pre-existing/past loans already reflected in balances, with a `BDT \| USD` currency picker (default BDT) and no principal ledger row; repayments still pick an account matching `loans.asset`                                               |
+| 2026-11-23 | F10 recurring rules store Dhaka `date` (`next_due_date`), support Expense/Income + Daily/Weekly/Monthly (incl. last day)/Yearly/Custom, auto-post via 15-min `pg_cron` (`process_due_recurring_rules`), queue `recurring_reminder_log` for push, and surface in Home Reminders, Budgets (`Budgets \| Reports \| Recurring`), Quick Add Repeat toggle, and Settings |

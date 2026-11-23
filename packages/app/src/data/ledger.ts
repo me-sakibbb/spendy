@@ -9,6 +9,9 @@ import type {
   FeePreset,
   LoanDirection,
   Month,
+  RecurringFreq,
+  RecurringIntervalUnit,
+  RecurringMode,
   TransactionKind,
 } from '@spendy/core'
 
@@ -57,6 +60,8 @@ export type LedgerTransaction = {
   groupKind?: TransactionKind | null
   /** Links loan principal, repayment, and loan-fee rows to their loan (F28, F29). */
   loanId: string | null
+  /** Links recurring-generated rows to their recurring rule (F10). */
+  recurringRuleId?: string | null
   /**
    * In lists, a transfer's other leg (the in leg on an out row, and the reverse). Null for
    * everything else and on single-row reads.
@@ -428,4 +433,76 @@ export type LedgerRepository = {
   restoreRepayment(id: string, updatedAt: string): Promise<boolean>
   /** Wipes all financial data for the signed-in user and re-seeds default categories (F30). */
   resetUserData(): Promise<void>
+  /** All live recurring rules, ordered by next due date ascending (F10). */
+  listRecurringRules(): Promise<RecurringRule[]>
+  saveRecurringRule(draft: RecurringRuleDraft): Promise<boolean>
+  deleteRecurringRule(id: string, updatedAt: string): Promise<boolean>
+  restoreRecurringRule(id: string, updatedAt: string): Promise<boolean>
+  setRecurringRulePaused(id: string, paused: boolean, updatedAt: string): Promise<boolean>
+  /** Confirms a due occurrence: writes a ledger transaction and advances next_due_date (F10). */
+  confirmRecurringOccurrence(draft: ConfirmRecurringDraft): Promise<boolean>
+  /** Skips the current due occurrence and advances next_due_date without logging (F10). */
+  skipRecurringOccurrence(ruleId: string, updatedAt: string): Promise<boolean>
+}
+
+/** One recurring bill or income rule (F10). */
+export type RecurringRule = {
+  id: string
+  kind: EntryKind
+  accountId: string
+  asset: string
+  /** Unsigned minor units of `asset`. */
+  amount: bigint
+  categoryId: string
+  note: string
+  tags: string[]
+  freq: RecurringFreq
+  intervalUnit: RecurringIntervalUnit
+  intervalCount: number
+  byWeekday: number[] | null
+  byMonthday: number | null
+  nextDueDate: DayKey
+  mode: RecurringMode
+  remindDaysBefore: number
+  endsAt: DayKey | null
+  remainingOccurrences: number | null
+  pausedAt: string | null
+  lastPostedAt: string | null
+  lastDueDate: DayKey | null
+  occurrenceCount: number
+  updatedAt: string
+}
+
+export type RecurringRuleDraft = {
+  id: string
+  kind: EntryKind
+  accountId: string
+  /** Unsigned minor units of the account's asset. */
+  amount: bigint
+  categoryId: string
+  note: string
+  tags: string[]
+  freq: RecurringFreq
+  intervalUnit: RecurringIntervalUnit
+  intervalCount: number
+  byWeekday: number[] | null
+  byMonthday: number | null
+  nextDueDate: DayKey
+  mode: RecurringMode
+  remindDaysBefore: number
+  endsAt: DayKey | null
+  remainingOccurrences: number | null
+  updatedAt: string
+}
+
+export type ConfirmRecurringDraft = {
+  ruleId: string
+  txId: string
+  /** Unsigned minor units of the selected account's asset (editable for variable bills). */
+  amount: bigint
+  accountId: string
+  occurredAt: string
+  note: string
+  rateToBase: string | null
+  updatedAt: string
 }

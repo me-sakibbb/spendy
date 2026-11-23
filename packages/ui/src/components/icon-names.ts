@@ -95,6 +95,10 @@ export const ICON_NAMES = [
   'sun',
   'moon',
   'shield',
+  'pause',
+  'play',
+  'skip-forward',
+  'bell',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]

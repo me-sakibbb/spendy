@@ -2,6 +2,7 @@ import {
   applyAmountKey,
   baseRate,
   canHaveTransactionFee,
+  computeNextDueDate,
   dayKey,
   ENTRY_KIND_LABELS,
   ENTRY_KINDS,
@@ -15,8 +16,11 @@ import {
   toTypedAmount,
   transactionFormSchema,
   uuidv7,
+  weekdayOfDay,
   type AmountKey,
   type EntryKind,
+  type RecurringFreq,
+  type RecurringMode,
   type TransactionFormInput,
 } from '@spendy/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -116,6 +120,9 @@ export function useTransactionEditor(
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [staleEdit, setStaleEdit] = useState(false)
   const [categoryMode, setCategoryMode] = useState<CategoryMode>(existing ? 'manual' : 'auto')
+  const [repeatEnabled, setRepeatEnabled] = useState(false)
+  const [repeatFreq, setRepeatFreq] = useState<Exclude<RecurringFreq, 'custom'>>('monthly')
+  const [repeatMode, setRepeatMode] = useState<RecurringMode>('confirm')
 
   const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
   const form = useZodForm(
@@ -211,6 +218,48 @@ export function useTransactionEditor(
         if (picked) resolvedCategoryId = picked
       }
       const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
+      if (applied && !existing && repeatEnabled) {
+        const startDay = dayKey(draft.occurredAt)
+        const unit =
+          repeatFreq === 'daily'
+            ? 'day'
+            : repeatFreq === 'weekly'
+              ? 'week'
+              : repeatFreq === 'monthly'
+                ? 'month'
+                : 'year'
+        const byWeekday = unit === 'week' ? [weekdayOfDay(startDay)] : null
+        const byMonthday = unit === 'month' ? Number(startDay.slice(8, 10)) || 1 : null
+        const nextDueDate = computeNextDueDate(startDay, {
+          freq: repeatFreq,
+          intervalUnit: unit,
+          intervalCount: 1,
+          byWeekday,
+          byMonthday,
+        })
+        await ledger
+          .saveRecurringRule({
+            id: uuidv7(randomBytes(10)),
+            kind: draft.kind,
+            accountId: draft.accountId,
+            amount: draft.amount,
+            categoryId: resolvedCategoryId,
+            note: draft.note.trim(),
+            tags: draft.tags,
+            freq: repeatFreq,
+            intervalUnit: unit,
+            intervalCount: 1,
+            byWeekday,
+            byMonthday,
+            nextDueDate,
+            mode: repeatMode,
+            remindDaysBefore: 1,
+            endsAt: null,
+            remainingOccurrences: null,
+            updatedAt: draft.updatedAt,
+          })
+          .catch(() => {})
+      }
       if (applied && learn) {
         await ledger
           .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
@@ -340,6 +389,13 @@ export function useTransactionEditor(
     maxDate: new Date(),
     tagInput,
     tags,
+    canRepeat: !existing,
+    repeatEnabled,
+    setRepeatEnabled,
+    repeatFreq,
+    setRepeatFreq,
+    repeatMode,
+    setRepeatMode,
     submit,
     isSubmitting: save.isPending,
     isLoading: accounts.isPending || categories.isPending,

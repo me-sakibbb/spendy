@@ -4,6 +4,7 @@ import { View } from 'react-native'
 
 import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
+import { ConfirmBillSheet } from '../recurring'
 import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
 import { MonthTile } from './month-tile'
@@ -39,8 +40,9 @@ export function HomeScreen() {
       <RemindersSection
         items={home.reminders}
         isPending={home.remindersPending}
-        onOpenItem={home.go.loan}
-        onSeeAll={home.go.loans}
+        onOpenItem={home.openReminder}
+        onQuickConfirm={(item) => home.confirmBill.open(item.rule)}
+        onSeeAll={home.go.recurring}
       />
 
       <RecentActivity
@@ -99,6 +101,8 @@ export function HomeScreen() {
         onEdit={home.recent.details.editSelected}
         onDelete={home.recent.details.deleteSelected}
       />
+
+      <ConfirmBillSheet sheet={home.confirmBill} />
     </Screen>
   )
 }

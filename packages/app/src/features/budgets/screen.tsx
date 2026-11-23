@@ -3,8 +3,11 @@ import type { ReactNode } from 'react'
 import { View } from 'react-native'
 
 import { AppTopBar } from '../../components/app-top-bar'
-import { LoadingBlock, RetryBlock } from '../accounts/components'
+import { useAppRouter } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
+import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { SectionHeader } from '../home/components'
+import { RecurringPanel } from '../recurring'
 import { ReportsView, useReportsScreen } from '../reports'
 import { BudgetSheet, RolloverCard, SetupCard, SuggestionsSheet } from './components'
 import {
@@ -19,13 +22,21 @@ import { useBudgetSheet } from './sheet-hooks'
 
 type Tab = ReturnType<typeof useBudgetsTab>
 
-/** Title, month switcher and the Budgets | Reports switch, shared by both views. */
-function TabHeader({ tab, action }: { tab: Tab; action?: ReactNode }) {
+/** Title, month switcher and the Budgets | Reports | Recurring switch, shared by all three views. */
+function TabHeader({
+  tab,
+  action,
+  showMonth = true,
+}: {
+  tab: Tab
+  action?: ReactNode
+  showMonth?: boolean
+}) {
   return (
     <View className="gap-4">
-      <AppTopBar title="Budgets" showMonth action={action} />
+      <AppTopBar title="Budgets" showMonth={showMonth} action={action} />
       <SegmentedControl<BudgetsTabView>
-        label="Budgets or reports"
+        label="Budgets, reports or recurring"
         options={BUDGETS_TAB_VIEWS}
         value={tab.view}
         onChange={tab.setView}
@@ -175,11 +186,34 @@ function ReportsPanel({ tab }: { tab: Tab }) {
   )
 }
 
+/** Recurring bills & income (F10). */
+function RecurringTabPanel({ tab }: { tab: Tab }) {
+  const router = useAppRouter()
+  return (
+    <Screen className="gap-5">
+      <TabHeader
+        tab={tab}
+        showMonth={false}
+        action={
+          <IconButton
+            icon="plus"
+            label="New recurring"
+            onPress={() => router.push(ROUTES.recurringNew)}
+          />
+        }
+      />
+      <RecurringPanel />
+    </Screen>
+  )
+}
+
 /**
- * Budgets tab. Route /budgets on both apps; /budgets?view=reports opens Reports (Home's month
- * tile links there). Each view mounts only while shown, so Reports reads nothing until opened.
+ * Budgets tab. Route /budgets on both apps; /budgets?view=reports opens Reports and
+ * /budgets?view=recurring opens Recurring (F10). Each view mounts only while shown.
  */
 export function BudgetsScreen() {
   const tab = useBudgetsTab()
-  return tab.view === 'reports' ? <ReportsPanel tab={tab} /> : <BudgetsPanel tab={tab} />
+  if (tab.view === 'reports') return <ReportsPanel tab={tab} />
+  if (tab.view === 'recurring') return <RecurringTabPanel tab={tab} />
+  return <BudgetsPanel tab={tab} />
 }

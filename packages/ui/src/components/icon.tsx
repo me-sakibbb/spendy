@@ -88,6 +88,10 @@ import {
   Sun,
   Moon,
   Shield,
+  Pause,
+  Play,
+  SkipForward,
+  Bell,
   type LucideIcon,
 } from 'lucide-react-native'
 import { cssInterop } from 'nativewind'
@@ -111,6 +115,10 @@ const ICONS: Record<IconName, LucideIcon> = {
   sun: Sun,
   moon: Moon,
   shield: Shield,
+  pause: Pause,
+  play: Play,
+  'skip-forward': SkipForward,
+  bell: Bell,
   wallet: Wallet,
   smartphone: Smartphone,
   landmark: Landmark,

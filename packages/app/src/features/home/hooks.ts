@@ -35,6 +35,7 @@ import {
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
 import { useLoans } from '../loans/hooks'
+import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
@@ -167,35 +168,86 @@ export function useSafeToSpend() {
 // Reminders (due payments, upcoming bills, loan collection & pay dates)
 // ---------------------------------------------------------------------------
 
-export type ReminderItem = {
-  id: string
-  direction: LoanDirection
-  title: string
-  subtitle: string
-  dueLabel: string
-  dueState: LoanDueState
-  amountLabel: string
-}
+export type ReminderItem =
+  | {
+      kind: 'loan'
+      id: string
+      direction: LoanDirection
+      title: string
+      subtitle: string
+      dueLabel: string
+      dueState: LoanDueState
+      amountLabel: string
+      daysDelta: number
+    }
+  | {
+      kind: 'recurring'
+      id: string
+      entryKind: 'expense' | 'income'
+      icon: string
+      color: string
+      title: string
+      subtitle: string
+      dueLabel: string
+      dueState: 'overdue' | 'due_today' | 'due_soon'
+      amountLabel: string
+      needsAction: boolean
+      rule: RecurringRuleItem
+      daysDelta: number
+    }
 
-/** Open loans with overdue or upcoming due dates (F29), sorted most urgent first. */
+/** Open loans (F29) + upcoming/overdue recurring bills (F10), sorted most urgent first. */
 export function useReminders() {
   const loans = useLoans()
+  const recurring = useRecurringRules()
 
   const items = useMemo((): ReminderItem[] => {
-    if (!loans.data) return []
-    return loans.data.items
-      .filter(
-        (loan) =>
-          loan.status !== 'settled' &&
-          loan.dueAt !== null &&
-          loan.dueDaysDelta !== null &&
-          loan.dueDaysDelta <= REMINDERS_WINDOW_DAYS,
-      )
-      .sort((a, b) => (a.dueDaysDelta ?? 9999) - (b.dueDaysDelta ?? 9999))
-      .slice(0, REMINDERS_COUNT)
-      .map((loan) => {
+    const out: ReminderItem[] = []
+
+    if (recurring.data) {
+      for (const rule of recurring.data.active) {
+        const windowDays = Math.max(rule.remindDaysBefore, 7)
+        if (rule.due.daysDelta > windowDays) continue
+        const dueState =
+          rule.due.state === 'overdue'
+            ? 'overdue'
+            : rule.due.state === 'due_today'
+              ? 'due_today'
+              : 'due_soon'
+        out.push({
+          kind: 'recurring',
+          id: rule.id,
+          entryKind: rule.kind,
+          icon: rule.categoryIcon,
+          color: rule.categoryColor,
+          title: rule.note,
+          subtitle:
+            rule.mode === 'auto'
+              ? `${rule.due.label} · Auto · ${rule.accountName}`
+              : `${rule.due.label} · ${rule.accountName}`,
+          dueLabel: rule.due.label,
+          dueState,
+          amountLabel: rule.amountLabel,
+          needsAction: rule.needsAction,
+          rule,
+          daysDelta: rule.due.daysDelta,
+        })
+      }
+    }
+
+    if (loans.data) {
+      for (const loan of loans.data.items) {
+        if (
+          loan.status === 'settled' ||
+          loan.dueAt === null ||
+          loan.dueDaysDelta === null ||
+          loan.dueDaysDelta > REMINDERS_WINDOW_DAYS
+        ) {
+          continue
+        }
         const dueLabel = loan.dueLabel ?? 'Due soon'
-        return {
+        out.push({
+          kind: 'loan',
           id: loan.id,
           direction: loan.direction,
           title:
@@ -206,14 +258,20 @@ export function useReminders() {
           dueLabel,
           dueState: loan.dueState,
           amountLabel: loan.remainingLabel,
-        }
-      })
-  }, [loans.data])
+          daysDelta: loan.dueDaysDelta,
+        })
+      }
+    }
+
+    return out
+      .sort((a, b) => a.daysDelta - b.daysDelta)
+      .slice(0, REMINDERS_COUNT)
+  }, [loans.data, recurring.data])
 
   return {
     items,
-    isPending: loans.isPending,
-    refetch: loans.refetch,
+    isPending: loans.isPending || recurring.isPending,
+    refetch: () => Promise.all([loans.refetch(), recurring.refetch()]),
   }
 }
 
@@ -454,6 +512,7 @@ export function useHomeScreen() {
   const ready = safe.data?.state === 'ready' ? safe.data : null
   const quickLog = useQuickLog()
   const reminders = useReminders()
+  const confirmBill = useConfirmBillSheet()
   const rhythm = useSpendRhythm(ready?.dailyAllowance ?? null)
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
@@ -548,6 +607,16 @@ export function useHomeScreen() {
 
     reminders: reminderItems,
     remindersPending: reminders.isPending,
+    confirmBill,
+    openReminder: (item: ReminderItem) => {
+      if (item.kind === 'loan') {
+        router.push(ROUTES.loan(item.id))
+      } else if (item.needsAction) {
+        confirmBill.open(item.rule)
+      } else {
+        router.push(ROUTES.recurringDetail(item.id))
+      }
+    },
 
     rhythm: rhythmView,
     rhythmError: rhythm.isError,
@@ -584,6 +653,7 @@ export function useHomeScreen() {
       money: () => router.push(ROUTES.money),
       loans: () => router.push(ROUTES.loans),
       loan: (id: string) => router.push(ROUTES.loan(id)),
+      recurring: () => router.push(ROUTES.recurring),
       reports: () => router.push(ROUTES.reports),
     },
   }

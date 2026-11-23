@@ -1,4 +1,4 @@
-import { AccountMark, cn, ListRow, Text } from '@spendy/ui'
+import { AccountMark, cn, Icon, ListRow, Text } from '@spendy/ui'
 import { View } from 'react-native'
 
 import { AMOUNT_TONE_CLASS } from './amount-tone'
@@ -29,7 +29,12 @@ export function ActivityRow({
           >
             {item.amountLabel}
           </Text>
-          <Text className="text-muted-foreground text-sm tabular-nums">{item.time}</Text>
+          <View className="flex-row items-center gap-1">
+            {item.isRecurring ? (
+              <Icon name="repeat" size={12} className="text-muted-foreground" />
+            ) : null}
+            <Text className="text-muted-foreground text-sm tabular-nums">{item.time}</Text>
+          </View>
         </View>
       }
     />

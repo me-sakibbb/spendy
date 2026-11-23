@@ -38,6 +38,7 @@ export function useInvalidateLedger() {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgetsAll(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.contacts(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.recurringRules(userId) }),
     ])
 }
 

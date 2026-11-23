@@ -65,4 +65,6 @@ export const queryKeys = {
   loans: (userId: string | undefined) => ['loans', userId] as const,
   loan: (userId: string | undefined, id: string | undefined) =>
     ['loans', userId, 'detail', id] as const,
+  /** Recurring bills & income (F10). */
+  recurringRules: (userId: string | undefined) => ['recurring-rules', userId] as const,
 }

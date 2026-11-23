@@ -11,6 +11,9 @@ import {
   type FeePreset,
   type LoanDirection,
   type Month,
+  type RecurringFreq,
+  type RecurringIntervalUnit,
+  type RecurringMode,
   type TransactionKind,
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
@@ -24,6 +27,7 @@ import {
   type LedgerTransaction,
   type Loan,
   type LoanRepayment,
+  type RecurringRule,
   type Tag,
   type TransferPeer,
 } from './ledger'
@@ -32,7 +36,7 @@ import {
 const TRANSACTION_COLUMNS = `
   id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text,
   realized_pnl_base::text, category_id, occurred_at, note, source, updated_at, deleted_at,
-  group_id, loan_id,
+  group_id, loan_id, recurring_rule_id,
   tags:transaction_tags(deleted_at, tag:tags(id, name, deleted_at))
 `
 
@@ -61,6 +65,7 @@ type ListRow = {
   group_id: string | null
   group_kind?: string | null
   loan_id: string | null
+  recurring_rule_id?: string | null
 }
 
 type DetailRow = ListRow & {
@@ -96,6 +101,7 @@ function toTransaction(
     groupId: row.group_id,
     groupKind: (row.group_kind as TransactionKind | null) ?? null,
     loanId: row.loan_id,
+    recurringRuleId: row.recurring_rule_id ?? null,
     peer,
   }
 }
@@ -859,6 +865,149 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     async resetUserData() {
       const { error } = await supabase.rpc('reset_user_data')
       if (error) throw error
+    },
+
+    async listRecurringRules() {
+      const { data, error } = await supabase
+        .from('recurring_rules')
+        .select(
+          'id, kind, account_id, asset, amount::text, category_id, note, tags, freq, interval_unit, interval_count, by_weekday, by_monthday, next_due_date, mode, remind_days_before, ends_at, remaining_occurrences, paused_at, last_posted_at, last_due_date, occurrence_count, updated_at',
+        )
+        .is('deleted_at', null)
+        .order('next_due_date', { ascending: true })
+        .order('created_at', { ascending: true })
+      if (error) throw error
+
+      type RuleRow = {
+        id: string
+        kind: string
+        account_id: string
+        asset: string
+        amount: string
+        category_id: string
+        note: string
+        tags: string[] | null
+        freq: string
+        interval_unit: string
+        interval_count: number
+        by_weekday: number[] | null
+        by_monthday: number | null
+        next_due_date: string
+        mode: string
+        remind_days_before: number
+        ends_at: string | null
+        remaining_occurrences: number | null
+        paused_at: string | null
+        last_posted_at: string | null
+        last_due_date: string | null
+        occurrence_count: number
+        updated_at: string
+      }
+
+      return ((data ?? []) as unknown as RuleRow[]).map(
+        (row): RecurringRule => ({
+          id: row.id,
+          kind: row.kind as EntryKind,
+          accountId: row.account_id,
+          asset: row.asset,
+          amount: BigInt(row.amount),
+          categoryId: row.category_id,
+          note: row.note,
+          tags: row.tags ?? [],
+          freq: row.freq as RecurringFreq,
+          intervalUnit: row.interval_unit as RecurringIntervalUnit,
+          intervalCount: row.interval_count,
+          byWeekday: row.by_weekday,
+          byMonthday: row.by_monthday,
+          nextDueDate: row.next_due_date as DayKey,
+          mode: row.mode as RecurringMode,
+          remindDaysBefore: row.remind_days_before,
+          endsAt: (row.ends_at as DayKey | null) ?? null,
+          remainingOccurrences: row.remaining_occurrences,
+          pausedAt: row.paused_at,
+          lastPostedAt: row.last_posted_at,
+          lastDueDate: (row.last_due_date as DayKey | null) ?? null,
+          occurrenceCount: row.occurrence_count,
+          updatedAt: row.updated_at,
+        }),
+      )
+    },
+
+    async saveRecurringRule(draft) {
+      const { data, error } = await supabase.rpc('upsert_recurring_rule', {
+        p_id: draft.id,
+        p_kind: draft.kind,
+        p_account_id: draft.accountId,
+        p_amount: draft.amount.toString(),
+        p_category_id: draft.categoryId,
+        p_note: draft.note,
+        p_tags: draft.tags,
+        p_freq: draft.freq,
+        p_interval_unit: draft.intervalUnit,
+        p_interval_count: draft.intervalCount,
+        p_by_weekday: draft.byWeekday as number[],
+        p_by_monthday: draft.byMonthday as number,
+        p_next_due_date: draft.nextDueDate,
+        p_mode: draft.mode,
+        p_remind_days_before: draft.remindDaysBefore,
+        p_ends_at: draft.endsAt as string,
+        p_remaining_occurrences: draft.remainingOccurrences as number,
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteRecurringRule(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_recurring_rule', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreRecurringRule(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_recurring_rule', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async setRecurringRulePaused(id, paused, updatedAt) {
+      const { data, error } = await supabase.rpc('set_recurring_rule_paused', {
+        p_id: id,
+        p_paused: paused,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async confirmRecurringOccurrence(draft) {
+      const { data, error } = await supabase.rpc('confirm_recurring_occurrence', {
+        p_rule_id: draft.ruleId,
+        p_tx_id: draft.txId,
+        p_amount: draft.amount.toString(),
+        p_account_id: draft.accountId,
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note,
+        p_updated_at: draft.updatedAt,
+        p_rate_to_base: draft.rateToBase ?? undefined,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async skipRecurringOccurrence(ruleId, updatedAt) {
+      const { data, error } = await supabase.rpc('skip_recurring_occurrence', {
+        p_rule_id: ruleId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
     },
   }
 }
