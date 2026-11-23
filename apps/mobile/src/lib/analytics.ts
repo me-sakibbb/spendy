@@ -91,3 +91,83 @@ export const mobileAnalytics: Analytics = {
     void Storage.setItemAsync(DISTINCT_ID_KEY, anonDistinctId).catch(() => undefined)
   },
 }
+
+/**
+ * Captures a JS or React render exception as a PostHog `$exception` event so it appears in
+ * PostHog Error Tracking alongside Web errors. Never includes financial values or notes.
+ */
+export function captureMobileException(
+  error: unknown,
+  options?: { handled?: boolean; isFatal?: boolean; componentStack?: string },
+) {
+  if (!projectToken) return
+  const err = error instanceof Error ? error : new Error(String(error))
+  const name = err.name || 'Error'
+  const message = err.message || 'Unknown error'
+  const stack = err.stack ?? ''
+  const handled = options?.handled ?? true
+
+  void (async () => {
+    try {
+      const distinctId = await getDistinctId()
+      await fetch(`${host}/capture/`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          api_key: projectToken,
+          event: '$exception',
+          distinct_id: distinctId,
+          properties: {
+            $lib: 'spendy-mobile',
+            platform: Platform.OS,
+            app_version: Constants.expoConfig?.version ?? 'unknown',
+            $exception_type: name,
+            $exception_message: message,
+            $exception_stack_trace_raw: stack,
+            $exception_handled: handled,
+            $exception_list: [
+              {
+                type: name,
+                value: message,
+                mechanism: {
+                  handled,
+                  synthetic: false,
+                  type: options?.componentStack ? 'react_error_boundary' : 'onerror',
+                },
+              },
+            ],
+            ...(options?.isFatal !== undefined ? { is_fatal: options.isFatal } : {}),
+            ...(options?.componentStack
+              ? { component_stack: options.componentStack.slice(0, 2000) }
+              : {}),
+          },
+          timestamp: new Date().toISOString(),
+        }),
+      })
+    } catch {
+      // Best-effort only.
+    }
+  })()
+}
+
+type GlobalErrorHandler = (error: unknown, isFatal?: boolean) => void
+type RnErrorUtils = {
+  getGlobalHandler?: () => GlobalErrorHandler | undefined
+  setGlobalHandler?: (handler: GlobalErrorHandler) => void
+}
+
+let errorHandlerInstalled = false
+
+/** Hooks React Native's global ErrorUtils handler once so uncaught JS errors reach PostHog. */
+export function installMobileErrorTracking() {
+  if (errorHandlerInstalled || !projectToken) return
+  const errorUtils = (globalThis as unknown as { ErrorUtils?: RnErrorUtils }).ErrorUtils
+  if (!errorUtils?.setGlobalHandler) return
+
+  errorHandlerInstalled = true
+  const previous = errorUtils.getGlobalHandler?.()
+  errorUtils.setGlobalHandler((error, isFatal) => {
+    captureMobileException(error, { handled: false, isFatal: Boolean(isFatal) })
+    previous?.(error, isFatal)
+  })
+}

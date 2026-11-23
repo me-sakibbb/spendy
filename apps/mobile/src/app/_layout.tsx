@@ -12,10 +12,14 @@ import { getRandomBytes } from 'expo-crypto'
 import { Stack, usePathname } from 'expo-router'
 import Storage from 'expo-sqlite/kv-store'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect, useRef } from 'react'
+import { Component, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react'
 
 import { UpdatePrompt } from '../components/update-prompt'
-import { mobileAnalytics } from '../lib/analytics'
+import {
+  captureMobileException,
+  installMobileErrorTracking,
+  mobileAnalytics,
+} from '../lib/analytics'
 import { readPhoneContacts } from '../lib/contacts'
 import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
@@ -30,9 +34,36 @@ const deviceStorage: DeviceStorage = {
   },
 }
 
+/** Captures uncaught React render errors and reports them to PostHog Error Tracking. */
+class MobileErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  override state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    captureMobileException(error, {
+      handled: false,
+      componentStack: info.componentStack ?? undefined,
+    })
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return <LoadErrorView onRetry={() => this.setState({ hasError: false })} />
+    }
+    return this.props.children
+  }
+}
+
 export default function RootLayout() {
   const identifiedUserId = useRef<string | null>(null)
   const pathname = usePathname()
+
+  useEffect(() => {
+    installMobileErrorTracking()
+  }, [])
 
   useEffect(() => {
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
@@ -73,7 +104,9 @@ export default function RootLayout() {
       analytics={mobileAnalytics}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}
     >
-      <RootNavigator />
+      <MobileErrorBoundary>
+        <RootNavigator />
+      </MobileErrorBoundary>
       <UpdatePrompt />
       <StatusBar style="auto" />
     </SpendyProvider>

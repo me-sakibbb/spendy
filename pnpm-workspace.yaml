@@ -7,6 +7,7 @@ nodeLinker: hoisted
 
 allowBuilds:
   '@parcel/watcher': false
+  '@posthog/cli': true
   core-js: false
   sharp: false
   unrs-resolver: false

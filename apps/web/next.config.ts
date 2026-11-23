@@ -1,3 +1,4 @@
+import { withPostHogConfig } from '@posthog/nextjs-config'
 import type { NextConfig } from 'next'
 import path from 'node:path'
 
@@ -38,4 +39,17 @@ const nextConfig: NextConfig = {
   },
 }
 
-export default nextConfig
+const posthogApiKey = process.env.POSTHOG_API_KEY
+const posthogEnvId = process.env.POSTHOG_ENV_ID
+
+export default posthogApiKey && posthogEnvId
+  ? withPostHogConfig(nextConfig, {
+      personalApiKey: posthogApiKey,
+      envId: posthogEnvId,
+      host: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
+      sourcemaps: {
+        enabled: true,
+        project: 'spendy-web',
+      },
+    })
+  : nextConfig

@@ -15,6 +15,7 @@
     "@opentelemetry/exporter-logs-otlp-http": "^0.301.2",
     "@opentelemetry/resources": "^3.1.1",
     "@opentelemetry/sdk-logs": "^3.1.1",
+    "@posthog/nextjs-config": "^1.12.2",
     "@spendy/app": "workspace:*",
     "@spendy/core": "workspace:*",
     "@spendy/supabase": "workspace:*",
