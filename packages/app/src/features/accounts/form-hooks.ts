@@ -19,7 +19,7 @@ import { useZodForm } from '../../lib/use-zod-form'
 import { useSupabase } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useAssetTemplates, type AssetTemplate } from '../catalog/hooks'
-import { useInvalidateAccounts, type Account } from './hooks'
+import { useAssets, useInvalidateAccounts, type Account } from './hooks'
 
 /** Add account (F4, F7): pick a catalog template or Custom, then fill in the details. */
 export function useAddAccount() {
@@ -41,19 +41,25 @@ export function useAddAccount() {
 
   const templateId = form.watch('templateId')
   const template = templates.data?.find((t) => t.id === templateId)
+  const canPickCurrency = Boolean(
+    template && (template.type === 'virtual_card' || template.type === 'stock_broker'),
+  )
   const customAsset = form.watch('asset')
-  // A template fixes the currency; custom accounts pick BDT or USD.
-  const currency = template
-    ? template.asset
-    : { code: customAsset, scale: FIAT_CURRENCIES[customAsset].scale }
+  // Most templates fix the currency; Virtual card, Stocks and Custom accounts let you pick BDT or USD.
+  const currency =
+    template && !canPickCurrency
+      ? template.asset
+      : { code: customAsset, scale: FIAT_CURRENCIES[customAsset].scale }
 
   /** `null` picks Custom. */
   function pick(next: AssetTemplate | null) {
     const name = nextAccountName(form.getValues('name'), template?.name ?? '', next?.name ?? '')
+    const defaultFiat = next?.default_asset === 'USD' ? 'USD' : 'BDT'
     form.reset({
       ...form.getValues(),
       templateId: next?.id ?? null,
       name,
+      asset: next ? defaultFiat : form.getValues('asset'),
       icon: next?.icon ?? 'wallet',
       color: next?.color ?? ACCOUNT_COLORS[0],
     })
@@ -75,7 +81,11 @@ export function useAddAccount() {
         p_icon: values.icon,
         p_color: values.color,
         p_opening_balance: openingBalance.toString(),
-        ...(values.templateId ? {} : { p_type: values.type, p_asset: values.asset }),
+        ...(values.templateId
+          ? canPickCurrency
+            ? { p_asset: values.asset }
+            : {}
+          : { p_type: values.type, p_asset: values.asset }),
       })
       if (error) throw error
       return data
@@ -102,6 +112,7 @@ export function useAddAccount() {
     templates,
     template,
     isCustom: step === 'details' && !template,
+    canPickCurrency: step === 'details' && canPickCurrency,
     currency,
     pick,
     form,
@@ -152,21 +163,32 @@ export function useEditAccount(account: Account) {
   }
 }
 
-/** Reconcile (F5): set the real balance; the difference is saved as one adjustment entry. */
-export function useReconcileAccount(account: Account) {
+/** Reconcile (F5, F33): set the real balance for the account (or one coin on a crypto exchange). */
+export function useReconcileAccount(account: Account, assetCode?: string) {
   const supabase = useSupabase()
   const router = useAppRouter()
   const invalidate = useInvalidateAccounts()
+  const assets = useAssets()
   const form = useZodForm(reconcileSchema, { actualBalance: '', note: '' })
 
-  const actual = parseAmount(form.watch('actualBalance') || '', account.scale)
-  const difference = actual === null ? null : actual - account.balance
+  const targetAsset =
+    assetCode && (account.type === 'crypto_exchange' || account.type === 'stock_broker')
+      ? assetCode
+      : account.asset
+  const holding = account.holdings.find((h) => h.asset === targetAsset)
+  const assetMeta = assets.data?.byCode.get(targetAsset)
+  const targetScale = holding?.scale ?? assetMeta?.scale ?? account.scale
+  const currentBalance = holding?.balance ?? (targetAsset === account.asset ? account.balance : 0n)
+  const currentBalanceLabel = formatMoney(currentBalance, targetAsset, targetScale)
+
+  const actual = parseAmount(form.watch('actualBalance') || '', targetScale)
+  const difference = actual === null ? null : actual - currentBalance
   const differenceLabel =
     difference === null
       ? null
       : difference === 0n
         ? 'Matches the current balance. Nothing to change.'
-        : `${difference > 0n ? '+' : ''}${formatMoney(difference, account.asset, account.scale)} adjustment`
+        : `${difference > 0n ? '+' : ''}${formatMoney(difference, targetAsset, targetScale)} adjustment`
 
   const reconcile = useMutation({
     mutationFn: async ({ amount, note }: { amount: bigint; note: string }) => {
@@ -174,6 +196,7 @@ export function useReconcileAccount(account: Account) {
         p_account_id: account.id,
         p_actual_balance: amount.toString(),
         p_note: note,
+        p_asset: targetAsset,
       })
       if (error) throw error
     },
@@ -185,9 +208,9 @@ export function useReconcileAccount(account: Account) {
 
   const submit = () =>
     void form.handleSubmit((values) => {
-      const amount = parseAmount(values.actualBalance, account.scale)
+      const amount = parseAmount(values.actualBalance, targetScale)
       if (amount === null) {
-        form.setError('actualBalance', { message: `Use at most ${account.scale} decimal places` })
+        form.setError('actualBalance', { message: `Use at most ${targetScale} decimal places` })
         return
       }
       reconcile.mutate({ amount, note: values.note })
@@ -195,6 +218,8 @@ export function useReconcileAccount(account: Account) {
 
   return {
     form,
+    targetAsset,
+    currentBalanceLabel,
     differenceLabel,
     submit,
     isSubmitting: reconcile.isPending,

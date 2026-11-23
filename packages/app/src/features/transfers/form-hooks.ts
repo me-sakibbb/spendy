@@ -1,5 +1,6 @@
 import {
   applyAmountKey,
+  baseRate,
   dayKey,
   formatDayHeading,
   formatMoney,
@@ -18,12 +19,13 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
+import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { Transfer, TransferDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
-import { useAccounts, type Account } from '../accounts/hooks'
+import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useInvalidateLedger, useQuickAddDefaults } from '../transactions/hooks'
 import { useDeleteTransfer, useFeePresets } from './hooks'
@@ -84,6 +86,7 @@ export function useTransferEditor(existing: Transfer | null) {
   const { randomBytes } = useServices()
   const invalidate = useInvalidateLedger()
   const accounts = useAccounts()
+  const rates = useRates()
   const presets = useFeePresets()
   const defaults = useQuickAddDefaults()
   const deletion = useDeleteTransfer()
@@ -108,8 +111,23 @@ export function useTransferEditor(existing: Transfer | null) {
   const to = accountOptions.find((a) => a.id === toAccountId)
   const fromScale = from?.scale ?? 2
   const fromAsset = from?.asset ?? 'BDT'
+  const toAsset = to?.asset ?? 'BDT'
   const crossCurrency = Boolean(from && to && from.asset !== to.asset)
   const activeTarget: AmountTarget = target === 'received' && !crossCurrency ? 'amount' : target
+
+  const fromLiveRate = rates.data ? baseRate(fromAsset, rates.data) : null
+  const toLiveRate = rates.data ? baseRate(toAsset, rates.data) : null
+  const fromFx = useFxRateOverride({
+    asset: fromAsset,
+    liveRate: fromLiveRate,
+    initialRate: existing && existing.out.asset === fromAsset ? existing.out.rateToBase : null,
+  })
+  const toFx = useFxRateOverride({
+    asset: toAsset,
+    liveRate: toLiveRate,
+    initialRate: existing && existing.in.asset === toAsset ? existing.in.rateToBase : null,
+  })
+  const sameForeignAsset = Boolean(from && to && fromAsset === toAsset && fromFx.isForeign)
 
   // New transfers start from the last used account.
   useEffect(() => {
@@ -219,6 +237,8 @@ export function useTransferEditor(existing: Transfer | null) {
         receivedAmount: received,
         fee: feeMinor,
         feeNote: feeChoice.type === 'preset' && preset ? preset.name : null,
+        fromRate: fromFx.rateForSubmit,
+        toRate: sameForeignAsset ? fromFx.rateForSubmit : toFx.rateForSubmit,
         occurredAt: values.occurredAt.toISOString(),
         note: values.note,
         // Edits keep the legs' original source; the RPC only sets it on insert.
@@ -255,6 +275,11 @@ export function useTransferEditor(existing: Transfer | null) {
     receivedLabel: formatTypedAmount(receivedAmount, to?.asset ?? 'BDT'),
     feeLabel,
     rateLabel,
+    fromFx,
+    toFx,
+    sameForeignAsset,
+    sentMinor,
+    receivedMinor,
     pressKey: (key: AmountKey) => {
       const validate = { shouldValidate: form.formState.isSubmitted }
       if (activeTarget === 'received') {

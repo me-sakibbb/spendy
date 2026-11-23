@@ -105,6 +105,19 @@ export function multiplyRates(a: string, b: string): string {
 
 const CURRENCY_SYMBOLS: Record<string, string> = { BDT: '৳', USD: '$' }
 
+/** Strips market prefixes like "US:AAPL" -> "AAPL" or "DSE:GP" -> "GP" for clean display. */
+export function displayAssetCode(asset: string): string {
+  const colon = asset.indexOf(':')
+  return colon >= 0 ? asset.slice(colon + 1) : asset
+}
+
+/** Extracts stock market prefix when present ("US:AAPL" -> "US", "DSE:GP" -> "DSE"). */
+export function assetMarket(asset: string): 'US' | 'DSE' | null {
+  if (asset.startsWith('US:')) return 'US'
+  if (asset.startsWith('DSE:')) return 'DSE'
+  return null
+}
+
 /** "1250000" -> "12,50,000" (BDT, lakh/crore) or "1,250,000" (everything else). */
 function groupDigits(whole: string, lakh: boolean) {
   if (!lakh) return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -114,18 +127,23 @@ function groupDigits(whole: string, lakh: boolean) {
 }
 
 /**
- * Formats minor units for display: "৳12,50,000.50", "$1,250.00", "0.0015 BTC".
- * BDT uses lakh/crore grouping; fiat keeps every decimal, crypto drops trailing zeros
- * (keeping at least 2).
+ * Formats minor units for display: "৳12,50,000.50", "$1,250.00", "0.0015 BTC", "10 AAPL".
+ * BDT uses lakh/crore grouping; fiat keeps every decimal, stocks drop trailing zeros cleanly,
+ * and crypto drops trailing zeros (keeping at least 2).
  */
 export function formatMoney(amount: bigint, asset: string, scale: number): string {
   const plain = formatMinorUnits(amount < 0n ? -amount : amount, scale)
   const [whole = '0', rawFraction = ''] = plain.split('.')
   const symbol = CURRENCY_SYMBOLS[asset]
-  const fraction = symbol ? rawFraction : rawFraction.replace(/0+$/, '').padEnd(2, '0')
+  const isStock = assetMarket(asset) !== null
+  const fraction = symbol
+    ? rawFraction
+    : isStock
+      ? rawFraction.replace(/0+$/, '')
+      : rawFraction.replace(/0+$/, '').padEnd(2, '0')
   const number = `${groupDigits(whole, asset === 'BDT')}${fraction ? `.${fraction}` : ''}`
   const sign = amount < 0n ? '-' : ''
-  return symbol ? `${sign}${symbol}${number}` : `${sign}${number} ${asset}`
+  return symbol ? `${sign}${symbol}${number}` : `${sign}${number} ${displayAssetCode(asset)}`
 }
 
 /** A key on the quick add amount keypad. */
@@ -159,7 +177,7 @@ export function formatTypedAmount(input: string, asset: string): string {
   const grouped = groupDigits(whole || '0', asset === 'BDT')
   const number = fraction === undefined ? grouped : `${grouped}.${fraction}`
   const symbol = CURRENCY_SYMBOLS[asset]
-  return symbol ? `${symbol}${number}` : `${number} ${asset}`
+  return symbol ? `${symbol}${number}` : `${number} ${displayAssetCode(asset)}`
 }
 
 /** Minor units as an editable typed amount without trailing zeros: 125050n at 2 -> "1250.5". */

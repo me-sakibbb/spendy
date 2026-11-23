@@ -44,7 +44,15 @@ export function isTransferKind(kind: string): kind is TransferKind {
   return (TRANSFER_KINDS as readonly string[]).includes(kind)
 }
 
-/** What the user picks in the Add screen's type control and the Activity type filter. */
+/** Legs written together by upsert_trade (F36), sharing one `group_id`. */
+export const TRADE_KINDS = ['trade_out', 'trade_in'] as const
+export type TradeKind = (typeof TRADE_KINDS)[number]
+
+export function isTradeKind(kind: string): kind is TradeKind {
+  return (TRADE_KINDS as readonly string[]).includes(kind)
+}
+
+/** What the user picks in the Add screen's type control (F8, F16). */
 export const ACTIVITY_KINDS = ['expense', 'income', 'transfer'] as const
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number]
 
@@ -53,14 +61,24 @@ export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
   transfer: 'Transfer',
 }
 
+/** Type filter options on the Activity Filters screen (includes Crypto trades, F36). */
+export const ACTIVITY_FILTER_KINDS = ['expense', 'income', 'transfer', 'trade'] as const
+export type ActivityFilterKind = (typeof ACTIVITY_FILTER_KINDS)[number]
+
+export const ACTIVITY_FILTER_KIND_LABELS: Record<ActivityFilterKind, string> = {
+  ...ACTIVITY_KIND_LABELS,
+  trade: 'Trade',
+}
+
 /**
  * Ledger kinds behind each Activity type filter. Fees are spending (system-design 4.4), so
  * they show under Expense.
  */
-export const ACTIVITY_KIND_LEDGER_KINDS: Record<ActivityKind, readonly TransactionKind[]> = {
+export const ACTIVITY_KIND_LEDGER_KINDS: Record<ActivityFilterKind, readonly TransactionKind[]> = {
   expense: ['expense', 'fee'],
   income: ['income'],
   transfer: ['transfer_out', 'transfer_in'],
+  trade: ['trade_out', 'trade_in'],
 }
 
 /** Ledger amounts are signed: expenses take money out of the account (system-design 4.4). */

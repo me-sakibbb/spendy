@@ -30,8 +30,9 @@ import {
 
 // Money columns are cast to text so bigint never passes through a JS number (T1).
 const TRANSACTION_COLUMNS = `
-  id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text, category_id,
-  occurred_at, note, source, updated_at, deleted_at, group_id, loan_id,
+  id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text,
+  realized_pnl_base::text, category_id, occurred_at, note, source, updated_at, deleted_at,
+  group_id, loan_id,
   tags:transaction_tags(deleted_at, tag:tags(id, name, deleted_at))
 `
 
@@ -51,6 +52,7 @@ type ListRow = {
   amount: string
   base_amount: string
   rate_to_base: string | null
+  realized_pnl_base: string | null
   category_id: string | null
   occurred_at: string
   note: string | null
@@ -82,6 +84,7 @@ function toTransaction(
     amount: BigInt(row.amount),
     baseAmount: BigInt(row.base_amount),
     rateToBase: row.rate_to_base,
+    realizedPnlBase: row.realized_pnl_base !== null ? BigInt(row.realized_pnl_base) : null,
     categoryId: row.category_id,
     occurredAt: row.occurred_at,
     note: row.note,
@@ -292,6 +295,8 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_note: draft.note,
         p_updated_at: draft.updatedAt,
         p_fee_note: draft.feeNote ?? undefined,
+        p_from_rate: draft.fromRate ?? undefined,
+        p_to_rate: draft.toRate ?? undefined,
         p_source: draft.source,
       })
       if (error) throw error
@@ -309,6 +314,67 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
 
     async restoreTransfer(groupId, updatedAt) {
       const { data, error } = await supabase.rpc('restore_transfer', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async getTrade(groupId) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select(TRANSACTION_COLUMNS)
+        .eq('group_id', groupId)
+        .in('kind', ['trade_out', 'trade_in', 'fee'])
+      if (error) throw error
+      const legs = data.map(fromDetailRow)
+      const out = legs.find((l) => l.kind === 'trade_out')
+      const inLeg = legs.find((l) => l.kind === 'trade_in')
+      if (!out || !inLeg) return null
+      return {
+        groupId,
+        out,
+        in: inLeg,
+        fee: legs.find((l) => l.kind === 'fee' && !l.deleted) ?? null,
+      }
+    },
+
+    async saveTrade(draft) {
+      const { data, error } = await supabase.rpc('upsert_trade', {
+        p_group_id: draft.groupId,
+        p_out_id: draft.outId,
+        p_in_id: draft.inId,
+        p_fee_id: draft.feeId,
+        p_from_account_id: draft.fromAccountId,
+        p_from_asset: draft.fromAsset,
+        p_to_account_id: draft.toAccountId,
+        p_to_asset: draft.toAsset,
+        p_amount: draft.amount.toString(),
+        p_received_amount: draft.receivedAmount.toString(),
+        p_fee_amount: draft.fee.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note,
+        p_updated_at: draft.updatedAt,
+        p_from_rate: draft.fromRate ?? undefined,
+        p_to_rate: draft.toRate ?? undefined,
+        p_source: draft.source,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteTrade(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_trade', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreTrade(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_trade', {
         p_group_id: groupId,
         p_updated_at: updatedAt,
       })

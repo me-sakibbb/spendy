@@ -29,8 +29,18 @@ describe('accountFormSchema', () => {
     expect(accountFormSchema.parse(custom).name).toBe('Savings')
   })
 
-  it('rejects crypto exchanges, crypto assets and bad colors for custom accounts', () => {
+  it('accepts virtual_card and transit_card as custom account types', () => {
+    expect(
+      accountFormSchema.safeParse({ ...custom, type: 'virtual_card', asset: 'USD' }).success,
+    ).toBe(true)
+    expect(
+      accountFormSchema.safeParse({ ...custom, type: 'transit_card', asset: 'BDT' }).success,
+    ).toBe(true)
+  })
+
+  it('rejects crypto exchanges, stock brokers, crypto assets and bad colors for custom accounts', () => {
     expect(accountFormSchema.safeParse({ ...custom, type: 'crypto_exchange' }).success).toBe(false)
+    expect(accountFormSchema.safeParse({ ...custom, type: 'stock_broker' }).success).toBe(false)
     expect(accountFormSchema.safeParse({ ...custom, asset: 'USDT' }).success).toBe(false)
     expect(accountFormSchema.safeParse({ ...custom, color: 'red' }).success).toBe(false)
   })

@@ -1,23 +1,42 @@
 import { BASE_CURRENCY, FIAT_CURRENCIES } from './constants'
 import { convertMinor, multiplyRates } from './money'
 
-/** Latest cached rates: USD/BDT and each coin's USDT price, as exact decimal strings. */
+/** One cached stock quote in its native market currency (USD for US, BDT for DSE). */
+export type StockPriceQuote = {
+  price: string
+  currency: 'USD' | 'BDT'
+}
+
+/** Latest cached rates: USD/BDT, Binance USDT/BDT, crypto USDT prices and stock prices. */
 export type Rates = {
   usdBdt: string | null
-  /** Keyed by asset code, e.g. { BTC: '65000.5' }. */
+  /** Binance BDT_USD rate for crypto valuation; falls back to `usdBdt` when absent. */
+  usdtBdt?: string | null
+  /** Keyed by crypto asset code, e.g. { BTC: '65000.5' }. */
   pricesUsdt: Record<string, string>
+  /** Keyed by stock asset code, e.g. { 'US:AAPL': { price: '342.56', currency: 'USD' } }. */
+  stockPrices?: Record<string, StockPriceQuote>
 }
 
 /**
  * BDT per one major unit of `asset`, or null when no rate is cached yet.
- * USDT counts as 1 USD (decision 2026-10-25). Mirrors `public.base_rate` in SQL.
+ * USD uses `usdBdt` (open.er-api.com); USDT and crypto coins use Binance's `usdtBdt` rate
+ * (falling back to `usdBdt`); DSE stocks are directly in BDT and US stocks multiply by `usdBdt`.
+ * Mirrors `public.base_rate` in SQL.
  */
 export function baseRate(asset: string, rates: Rates): string | null {
   if (asset === BASE_CURRENCY) return '1'
-  if (!rates.usdBdt) return null
-  if (asset === 'USD' || asset === 'USDT') return rates.usdBdt
+  if (asset === 'USD') return rates.usdBdt
+  const stock = rates.stockPrices?.[asset]
+  if (stock) {
+    if (stock.currency === 'BDT') return stock.price
+    return rates.usdBdt ? multiplyRates(stock.price, rates.usdBdt) : null
+  }
+  const cryptoBdt = rates.usdtBdt ?? rates.usdBdt
+  if (!cryptoBdt) return null
+  if (asset === 'USDT') return cryptoBdt
   const price = rates.pricesUsdt[asset]
-  return price ? multiplyRates(price, rates.usdBdt) : null
+  return price ? multiplyRates(price, cryptoBdt) : null
 }
 
 /** Minor units of `asset` -> BDT poisha at the latest rate; null when the rate is missing. */
@@ -31,6 +50,8 @@ export type Holding = {
   asset: string
   scale: number
   balance: bigint
+  /** Average-cost basis in BDT poisha (F34, populated for crypto holdings). */
+  costBase?: bigint
   /** False for archived accounts and accounts excluded from net worth. */
   counted: boolean
 }

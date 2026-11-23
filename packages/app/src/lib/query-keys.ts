@@ -7,9 +7,12 @@ export const queryKeys = {
   profile: (userId: string | undefined) => ['profile', userId] as const,
   isAdmin: (accessToken: string | undefined) => ['auth', 'is-admin', accessToken] as const,
   accounts: (userId: string | undefined) => ['accounts', userId] as const,
+  assets: ['assets'] as const,
   assetTemplates: ['asset-templates'] as const,
   feePresets: ['fee-presets'] as const,
   rates: ['rates'] as const,
+  binanceCoins: ['markets', 'binance'] as const,
+  stockSearch: (market: string, query: string) => ['markets', 'stocks', market, query] as const,
   preferencesDraft: ['preferences-draft'] as const,
   /** Device-only Home setting (hide amounts), per device not per user. */
   hideAmounts: ['device', 'hideAmounts'] as const,
@@ -32,6 +35,8 @@ export const queryKeys = {
     ['transactions', userId, 'detail', id] as const,
   transfer: (userId: string | undefined, groupId: string | undefined) =>
     ['transactions', userId, 'transfer', groupId] as const,
+  trade: (userId: string | undefined, groupId: string | undefined) =>
+    ['transactions', userId, 'trade', groupId] as const,
   /** Prefix of every budget, spending total and rollover query (F18-F22). */
   budgetsAll: (userId: string | undefined) => ['budgets', userId] as const,
   budgets: (userId: string | undefined, month: Month) =>

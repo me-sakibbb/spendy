@@ -12,31 +12,6 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.18"
   }
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
-  }
   public: {
     Tables: {
       account_balances: {
@@ -220,21 +195,27 @@ export type Database = {
           binance_symbol: string | null
           code: string
           kind: string
+          market_symbol: string | null
           name: string
+          quote_currency: string | null
           scale: number
         }
         Insert: {
           binance_symbol?: string | null
           code: string
           kind: string
+          market_symbol?: string | null
           name: string
+          quote_currency?: string | null
           scale: number
         }
         Update: {
           binance_symbol?: string | null
           code?: string
           kind?: string
+          market_symbol?: string | null
           name?: string
+          quote_currency?: string | null
           scale?: number
         }
         Relationships: []
@@ -897,6 +878,27 @@ export type Database = {
           },
         ]
       }
+      stock_prices: {
+        Row: {
+          currency: string
+          fetched_at: string
+          price: number
+          symbol: string
+        }
+        Insert: {
+          currency: string
+          fetched_at?: string
+          price: number
+          symbol: string
+        }
+        Update: {
+          currency?: string
+          fetched_at?: string
+          price?: number
+          symbol?: string
+        }
+        Relationships: []
+      }
       tags: {
         Row: {
           created_at: string
@@ -989,6 +991,7 @@ export type Database = {
           note: string | null
           occurred_at: string
           rate_to_base: number | null
+          realized_pnl_base: number | null
           server_seq: number
           source: string
           updated_at: string
@@ -1010,6 +1013,7 @@ export type Database = {
           note?: string | null
           occurred_at?: string
           rate_to_base?: number | null
+          realized_pnl_base?: number | null
           server_seq: number
           source?: string
           updated_at?: string
@@ -1031,6 +1035,7 @@ export type Database = {
           note?: string | null
           occurred_at?: string
           rate_to_base?: number | null
+          realized_pnl_base?: number | null
           server_seq?: number
           source?: string
           updated_at?: string
@@ -1181,6 +1186,10 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      delete_trade: {
+        Args: { p_group_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       delete_transaction: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -1232,6 +1241,7 @@ export type Database = {
           peer_amount: string
           peer_asset: string
           rate_to_base: string
+          realized_pnl_base: string
           source: string
           tags: Json
           updated_at: string
@@ -1248,11 +1258,17 @@ export type Database = {
           kind: string
         }[]
       }
+      recompute_crypto_cost_basis: {
+        Args: { p_account_id: string; p_asset: string }
+        Returns: undefined
+      }
       reconcile_account: {
         Args: {
           p_account_id: string
           p_actual_balance: string
+          p_asset?: string
           p_note?: string
+          p_rate_to_base?: string
         }
         Returns: undefined
       }
@@ -1279,6 +1295,10 @@ export type Database = {
       }
       restore_repayment: {
         Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_trade: {
+        Args: { p_group_id: string; p_updated_at: string }
         Returns: boolean
       }
       restore_transaction: {
@@ -1352,6 +1372,28 @@ export type Database = {
           p_occurred_at: string
           p_rate_to_base?: string
           p_source?: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
+      upsert_trade: {
+        Args: {
+          p_amount: string
+          p_fee_amount: string
+          p_fee_id: string
+          p_from_account_id: string
+          p_from_asset: string
+          p_from_rate?: string
+          p_group_id: string
+          p_in_id: string
+          p_note: string
+          p_occurred_at: string
+          p_out_id: string
+          p_received_amount: string
+          p_source?: string
+          p_to_account_id: string
+          p_to_asset: string
+          p_to_rate?: string
           p_updated_at: string
         }
         Returns: boolean
@@ -1529,9 +1571,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },

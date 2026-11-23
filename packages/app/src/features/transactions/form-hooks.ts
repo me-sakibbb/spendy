@@ -1,5 +1,6 @@
 import {
   applyAmountKey,
+  baseRate,
   dayKey,
   ENTRY_KIND_LABELS,
   ENTRY_KINDS,
@@ -19,12 +20,13 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { LedgerTransaction, TransactionDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
-import { useAccounts, type Account } from '../accounts/hooks'
+import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
@@ -85,6 +87,7 @@ export function useTransactionEditor(
   const { randomBytes } = useServices()
   const invalidate = useInvalidateLedger()
   const accounts = useAccounts()
+  const rates = useRates()
   const categories = useCategories()
   const defaults = useQuickAddDefaults()
   const deletion = useDeleteTransaction()
@@ -115,6 +118,14 @@ export function useTransactionEditor(
     [accounts.data, existing?.accountId],
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
+  const asset = account?.asset ?? 'BDT'
+  const liveRate = rates.data ? baseRate(asset, rates.data) : null
+  const fx = useFxRateOverride({
+    asset,
+    liveRate,
+    initialRate: existing && existing.asset === asset ? existing.rateToBase : null,
+  })
+  const parsedAmountMinor = parseAmount(amount, account?.scale ?? 2)
 
   // New entries start on the last used account, else the first one.
   useEffect(() => {
@@ -196,7 +207,7 @@ export function useTransactionEditor(
           occurredAt: values.occurredAt.toISOString(),
           note: values.note,
           tags: values.tags,
-          rateToBase: null,
+          rateToBase: fx.rateForSubmit,
           // Edits keep the row's original source; the RPC only sets it on insert.
           source: 'manual',
           updatedAt: new Date().toISOString(),
@@ -216,6 +227,9 @@ export function useTransactionEditor(
       }
     },
     amountLabel: formatTypedAmount(amount, account?.asset ?? 'BDT'),
+    parsedAmountMinor,
+    accountScale: account?.scale ?? 2,
+    fx,
     pressKey: (key: AmountKey) =>
       form.setValue('amount', applyAmountKey(amount, key, account?.scale ?? 2), {
         shouldValidate: form.formState.isSubmitted,

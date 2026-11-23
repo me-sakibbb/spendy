@@ -16,6 +16,7 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 
+import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { LoanRepayment } from '../../data/ledger'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
@@ -88,6 +89,11 @@ export function useLoanEditor({
   const scale =
     selectedAccount?.scale ??
     (currencyCode === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale)
+  const fx = useFxRateOverride({
+    asset: currencyCode,
+    liveRate: currencyCode === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+  })
+  const parsedAmount = parseAmount(form.watch('amount') || '', scale)
 
   const mutation = useMutation({
     mutationFn: async (values: LoanFormValues) => {
@@ -96,7 +102,10 @@ export function useLoanEditor({
 
       const id = loan?.id ?? uuidv7(randomBytes(10))
       const txId = uuidv7(randomBytes(10))
-      const rateToBase = currencyCode === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null)
+      const rateToBase =
+        currencyCode === BASE_CURRENCY
+          ? null
+          : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
 
       await ledger.saveLoan({
         id,
@@ -133,6 +142,9 @@ export function useLoanEditor({
     selectedAccount,
     currencyCode,
     currencySymbol: currencyCode === 'USD' ? '$' : '৳',
+    scale,
+    parsedAmount,
+    fx,
     openedDisplay: `${formatDayHeading(dayKey(openedAt))}, ${formatTime(openedAt)}`,
     dueDisplay: dueAt ? formatDayHeading(dayKey(dueAt)) : 'No due date',
     isLoading: accountsQuery.isPending || contactsQuery.isPending,
@@ -209,13 +221,20 @@ export function useRepaymentEditor({
     return items
   }, [loan.remaining, loan.scale, repayment])
 
+  const fx = useFxRateOverride({
+    asset: loan.asset,
+    liveRate: loan.asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+  })
+  const parsedAmount = parseAmount(form.watch('amount') || '', loan.scale)
+
   const mutation = useMutation({
     mutationFn: async (values: RepaymentFormValues) => {
       const amount = parseAmount(values.amount, loan.scale)
       if (amount === null || amount <= 0n) throw new Error('Enter a valid amount')
 
       const id = repayment?.id ?? uuidv7(randomBytes(10))
-      const rateToBase = loan.asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null)
+      const rateToBase =
+        loan.asset === BASE_CURRENCY ? null : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
 
       await ledger.saveRepayment({
         id,
@@ -245,6 +264,8 @@ export function useRepaymentEditor({
     accounts: matchingAccounts,
     presets,
     currencySymbol: loan.asset === 'USD' ? '$' : '৳',
+    parsedAmount,
+    fx,
     dateDisplay: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
     isSubmitting: mutation.isPending,
     error: serverError,

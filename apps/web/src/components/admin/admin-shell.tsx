@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 
 const NAV_ITEMS = [
   { href: '/admin', label: 'Overview', icon: 'chart-pie', exact: true },
+  { href: '/admin/assets', label: 'Coins & assets', icon: 'coins', exact: false },
   { href: '/admin/templates', label: 'Asset templates', icon: 'wallet', exact: false },
   { href: '/admin/fees', label: 'Fee presets', icon: 'receipt-text', exact: false },
   { href: '/admin/categories', label: 'Default categories', icon: 'tag', exact: false },

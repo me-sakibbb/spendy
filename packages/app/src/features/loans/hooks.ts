@@ -138,7 +138,7 @@ export function useLoans() {
         ...loan,
         contactName: contact?.name ?? 'Unknown contact',
         contactDeleted: contact?.deleted ?? false,
-        accountName: account?.name ?? 'Unknown account',
+        accountName: account?.name ?? 'Deleted account',
         scale,
         ...summary,
         dueState: due.state,
@@ -156,7 +156,7 @@ export function useLoans() {
             : null,
         repaymentViews: loan.repayments.map((r) => ({
           ...r,
-          accountName: accountById.get(r.accountId)?.name ?? 'Unknown account',
+          accountName: accountById.get(r.accountId)?.name ?? 'Deleted account',
           amountLabel: formatMoney(r.amount, r.asset, scale),
           dateLabel: formatDayHeading(dayKey(r.occurredAt)),
         })),

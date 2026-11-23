@@ -1,19 +1,24 @@
 import {
+  assetMarket,
   BASE_CURRENCY,
   dayKey,
+  displayAssetCode,
   ENTRY_KIND_LABELS,
   FIAT_CURRENCIES,
   formatDayHeading,
   formatMoney,
+  formatRate,
   formatTime,
   isEntryKind,
+  isTradeKind,
   isTransferKind,
 } from '@spendy/core'
 import { useMemo, useState } from 'react'
 
 import type { LedgerTransaction } from '../../data/ledger'
-import { useAccounts, type Account } from '../accounts/hooks'
+import { useAccounts, useAssets, type Account } from '../accounts/hooks'
 import { useCategories, type Categories } from '../categories/hooks'
+import { useDeleteTrade } from '../crypto/hooks'
 import { useLoans } from '../loans/hooks'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
@@ -47,7 +52,9 @@ const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
   adjustment: { title: 'Balance adjustment', icon: 'scale' },
   transfer_out: { title: 'Transfer', icon: 'arrow-left-right' },
   transfer_in: { title: 'Transfer', icon: 'arrow-left-right' },
-  fee: { title: 'Transfer fee', icon: 'receipt-text' },
+  trade_out: { title: 'Crypto conversion', icon: 'bitcoin' },
+  trade_in: { title: 'Crypto conversion', icon: 'bitcoin' },
+  fee: { title: 'Fee', icon: 'receipt-text' },
   loan_out: { title: 'Loan lent', icon: 'arrow-up-right' },
   loan_in: { title: 'Loan borrowed', icon: 'arrow-down-left' },
   repay_in: { title: 'Repayment received', icon: 'hand-coins' },
@@ -58,34 +65,61 @@ const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
 function transferRoute(t: LedgerTransaction, accounts: Account[]) {
   if (t.kind !== 'transfer_out' && t.kind !== 'transfer_in') return null
   const name = (id: string | undefined) =>
-    accounts.find((a) => a.id === id)?.name ?? 'Unknown account'
+    accounts.find((a) => a.id === id)?.name ?? 'Deleted account'
   const [fromId, toId] =
     t.kind === 'transfer_out' ? [t.accountId, t.peer?.accountId] : [t.peer?.accountId, t.accountId]
   return `${name(fromId)} → ${name(toId)}`
 }
 
-/** The other side of a cross-currency transfer, e.g. "Received ৳12,245.00"; null otherwise. */
-function peerAmountLabel(t: LedgerTransaction, accounts: Account[]) {
-  if (!t.peer || t.peer.asset === t.asset) return null
+/** The trade's pair direction, e.g. "USDT → BTC" or "USD → AAPL"; null for other rows. */
+function tradeRoute(t: LedgerTransaction) {
+  if (!isTradeKind(t.kind) || !t.peer) return null
+  const [fromAsset, toAsset] =
+    t.kind === 'trade_out' ? [t.asset, t.peer.asset] : [t.peer.asset, t.asset]
+  return `${displayAssetCode(fromAsset)} → ${displayAssetCode(toAsset)}`
+}
+
+function isStockTrade(t: LedgerTransaction): boolean {
+  return (
+    isTradeKind(t.kind) &&
+    (assetMarket(t.asset) !== null || (t.peer ? assetMarket(t.peer.asset) !== null : false))
+  )
+}
+
+/** The other side of a cross-currency transfer or crypto trade, e.g. "Received 0.0015 BTC". */
+function peerAmountLabel(
+  t: LedgerTransaction,
+  accounts: Account[],
+  assetScales: ReadonlyMap<string, number>,
+) {
+  if (!t.peer) return null
+  if (!isTradeKind(t.kind) && t.peer.asset === t.asset) return null
   const scale = assetScale(
     accounts.find((a) => a.id === t.peer?.accountId),
     t.peer.asset,
+    assetScales,
   )
-  return `${t.kind === 'transfer_out' ? 'Received' : 'Sent'} ${formatMoney(
+  const verb = t.kind === 'transfer_out' || t.kind === 'trade_out' ? 'Received' : 'Sold'
+  return `${verb} ${formatMoney(
     t.peer.amount < 0n ? -t.peer.amount : t.peer.amount,
     t.peer.asset,
     scale,
   )}`
 }
 
-/** Transfer and fee legs are edited and deleted as one group (F16). */
+/** Transfer, trade and fee legs are edited and deleted as one group (F16, F36). */
 function isGroupRow(t: LedgerTransaction) {
-  return isTransferKind(t.kind) && t.groupId !== null
+  return (isTransferKind(t.kind) || isTradeKind(t.kind)) && t.groupId !== null
 }
 
-/** Decimals of the asset a row moved, from the account that holds it. */
-function assetScale(account: Account | undefined, asset: string) {
+/** Decimals of the asset a row moved, from the catalog or account that holds it. */
+function assetScale(
+  account: Account | undefined,
+  asset: string,
+  assetScales?: ReadonlyMap<string, number>,
+) {
   return (
+    assetScales?.get(asset) ??
     account?.holdings.find((h) => h.asset === asset)?.scale ??
     (account?.asset === asset ? account.scale : 2)
   )
@@ -116,26 +150,34 @@ function toRow(
   accounts: Account[],
   categories: Categories | undefined,
   loanContacts: ReadonlyMap<string, string>,
+  assetScales: ReadonlyMap<string, number>,
 ): ActivityRowItem {
   const account = accounts.find((a) => a.id === t.accountId)
-  const scale = assetScale(account, t.asset)
+  const scale = assetScale(account, t.asset, assetScales)
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
   const entry = isEntryKind(t.kind)
-  const other = NON_ENTRY_TITLES[t.kind]
+  const stockTrade = isStockTrade(t)
+  const other = stockTrade
+    ? { title: 'Stock trade', icon: 'trending-up' }
+    : NON_ENTRY_TITLES[t.kind]
   const contactName = t.loanId ? loanContacts.get(t.loanId) : undefined
   const loanLabel = contactName ? loanTitle(t.kind, contactName) : null
   const name = category?.name ?? loanLabel ?? other?.title ?? 'Transaction'
   const note = t.note?.trim()
   const route = transferRoute(t, accounts)
+  const trade = tradeRoute(t)
+  const peer = peerAmountLabel(t, accounts, assetScales)
 
   return {
     type: 'row',
     key: t.id,
     id: t.id,
-    title: note || route || name,
+    title: note || route || trade || name,
     subtitle: route
-      ? [note ? route : 'Transfer', peerAmountLabel(t, accounts)].filter(Boolean).join(' · ')
-      : [note ? name : null, account?.name].filter(Boolean).join(' · '),
+      ? [note ? route : 'Transfer', peer].filter(Boolean).join(' · ')
+      : trade
+        ? [note ? trade : (account?.name ?? 'Deleted account'), peer].filter(Boolean).join(' · ')
+        : [note ? name : null, account?.name ?? 'Deleted account'].filter(Boolean).join(' · '),
     time: formatTime(t.occurredAt),
     amountLabel: signedLabel(t.amount, t.asset, scale),
     // Fees are spending (system-design 4.4), so they read like expenses.
@@ -168,12 +210,17 @@ export type TransactionDetails = {
   tone: AmountTone
   /** "≈ ৳1,224.50" for non-BDT rows, at the rate when it was logged. */
   baseLabel: string | null
+  /** "1 USD = ৳125.00" when logged with an exchange rate (F35). */
+  rateLabel: string | null
+  /** Realized P&L on crypto sell legs, e.g. "+৳4,250.00" (F34). */
+  realizedPnlLabel: string | null
+  realizedPnlTone: 'income' | 'expense' | 'neutral'
   note: string | null
   categoryLabel: string | null
   icon: string
   color?: string
   accountName: string
-  /** The other side of a cross-currency transfer. */
+  /** The other side of a cross-currency transfer or crypto trade. */
   peerAmountLabel: string | null
   dateLabel: string
   tags: string[]
@@ -188,29 +235,53 @@ function toDetails(
   accounts: Account[],
   categories: Categories | undefined,
   loanContacts: ReadonlyMap<string, string>,
+  assetScales: ReadonlyMap<string, number>,
 ): TransactionDetails {
-  const row = toRow(t, accounts, categories, loanContacts)
+  const row = toRow(t, accounts, categories, loanContacts, assetScales)
   const account = accounts.find((a) => a.id === t.accountId)
+  const peerAccount = t.peer ? accounts.find((a) => a.id === t.peer?.accountId) : undefined
   const category = t.categoryId ? categories?.byId.get(t.categoryId) : undefined
   const parent = category?.parentId ? categories?.byId.get(category.parentId) : undefined
   const contactName = t.loanId ? (loanContacts.get(t.loanId) ?? null) : null
+  const realized = t.realizedPnlBase
+  const realizedPnlLabel =
+    realized !== null ? signedLabel(realized, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale) : null
+  const realizedPnlTone: TransactionDetails['realizedPnlTone'] =
+    realized === null || realized === 0n ? 'neutral' : realized > 0n ? 'income' : 'expense'
+
+  const tradeAccountLabel =
+    isTradeKind(t.kind) && t.peer && t.peer.accountId !== t.accountId
+      ? t.kind === 'trade_out'
+        ? `${account?.name ?? 'Deleted account'} → ${peerAccount?.name ?? 'Deleted account'}`
+        : `${peerAccount?.name ?? 'Deleted account'} → ${account?.name ?? 'Deleted account'}`
+      : null
+
   return {
     id: t.id,
     kindLabel: isEntryKind(t.kind)
       ? ENTRY_KIND_LABELS[t.kind]
-      : (NON_ENTRY_TITLES[t.kind]?.title ?? 'Transaction'),
+      : isStockTrade(t)
+        ? 'Stock trade'
+        : (NON_ENTRY_TITLES[t.kind]?.title ?? 'Transaction'),
     amountLabel: row.amountLabel,
     tone: row.tone,
     baseLabel:
       t.asset === BASE_CURRENCY
         ? null
         : `≈ ${signedLabel(t.baseAmount, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`,
+    rateLabel:
+      t.asset !== BASE_CURRENCY && t.rateToBase
+        ? `1 ${displayAssetCode(t.asset)} = ৳${formatRate(t.rateToBase, 2)}`
+        : null,
+    realizedPnlLabel,
+    realizedPnlTone,
     note: t.note?.trim() || null,
     categoryLabel: category ? (parent ? `${parent.name} › ${category.name}` : category.name) : null,
     icon: row.icon,
     color: row.color,
-    accountName: transferRoute(t, accounts) ?? account?.name ?? 'Unknown account',
-    peerAmountLabel: peerAmountLabel(t, accounts),
+    accountName:
+      transferRoute(t, accounts) ?? tradeAccountLabel ?? account?.name ?? 'Deleted account',
+    peerAmountLabel: peerAmountLabel(t, accounts, assetScales),
     dateLabel: `${formatDayHeading(dayKey(t.occurredAt))}, ${formatTime(t.occurredAt)}`,
     tags: t.tags.map((tag) => tag.name),
     sourceLabel: SOURCE_LABELS[t.source] ?? t.source,
@@ -218,6 +289,15 @@ function toDetails(
     loanId: t.loanId,
     contactName,
   }
+}
+
+function useAssetScaleMap() {
+  const assets = useAssets()
+  return useMemo(() => {
+    const map = new Map<string, number>()
+    for (const a of assets.data?.list ?? []) map.set(a.code, a.scale)
+    return map
+  }, [assets.data])
 }
 
 function useLoanContactMap() {
@@ -236,9 +316,13 @@ export function useTransactionRows(transactions: readonly LedgerTransaction[]) {
   const accounts = useAccounts()
   const categories = useCategories()
   const loanContacts = useLoanContactMap()
+  const assetScales = useAssetScaleMap()
   return useMemo(
-    () => transactions.map((t) => toRow(t, accounts.data ?? [], categories.data, loanContacts)),
-    [transactions, accounts.data, categories.data, loanContacts],
+    () =>
+      transactions.map((t) =>
+        toRow(t, accounts.data ?? [], categories.data, loanContacts, assetScales),
+      ),
+    [transactions, accounts.data, categories.data, loanContacts, assetScales],
   )
 }
 
@@ -250,9 +334,11 @@ export function useTransactionDetails(transactions: readonly LedgerTransaction[]
   const accounts = useAccounts()
   const categories = useCategories()
   const loanContacts = useLoanContactMap()
+  const assetScales = useAssetScaleMap()
   const router = useAppRouter()
   const deletion = useDeleteTransaction()
   const transferDeletion = useDeleteTransfer()
+  const tradeDeletion = useDeleteTrade()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const selectedTransaction = useMemo(
@@ -263,9 +349,15 @@ export function useTransactionDetails(transactions: readonly LedgerTransaction[]
   const selected = useMemo(
     () =>
       selectedTransaction
-        ? toDetails(selectedTransaction, accounts.data ?? [], categories.data, loanContacts)
+        ? toDetails(
+            selectedTransaction,
+            accounts.data ?? [],
+            categories.data,
+            loanContacts,
+            assetScales,
+          )
         : null,
-    [selectedTransaction, accounts.data, categories.data, loanContacts],
+    [selectedTransaction, accounts.data, categories.data, loanContacts, assetScales],
   )
 
   return {
@@ -281,6 +373,14 @@ export function useTransactionDetails(transactions: readonly LedgerTransaction[]
       const t = selectedTransaction
       if (!t) return
       setSelectedId(null)
+      if (isTradeKind(t.kind) && t.groupId) {
+        tradeDeletion.remove(t.groupId).catch(() => {})
+        return
+      }
+      if (t.kind === 'fee' && t.groupId && t.note === 'Trade fee') {
+        tradeDeletion.remove(t.groupId).catch(() => {})
+        return
+      }
       const removal =
         isGroupRow(t) && t.groupId ? transferDeletion.remove(t.groupId) : deletion.remove(t.id)
       removal.catch(() => {})

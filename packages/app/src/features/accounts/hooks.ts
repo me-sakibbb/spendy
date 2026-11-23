@@ -7,22 +7,29 @@ import {
   loanNetWorthTotals,
   moveId,
   netWorth,
+  summarizeCryptoPortfolio,
   summarizeLoan,
   type AccountType,
+  type AssetInfo,
+  type AssetKind,
+  type CryptoHolding,
   type Holding,
   type Rates,
+  type StockPriceQuote,
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
 import { queryKeys } from '../../lib/query-keys'
-import { useRouteParam, useSearchParam } from '../../lib/navigation'
-import { useSupabase } from '../../provider/services'
+import { useAppRouter, useRouteParam, useSearchParam } from '../../lib/navigation'
+import { ROUTES } from '../../lib/routes'
+import { useHaptics, useServices, useSupabase } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useLoansQuery } from '../loans/hooks'
 import { useProfile } from '../profile/hooks'
+import { useToast } from '../toast/toast'
 
 // Balances are cast to text so bigint minor units never pass through a JS number (T1).
 // FK hints are required: account_balances also links accounts to assets, so the plain
@@ -30,7 +37,11 @@ import { useProfile } from '../profile/hooks'
 const ACCOUNT_COLUMNS = `
   id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth,
   currency:assets!accounts_asset_fkey(code, scale),
-  balances:account_balances(balance::text, currency:assets!account_balances_asset_fkey(code, scale))
+  balances:account_balances(
+    balance::text,
+    cost_base::text,
+    currency:assets!account_balances_asset_fkey(code, scale, kind, name)
+  )
 `
 
 async function fetchAccounts(supabase: SpendyClient) {
@@ -46,6 +57,12 @@ async function fetchAccounts(supabase: SpendyClient) {
 
 type AccountRow = Awaited<ReturnType<typeof fetchAccounts>>[number]
 
+export type AccountHolding = Holding & {
+  costBase: bigint
+  name: string
+  kind: AssetKind
+}
+
 export type Account = {
   id: string
   templateId: string | null
@@ -60,17 +77,20 @@ export type Account = {
   includeInNetWorth: boolean
   /** Balance in the account's own asset, minor units. */
   balance: bigint
-  /** Every asset the account holds (several only for crypto exchanges, F33). */
-  holdings: Holding[]
+  /** Every asset the account holds (several for crypto exchanges, F33). */
+  holdings: AccountHolding[]
 }
 
 function toAccount(row: AccountRow): Account {
   const counted = !row.archived_at && row.include_in_net_worth
-  const holdings = row.balances.map((b) => ({
+  const holdings: AccountHolding[] = row.balances.map((b) => ({
     accountId: row.id,
     asset: b.currency.code,
     scale: b.currency.scale,
     balance: BigInt(b.balance),
+    costBase: BigInt(b.cost_base),
+    name: b.currency.name,
+    kind: b.currency.kind as AssetKind,
     counted,
   }))
   const type = row.type as AccountType
@@ -125,35 +145,164 @@ export function useRouteAccount() {
   })
 }
 
-/** Latest cached USD/BDT rate and coin prices (refreshed server-side, system-design 8). */
+/** All registered fiat, crypto & stock assets from the reference catalog (F33). */
+export function useAssets() {
+  const supabase = useSupabase()
+  return useQuery({
+    queryKey: queryKeys.assets,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('assets')
+        .select('code, kind, scale, name, binance_symbol, market_symbol, quote_currency')
+        .order('code')
+      if (error) throw error
+      const list: AssetInfo[] = data.map((row) => ({
+        code: row.code,
+        kind: row.kind as AssetKind,
+        scale: row.scale,
+        name: row.name,
+        binanceSymbol: row.binance_symbol,
+        marketSymbol: row.market_symbol,
+        quoteCurrency: (row.quote_currency as AssetInfo['quoteCurrency']) ?? null,
+      }))
+      const byCode = new Map(list.map((a) => [a.code, a]))
+      const crypto = list.filter((a) => a.kind === 'crypto')
+      const stocks = list.filter((a) => a.kind === 'stock')
+      return { list, byCode, crypto, stocks }
+    },
+  })
+}
+
+const FX_STALE_MS = 60 * 60_000
+const PRICES_STALE_MS = 5 * 60_000
+
+async function readRatesFromDb(supabase: SpendyClient) {
+  const [fx, prices, stockRows, assets] = await Promise.all([
+    supabase
+      .from('fx_rates')
+      .select('base, rate::text, fetched_at')
+      .in('base', ['USD', 'USDT'])
+      .eq('quote', 'BDT'),
+    supabase.from('crypto_prices').select('symbol, price_usdt::text, fetched_at'),
+    supabase.from('stock_prices').select('symbol, price::text, currency, fetched_at'),
+    supabase.from('assets').select('code, kind, binance_symbol, market_symbol'),
+  ])
+  if (fx.error) throw fx.error
+  if (prices.error) throw prices.error
+  if (stockRows.error) throw stockRows.error
+  if (assets.error) throw assets.error
+
+  const usdRow = fx.data.find((r) => r.base === 'USD')
+  const usdtRow = fx.data.find((r) => r.base === 'USDT')
+
+  const bySymbol = new Map(prices.data.map((p) => [p.symbol, p]))
+  const byStockSymbol = new Map(stockRows.data.map((p) => [p.symbol, p]))
+  const pricesUsdt: Record<string, string> = {}
+  const stockPrices: Record<string, StockPriceQuote> = {}
+  let pricesUpdatedAt: string | null = usdtRow?.fetched_at ?? null
+  let missingAnyPrice = false
+  for (const asset of assets.data) {
+    if (asset.binance_symbol) {
+      const entry = bySymbol.get(asset.binance_symbol)
+      if (entry) {
+        pricesUsdt[asset.code] = entry.price_usdt
+        if (!pricesUpdatedAt || entry.fetched_at > pricesUpdatedAt) {
+          pricesUpdatedAt = entry.fetched_at
+        }
+      } else {
+        missingAnyPrice = true
+      }
+    }
+    if (asset.kind === 'stock' && asset.market_symbol) {
+      const entry = byStockSymbol.get(asset.market_symbol)
+      if (entry) {
+        stockPrices[asset.code] = {
+          price: entry.price,
+          currency: entry.currency === 'BDT' ? 'BDT' : 'USD',
+        }
+        if (!pricesUpdatedAt || entry.fetched_at > pricesUpdatedAt) {
+          pricesUpdatedAt = entry.fetched_at
+        }
+      } else {
+        missingAnyPrice = true
+      }
+    }
+  }
+  return {
+    usdBdt: usdRow?.rate ?? null,
+    usdtBdt: usdtRow?.rate ?? null,
+    pricesUsdt,
+    stockPrices,
+    updatedAt: usdRow?.fetched_at ?? null,
+    usdtUpdatedAt: usdtRow?.fetched_at ?? null,
+    pricesUpdatedAt,
+    missingAnyPrice,
+  }
+}
+
+/**
+ * Latest cached USD/BDT rate, Binance USDT/BDT rate, coin prices and stock prices.
+ * If cached rates are missing or stale, triggers a throttled server refresh automatically.
+ */
 export function useRates() {
   const supabase = useSupabase()
+  const { apiUrl = '' } = useServices()
+  const accessToken = useSession().session?.access_token
 
   return useQuery({
     queryKey: queryKeys.rates,
     staleTime: 5 * 60_000,
-    queryFn: async (): Promise<Rates & { updatedAt: string | null }> => {
-      const [fx, prices, assets] = await Promise.all([
-        supabase
-          .from('fx_rates')
-          .select('rate::text, fetched_at')
-          .eq('base', 'USD')
-          .eq('quote', 'BDT')
-          .maybeSingle(),
-        supabase.from('crypto_prices').select('symbol, price_usdt::text'),
-        supabase.from('assets').select('code, binance_symbol').not('binance_symbol', 'is', null),
-      ])
-      if (fx.error) throw fx.error
-      if (prices.error) throw prices.error
-      if (assets.error) throw assets.error
+    queryFn: async (): Promise<
+      Rates & { updatedAt: string | null; pricesUpdatedAt: string | null }
+    > => {
+      const current = await readRatesFromDb(supabase)
+      const now = Date.now()
+      const fxStale =
+        !current.usdBdt || !current.updatedAt || now - Date.parse(current.updatedAt) >= FX_STALE_MS
+      const usdtStale =
+        !current.usdtBdt ||
+        !current.usdtUpdatedAt ||
+        now - Date.parse(current.usdtUpdatedAt) >= PRICES_STALE_MS
+      const pricesStale =
+        usdtStale ||
+        current.missingAnyPrice ||
+        !current.pricesUpdatedAt ||
+        now - Date.parse(current.pricesUpdatedAt) >= PRICES_STALE_MS
 
-      const bySymbol = new Map(prices.data.map((p) => [p.symbol, p.price_usdt]))
-      const pricesUsdt: Record<string, string> = {}
-      for (const asset of assets.data) {
-        const price = asset.binance_symbol ? bySymbol.get(asset.binance_symbol) : undefined
-        if (price) pricesUsdt[asset.code] = price
+      if ((fxStale || pricesStale) && accessToken) {
+        try {
+          const res = await fetch(`${apiUrl}/api/rates/refresh`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${accessToken}` },
+          })
+          if (res.ok) {
+            const body = (await res.json().catch(() => null)) as { refreshed?: boolean } | null
+            if (body?.refreshed) {
+              const fresh = await readRatesFromDb(supabase)
+              return {
+                usdBdt: fresh.usdBdt,
+                usdtBdt: fresh.usdtBdt,
+                pricesUsdt: fresh.pricesUsdt,
+                stockPrices: fresh.stockPrices,
+                updatedAt: fresh.updatedAt,
+                pricesUpdatedAt: fresh.pricesUpdatedAt,
+              }
+            }
+          }
+        } catch {
+          // Best-effort; fall back to whatever is already cached in Supabase.
+        }
       }
-      return { usdBdt: fx.data?.rate ?? null, pricesUsdt, updatedAt: fx.data?.fetched_at ?? null }
+
+      return {
+        usdBdt: current.usdBdt,
+        usdtBdt: current.usdtBdt,
+        pricesUsdt: current.pricesUsdt,
+        stockPrices: current.stockPrices,
+        updatedAt: current.updatedAt,
+        pricesUpdatedAt: current.pricesUpdatedAt,
+      }
     },
   })
 }
@@ -162,9 +311,81 @@ export type AccountView = Account & {
   balanceLabel: string
   /** "≈ ৳1,22,450.00" for non-BDT accounts once a rate is known. */
   baseLabel: string | null
+  /** For crypto exchange accounts: number of held coins with non-zero balance (F33). */
+  coinCount: number
+  /** For crypto exchange accounts: unrealized P&L summary pill text (F34). */
+  pnlLabel: string | null
+  pnlTone: 'income' | 'expense' | 'neutral'
 }
 
-function toView(account: Account, baseValue: bigint | null | undefined): AccountView {
+function formatDisplayMoney(base: bigint, displayCurrency: string, usdBdt: string | null): string {
+  return displayCurrency === 'USD' && usdBdt
+    ? formatMoney(
+        convertMinorInverse(base, FIAT_CURRENCIES.BDT.scale, usdBdt, FIAT_CURRENCIES.USD.scale),
+        'USD',
+        FIAT_CURRENCIES.USD.scale,
+      )
+    : formatMoney(base, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
+}
+
+function formatSignedDisplay(base: bigint, displayCurrency: string, usdBdt: string | null): string {
+  const abs = base < 0n ? -base : base
+  const formatted = formatDisplayMoney(abs, displayCurrency, usdBdt)
+  return base > 0n ? `+${formatted}` : base < 0n ? `-${formatted}` : formatted
+}
+
+function toView(
+  account: Account,
+  baseValue: bigint | null | undefined,
+  rates: Rates | undefined,
+  displayCurrency: string,
+): AccountView {
+  if ((account.type === 'crypto_exchange' || account.type === 'stock_broker') && rates) {
+    const isStock = account.type === 'stock_broker'
+    const trackedHoldings = isStock
+      ? account.holdings.filter((h) => h.kind === 'stock')
+      : account.holdings
+    const nonZero = trackedHoldings.filter((h) => h.balance !== 0n)
+    const portfolioHoldings: CryptoHolding[] = trackedHoldings.map((h) => ({
+      accountId: h.accountId,
+      asset: h.asset,
+      name: h.name,
+      scale: h.scale,
+      balance: h.balance,
+      costBase: h.costBase,
+    }))
+    const summary = summarizeCryptoPortfolio(portfolioHoldings, rates)
+    const hasHoldings = nonZero.length > 0
+    const hasAnyBalance = account.holdings.some((h) => h.balance !== 0n)
+    const pnlTone: AccountView['pnlTone'] =
+      summary.unrealizedPnlBase > 0n
+        ? 'income'
+        : summary.unrealizedPnlBase < 0n
+          ? 'expense'
+          : 'neutral'
+    const pnlLabel =
+      hasHoldings && summary.valuedCostBase > 0n
+        ? `${formatSignedDisplay(summary.unrealizedPnlBase, displayCurrency, rates.usdBdt)}${summary.unrealizedPnlPct ? ` (${summary.unrealizedPnlPct})` : ''}`
+        : null
+    const unitSingular = isStock ? 'stock' : 'coin'
+    const unitPlural = isStock ? 'stocks' : 'coins'
+
+    return {
+      ...account,
+      balanceLabel:
+        hasAnyBalance && baseValue !== null && baseValue !== undefined
+          ? formatDisplayMoney(baseValue, displayCurrency, rates.usdBdt)
+          : formatMoney(account.balance, account.asset, account.scale),
+      baseLabel:
+        hasHoldings && nonZero.length > 0
+          ? `${nonZero.length} ${nonZero.length === 1 ? unitSingular : unitPlural}`
+          : null,
+      coinCount: nonZero.length,
+      pnlLabel,
+      pnlTone,
+    }
+  }
+
   return {
     ...account,
     balanceLabel: formatMoney(account.balance, account.asset, account.scale),
@@ -172,6 +393,9 @@ function toView(account: Account, baseValue: bigint | null | undefined): Account
       account.asset !== BASE_CURRENCY && baseValue != null
         ? `≈ ${formatMoney(baseValue, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
         : null,
+    coinCount: account.holdings.filter((h) => h.balance !== 0n).length,
+    pnlLabel: null,
+    pnlTone: 'neutral',
   }
 }
 
@@ -189,7 +413,7 @@ export function useMoneyTab() {
   return { view, setView }
 }
 
-/** Accounts + open loans valued in BDT plus the net worth total (F6, F28), formatted for display. */
+/** Accounts + open loans valued in BDT plus the net worth total (F6, F28, F33-F34), formatted for display. */
 export function useNetWorth() {
   const accounts = useAccounts()
   const loans = useLoansQuery()
@@ -213,26 +437,84 @@ export function useNetWorth() {
       payables: loanTotals.payablesBase,
     })
     const { usdBdt } = rates.data
-    const formatDisplay = (base: bigint) =>
-      displayCurrency === 'USD' && usdBdt
-        ? formatMoney(
-            convertMinorInverse(base, FIAT_CURRENCIES.BDT.scale, usdBdt, FIAT_CURRENCIES.USD.scale),
-            'USD',
-            FIAT_CURRENCIES.USD.scale,
-          )
-        : formatMoney(base, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)
+    const formatDisplay = (base: bigint) => formatDisplayMoney(base, displayCurrency, usdBdt)
+
+    const activeRaw = accounts.data.filter((a) => !a.archived)
+    const cryptoAccounts = activeRaw.filter((a) => a.type === 'crypto_exchange')
+    const cryptoHoldings: CryptoHolding[] = cryptoAccounts
+      .filter((a) => a.includeInNetWorth)
+      .flatMap((a) =>
+        a.holdings.map((h) => ({
+          accountId: h.accountId,
+          asset: h.asset,
+          name: h.name,
+          scale: h.scale,
+          balance: h.balance,
+          costBase: h.costBase,
+        })),
+      )
+    const cryptoSummary = summarizeCryptoPortfolio(cryptoHoldings, rates.data)
+    const hasCryptoHoldings = cryptoHoldings.some((h) => h.balance !== 0n)
+
+    const stockAccounts = activeRaw.filter((a) => a.type === 'stock_broker')
+    const stockHoldings: CryptoHolding[] = stockAccounts
+      .filter((a) => a.includeInNetWorth)
+      .flatMap((a) =>
+        a.holdings
+          .filter((h) => h.kind === 'stock')
+          .map((h) => ({
+            accountId: h.accountId,
+            asset: h.asset,
+            name: h.name,
+            scale: h.scale,
+            balance: h.balance,
+            costBase: h.costBase,
+          })),
+      )
+    const stockSummary = summarizeCryptoPortfolio(stockHoldings, rates.data)
+    const hasStockHoldings = stockHoldings.some((h) => h.balance !== 0n)
 
     const accountsBase = result.total - loanTotals.receivablesBase + loanTotals.payablesBase
     const missingRates = [...new Set([...result.missingRates, ...loanTotals.missingRates])]
-    const views = accounts.data.map((a) => toView(a, result.byAccount.get(a.id)))
+    const views = accounts.data.map((a) =>
+      toView(a, result.byAccount.get(a.id), rates.data, displayCurrency),
+    )
+
     return {
       totalLabel: formatDisplay(result.total),
       accountsTotalLabel: formatDisplay(accountsBase),
       receivablesLabel: formatDisplay(loanTotals.receivablesBase),
       payablesLabel: formatDisplay(loanTotals.payablesBase),
       hasLoanBalance: loanTotals.receivablesBase > 0n || loanTotals.payablesBase > 0n,
+      hasCryptoAccount: cryptoAccounts.length > 0,
+      hasCryptoHoldings,
+      cryptoValueLabel: hasCryptoHoldings ? formatDisplay(cryptoSummary.totalValueBase) : null,
+      cryptoPnlLabel:
+        hasCryptoHoldings && cryptoSummary.valuedCostBase > 0n
+          ? `${formatSignedDisplay(cryptoSummary.unrealizedPnlBase, displayCurrency, usdBdt)}${cryptoSummary.unrealizedPnlPct ? ` (${cryptoSummary.unrealizedPnlPct})` : ''}`
+          : null,
+      cryptoPnlTone:
+        cryptoSummary.unrealizedPnlBase > 0n
+          ? ('income' as const)
+          : cryptoSummary.unrealizedPnlBase < 0n
+            ? ('expense' as const)
+            : ('neutral' as const),
+      hasStockAccount: stockAccounts.length > 0,
+      hasStockHoldings,
+      stocksValueLabel: hasStockHoldings ? formatDisplay(stockSummary.totalValueBase) : null,
+      stocksPnlLabel:
+        hasStockHoldings && stockSummary.valuedCostBase > 0n
+          ? `${formatSignedDisplay(stockSummary.unrealizedPnlBase, displayCurrency, usdBdt)}${stockSummary.unrealizedPnlPct ? ` (${stockSummary.unrealizedPnlPct})` : ''}`
+          : null,
+      stocksPnlTone:
+        stockSummary.unrealizedPnlBase > 0n
+          ? ('income' as const)
+          : stockSummary.unrealizedPnlBase < 0n
+            ? ('expense' as const)
+            : ('neutral' as const),
       missingRates,
       ratesUpdatedAt: rates.data.updatedAt,
+      pricesUpdatedAt: rates.data.pricesUpdatedAt,
       active: views.filter((a) => !a.archived),
       archived: views.filter((a) => a.archived),
     }
@@ -250,11 +532,16 @@ export function useNetWorth() {
 export function useRouteAccountView() {
   const account = useRouteAccount()
   const netWorthData = useNetWorth().data
+  const rates = useRates().data
+  const displayCurrency = useProfile().data?.display_currency ?? BASE_CURRENCY
   const view = useMemo(() => {
     if (!account.data) return account.data
     const all = [...(netWorthData?.active ?? []), ...(netWorthData?.archived ?? [])]
-    return all.find((a) => a.id === account.data?.id) ?? toView(account.data, null)
-  }, [account.data, netWorthData])
+    return (
+      all.find((a) => a.id === account.data?.id) ??
+      toView(account.data, null, rates, displayCurrency)
+    )
+  }, [account.data, netWorthData, rates, displayCurrency])
 
   return { data: view, isPending: account.isPending, isError: account.isError }
 }
@@ -298,6 +585,77 @@ export function useArchiveAccount(account: Account | null | undefined) {
       mutation.reset()
     },
     /** Archiving with money still in the account hides that money from net worth. */
+    hasBalance: Boolean(account?.holdings.some((h) => h.balance !== 0n)),
+    isPending: mutation.isPending,
+    error: mutation.error ? errorMessage(mutation.error) : null,
+  }
+}
+
+/**
+ * Soft-delete an account (F5). Removes it from accounts and net worth while keeping past
+ * transactions and reports intact (shown as "Deleted account"). Supports Undo via toast.
+ */
+export function useDeleteAccount(account: Account | null | undefined) {
+  const supabase = useSupabase()
+  const router = useAppRouter()
+  const haptics = useHaptics()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const [confirming, setConfirming] = useState(false)
+
+  const invalidateAll = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.accounts(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.transactions(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
+    ])
+
+  const restore = useMutation({
+    mutationFn: async (accountId: string) => {
+      const { error } = await supabase
+        .from('accounts')
+        .update({ deleted_at: null, updated_at: new Date().toISOString() })
+        .eq('id', accountId)
+      if (error) throw error
+    },
+    onError: (err) => toast.show({ message: errorMessage(err) }),
+    onSettled: () => void invalidateAll(),
+  })
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!account) return null
+      const now = new Date().toISOString()
+      const { error } = await supabase
+        .from('accounts')
+        .update({ deleted_at: now, updated_at: now })
+        .eq('id', account.id)
+      if (error) throw error
+      return { id: account.id, name: account.name, archived: account.archived }
+    },
+    onSuccess: async (deleted) => {
+      if (!deleted) return
+      haptics.success()
+      setConfirming(false)
+      await invalidateAll()
+      router.replace(deleted.archived ? ROUTES.accountsArchived : ROUTES.money)
+      toast.show({
+        message: `${deleted.name} deleted`,
+        actionLabel: 'Undo',
+        onAction: () => restore.mutate(deleted.id),
+      })
+    },
+  })
+
+  return {
+    confirming,
+    request: () => setConfirming(true),
+    confirm: () => mutation.mutate(),
+    cancel: () => {
+      setConfirming(false)
+      mutation.reset()
+    },
     hasBalance: Boolean(account?.holdings.some((h) => h.balance !== 0n)),
     isPending: mutation.isPending,
     error: mutation.error ? errorMessage(mutation.error) : null,

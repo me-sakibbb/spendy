@@ -4,10 +4,10 @@ import {
   monthRange,
   parseAmount,
   FIAT_CURRENCIES,
-  ACTIVITY_KIND_LABELS,
+  ACTIVITY_FILTER_KIND_LABELS,
   ACTIVITY_KIND_LEDGER_KINDS,
   formatMoney,
-  type ActivityKind,
+  type ActivityFilterKind,
   type DayKey,
 } from '@spendy/core'
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
@@ -21,7 +21,7 @@ import { useDebounced } from '../tags/hooks'
 /** What the user picked on Activity and its filters screen (F9). */
 export type ActivityFilterState = {
   search: string
-  kinds: ActivityKind[]
+  kinds: ActivityFilterKind[]
   accountIds: string[]
   categoryIds: string[]
   tags: Tag[]
@@ -145,7 +145,7 @@ export function useActivityQuery() {
     for (const kind of state.kinds) {
       result.push({
         key: `kind:${kind}`,
-        label: ACTIVITY_KIND_LABELS[kind],
+        label: ACTIVITY_FILTER_KIND_LABELS[kind],
         onRemove: () => toggle('kinds', kind),
       })
     }

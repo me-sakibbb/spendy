@@ -23,6 +23,7 @@ export type AdminDefaultCategory = Tables<'default_categories'>
 
 const adminKeys = {
   assets: ['admin', 'assets'] as const,
+  cryptoPrices: ['admin', 'crypto-prices'] as const,
   templates: ['admin', 'templates'] as const,
   feePresets: ['admin', 'fee-presets'] as const,
   defaultCategories: ['admin', 'default-categories'] as const,
@@ -41,6 +42,84 @@ export function useAdminAssets() {
       const { data, error } = await supabase.from('assets').select('*').order('code')
       if (error) throw error
       return data
+    },
+  })
+}
+
+/** Cached Binance spot prices for the Admin Coins & Assets page (F33). */
+export function useAdminCryptoPrices() {
+  const supabase = useSupabase()
+  return useQuery({
+    queryKey: adminKeys.cryptoPrices,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('crypto_prices')
+        .select('symbol, price_usdt::text, fetched_at')
+      if (error) throw error
+      return new Map(data.map((p) => [p.symbol, p]))
+    },
+  })
+}
+
+export type SaveAssetInput = {
+  isEdit: boolean
+  code: string
+  name: string
+  kind: 'fiat' | 'crypto' | 'stock'
+  scale: number
+  binanceSymbol: string
+}
+
+export function useSaveAsset() {
+  const supabase = useSupabase()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: SaveAssetInput) => {
+      const binance_symbol = input.binanceSymbol.trim() ? input.binanceSymbol.trim() : null
+      if (input.isEdit) {
+        const { error } = await supabase
+          .from('assets')
+          .update({
+            name: input.name,
+            scale: input.scale,
+            binance_symbol,
+          })
+          .eq('code', input.code)
+        if (error) throw error
+      } else {
+        const { error } = await supabase.from('assets').insert({
+          code: input.code,
+          name: input.name,
+          kind: input.kind,
+          scale: input.scale,
+          binance_symbol,
+        })
+        if (error) throw error
+      }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.assets }),
+        queryClient.invalidateQueries({ queryKey: ['assets'] }),
+        queryClient.invalidateQueries({ queryKey: ['rates'] }),
+      ])
+    },
+  })
+}
+
+export function useDeleteAsset() {
+  const supabase = useSupabase()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (code: string) => {
+      const { error } = await supabase.from('assets').delete().eq('code', code)
+      if (error) throw error
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: adminKeys.assets }),
+        queryClient.invalidateQueries({ queryKey: ['assets'] }),
+      ])
     },
   })
 }

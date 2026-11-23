@@ -16,6 +16,7 @@ export const ICON_NAMES = [
   'house',
   'gift',
   'shopping-bag',
+  'train-front',
   // Categories (default_categories in supabase/migrations)
   'utensils',
   'shopping-basket',
@@ -51,8 +52,11 @@ export const ICON_NAMES = [
   // Interface
   'arrow-left',
   'arrow-left-right',
+  'arrow-up-down',
   'arrow-down-left',
   'arrow-up-right',
+  'refresh-cw',
+  'trending-down',
   'chevron-right',
   'chevron-up',
   'chevron-down',

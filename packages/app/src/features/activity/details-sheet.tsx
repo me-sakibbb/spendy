@@ -6,11 +6,19 @@ import { ROUTES } from '../../lib/routes'
 import { AMOUNT_TONE_CLASS } from './amount-tone'
 import type { TransactionDetails } from './hooks'
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({
+  label,
+  value,
+  valueClassName,
+}: {
+  label: string
+  value: string
+  valueClassName?: string
+}) {
   return (
     <View className="flex-row gap-4">
       <Text className="text-muted-foreground w-24 text-sm">{label}</Text>
-      <Text className="flex-1 text-sm font-medium">{value}</Text>
+      <Text className={cn('flex-1 text-sm font-medium', valueClassName)}>{value}</Text>
     </View>
   )
 }
@@ -66,6 +74,23 @@ export function TransactionDetailsSheet({
             <DetailRow label="Account" value={details.accountName} />
             {details.peerAmountLabel ? (
               <DetailRow label="Other side" value={details.peerAmountLabel} />
+            ) : null}
+            {details.rateLabel ? (
+              <DetailRow label="Rate" value={details.rateLabel} valueClassName="tabular-nums" />
+            ) : null}
+            {details.realizedPnlLabel ? (
+              <DetailRow
+                label="Realized P&L"
+                value={details.realizedPnlLabel}
+                valueClassName={cn(
+                  'tabular-nums font-semibold',
+                  details.realizedPnlTone === 'income'
+                    ? 'text-income'
+                    : details.realizedPnlTone === 'expense'
+                      ? 'text-expense'
+                      : undefined,
+                )}
+              />
             ) : null}
             <DetailRow label="Date" value={details.dateLabel} />
             <DetailRow label="Added" value={details.sourceLabel} />

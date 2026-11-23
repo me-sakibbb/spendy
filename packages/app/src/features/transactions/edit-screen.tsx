@@ -1,11 +1,12 @@
-import { isEntryKind, isTransferKind } from '@spendy/core'
+import { isEntryKind, isTradeKind, isTransferKind } from '@spendy/core'
 import { Screen, ScreenHeader, Text } from '@spendy/ui'
 
-import type { LedgerTransaction, Transfer } from '../../data/ledger'
+import type { LedgerTransaction, Trade, Transfer } from '../../data/ledger'
 import { useAppRouter, useRouteParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
-import { useAccounts } from '../accounts/hooks'
 import { LoadingBlock } from '../accounts/components'
+import { useAccounts, useAssets } from '../accounts/hooks'
+import { TradeForm, useTrade, useTradeEditor } from '../crypto'
 import { TransferForm } from '../transfers/components'
 import { useTransferEditor } from '../transfers/form-hooks'
 import { useFeePresets, useTransfer } from '../transfers/hooks'
@@ -14,23 +15,29 @@ import { useTransactionEditor } from './form-hooks'
 import { useTransaction } from './hooks'
 
 /**
- * Edit or delete an expense/income (F9) or a whole transfer (F16), opened from any of its legs.
- * Route /transactions/[id] on both apps.
+ * Edit or delete an expense/income (F9), a transfer (F16), or a crypto conversion (F36),
+ * opened from any of its legs. Route /transactions/[id] on both apps.
  */
 export function EditTransactionScreen() {
   const router = useAppRouter()
   const transaction = useTransaction(useRouteParam('id'))
   const data = transaction.data
-  const groupId = data && isTransferKind(data.kind) ? data.groupId : null
-  const transfer = useTransfer(groupId)
+  const transferGroupId = data && isTransferKind(data.kind) ? data.groupId : null
+  const tradeGroupId = data && (isTradeKind(data.kind) || data.kind === 'fee') ? data.groupId : null
+  const transfer = useTransfer(transferGroupId)
+  const trade = useTrade(tradeGroupId)
   const presets = useFeePresets()
   const accounts = useAccounts()
+  const assets = useAssets()
   const back = () => router.back(ROUTES.activity)
 
-  // The forms need the rows and their accounts' scales before they can set initial values.
+  // The forms need the rows and their accounts'/assets' scales before setting initial values.
   if (data && !data.deleted && accounts.data) {
     if (isEntryKind(data.kind)) {
       return <EditTransaction transaction={data} onBack={back} />
+    }
+    if (trade.data && !trade.data.out.deleted && assets.data) {
+      return <EditTrade trade={trade.data} onBack={back} />
     }
     // Presets may fail to load; the fee then shows as a typed amount.
     if (transfer.data && !transfer.data.out.deleted && !presets.isPending) {
@@ -41,7 +48,9 @@ export function EditTransactionScreen() {
   const pending =
     transaction.isPending ||
     accounts.isPending ||
-    (groupId !== null && (transfer.isPending || presets.isPending))
+    (transferGroupId !== null && (transfer.isPending || presets.isPending)) ||
+    (tradeGroupId !== null && (trade.isPending || assets.isPending))
+
   return (
     <Screen className="gap-6">
       <ScreenHeader title="Transaction" onBack={back} />
@@ -49,9 +58,9 @@ export function EditTransactionScreen() {
         <LoadingBlock />
       ) : (
         <Text className="text-muted-foreground">
-          {transaction.isError || accounts.isError || transfer.isError
+          {transaction.isError || accounts.isError || transfer.isError || trade.isError
             ? "Couldn't load this transaction."
-            : data && !data.deleted && !groupId
+            : data && !data.deleted && !transferGroupId && !tradeGroupId
               ? "This entry can't be edited here."
               : 'This transaction no longer exists.'}
         </Text>
@@ -74,4 +83,15 @@ function EditTransaction({
 function EditTransfer({ transfer, onBack }: { transfer: Transfer; onBack: () => void }) {
   const editor = useTransferEditor(transfer)
   return <TransferForm title="Edit transfer" onBack={onBack} editor={editor} />
+}
+
+function EditTrade({ trade, onBack }: { trade: Trade; onBack: () => void }) {
+  const editor = useTradeEditor(trade)
+  return (
+    <TradeForm
+      title={editor.isStockMode ? 'Edit trade' : 'Edit conversion'}
+      onBack={onBack}
+      editor={editor}
+    />
+  )
 }

@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
+import { FxRatePill } from '../../components/fx-rate-pill'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
 import { AccountChips, TypeControl } from '../transactions/components'
@@ -110,6 +111,28 @@ export function TransferForm({
               </Text>
             ) : editor.rateLabel ? (
               <Text className="text-muted-foreground text-sm tabular-nums">{editor.rateLabel}</Text>
+            ) : null}
+            {editor.fromFx.isForeign || editor.toFx.isForeign ? (
+              <View className="mt-1 w-full items-center gap-1.5">
+                {editor.fromFx.isForeign ? (
+                  <FxRatePill
+                    fx={editor.fromFx}
+                    amountMinor={editor.sentMinor}
+                    scale={editor.from?.scale}
+                    labelPrefix={
+                      !editor.sameForeignAsset && editor.toFx.isForeign ? 'From' : undefined
+                    }
+                  />
+                ) : null}
+                {editor.toFx.isForeign && !editor.sameForeignAsset ? (
+                  <FxRatePill
+                    fx={editor.toFx}
+                    amountMinor={editor.receivedMinor}
+                    scale={editor.to?.scale}
+                    labelPrefix={editor.fromFx.isForeign ? 'To' : undefined}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </View>
 

@@ -42,6 +42,8 @@ export type LedgerTransaction = {
   /** Signed BDT poisha at transaction time. */
   baseAmount: bigint
   rateToBase: string | null
+  /** Signed BDT poisha realized gain/loss on crypto sell legs (F34). */
+  realizedPnlBase: bigint | null
   categoryId: string | null
   occurredAt: string
   note: string | null
@@ -135,8 +137,47 @@ export type TransferDraft = {
   fee: bigint
   /** The fee leg's note, e.g. the preset's name. Null for "Transfer fee". */
   feeNote: string | null
+  /** Optional manual BDT-per-unit rate overrides for non-BDT legs (F35). */
+  fromRate?: string | null
+  toRate?: string | null
   occurredAt: string
   note: string
+  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  /** Client time of this write; last write wins (system-design 6). */
+  updatedAt: string
+}
+
+/** The legs of one crypto conversion / trade group (F36). Deleted legs are included, flagged. */
+export type Trade = {
+  groupId: string
+  out: LedgerTransaction
+  in: LedgerTransaction
+  /** The live fee leg, if any. */
+  fee: LedgerTransaction | null
+}
+
+/** A whole crypto conversion as written by the Convert screen or its edit (F36). */
+export type TradeDraft = {
+  groupId: string
+  /** Leg ids, used only when the legs are first written. */
+  outId: string
+  inId: string
+  feeId: string
+  fromAccountId: string
+  fromAsset: string
+  toAccountId: string
+  toAsset: string
+  /** Unsigned minor units of `fromAsset`. */
+  amount: bigint
+  /** Unsigned minor units of `toAsset`. */
+  receivedAmount: bigint
+  /** Unsigned minor units of `fromAsset`; 0 for no fee. */
+  fee: bigint
+  occurredAt: string
+  note: string
+  /** Optional manual BDT-per-unit rate overrides; null lets the server derive/use live rates. */
+  fromRate?: string | null
+  toRate?: string | null
   source: 'manual' | 'nl' | 'voice' | 'recurring'
   /** Client time of this write; last write wins (system-design 6). */
   updatedAt: string
@@ -299,6 +340,12 @@ export type LedgerRepository = {
   /** Deletes every live leg; restore brings back exactly those. */
   deleteTransfer(groupId: string, updatedAt: string): Promise<boolean>
   restoreTransfer(groupId: string, updatedAt: string): Promise<boolean>
+  /** Null when the trade group doesn't exist or isn't the user's (F36). */
+  getTrade(groupId: string): Promise<Trade | null>
+  /** False when a newer edit exists or the trade was deleted (last write wins). */
+  saveTrade(draft: TradeDraft): Promise<boolean>
+  deleteTrade(groupId: string, updatedAt: string): Promise<boolean>
+  restoreTrade(groupId: string, updatedAt: string): Promise<boolean>
   /** Active transfer fee presets from the catalog (F17), in catalog order. */
   listFeePresets(): Promise<FeePreset[]>
   /** All live categories (archived included, flagged), in display order. */

@@ -37,7 +37,19 @@ export const ROUTES = {
   accountsArchived: '/accounts/archived',
   account: (id: string) => `/accounts/${id}`,
   accountEdit: (id: string) => `/accounts/${id}/edit`,
-  accountReconcile: (id: string) => `/accounts/${id}/reconcile`,
+  accountReconcile: (id: string, asset?: string) =>
+    asset
+      ? `/accounts/${id}/reconcile?asset=${encodeURIComponent(asset)}`
+      : `/accounts/${id}/reconcile`,
+  cryptoConvert: '/crypto/convert',
+  cryptoConvertWith: (params: { accountId?: string; fromAsset?: string; toAsset?: string }) => {
+    const query = new URLSearchParams()
+    if (params.accountId) query.set('account', params.accountId)
+    if (params.fromAsset) query.set('from', params.fromAsset)
+    if (params.toAsset) query.set('to', params.toAsset)
+    const qs = query.toString()
+    return qs ? `/crypto/convert?${qs}` : '/crypto/convert'
+  },
   transaction: (id: string) => `/transactions/${id}`,
   categories: '/categories',
   categoriesArchived: '/categories/archived',

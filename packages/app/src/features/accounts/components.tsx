@@ -8,13 +8,21 @@ import { useRouteAccountView, type AccountView } from './hooks'
 
 const FX_ATTRIBUTION_URL = 'https://www.exchangerate-api.com'
 
-/** Midnight hero card with the net worth total and accounts/loans breakdown (F6, F28). */
+/** Midnight hero card with the net worth total and accounts/loans/crypto breakdown (F6, F28, F33-F34). */
 export function NetWorthCard({
   totalLabel,
   accountsTotalLabel,
   receivablesLabel,
   payablesLabel,
   hasLoanBalance,
+  cryptoValueLabel,
+  cryptoPnlLabel,
+  cryptoPnlTone = 'neutral',
+  hasCryptoAccount,
+  stocksValueLabel,
+  stocksPnlLabel,
+  stocksPnlTone = 'neutral',
+  hasStockAccount,
   missingRates,
   onPressLoans,
 }: {
@@ -23,9 +31,24 @@ export function NetWorthCard({
   receivablesLabel?: string
   payablesLabel?: string
   hasLoanBalance?: boolean
+  cryptoValueLabel?: string | null
+  cryptoPnlLabel?: string | null
+  cryptoPnlTone?: 'income' | 'expense' | 'neutral'
+  hasCryptoAccount?: boolean
+  stocksValueLabel?: string | null
+  stocksPnlLabel?: string | null
+  stocksPnlTone?: 'income' | 'expense' | 'neutral'
+  hasStockAccount?: boolean
   missingRates: string[]
   onPressLoans?: () => void
 }) {
+  const attribution = [
+    'Rates by Exchange Rate API',
+    hasCryptoAccount ? 'Prices by Binance' : null,
+    hasStockAccount ? 'Stocks by TradingView' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <View className="bg-hero border-hero-border gap-3 rounded-xl border p-5">
       <View className="gap-1">
@@ -71,6 +94,100 @@ export function NetWorthCard({
           </Pressable>
         </View>
       ) : null}
+      {cryptoValueLabel ? (
+        <View className="border-hero-border flex-row items-center justify-between gap-2 border-t pt-3">
+          <View className="flex-row items-center gap-1.5">
+            <Icon name="bitcoin" size={14} className="text-primary" />
+            <Text className="text-hero-muted text-xs font-medium">Crypto</Text>
+            <Text className="text-hero-foreground text-xs font-semibold tabular-nums">
+              {cryptoValueLabel}
+            </Text>
+          </View>
+          {cryptoPnlLabel ? (
+            <View
+              className={cn(
+                'flex-row items-center gap-1 rounded-full px-2 py-0.5',
+                cryptoPnlTone === 'income'
+                  ? 'bg-primary/15'
+                  : cryptoPnlTone === 'expense'
+                    ? 'bg-expense/15'
+                    : 'bg-hero-border/60',
+              )}
+            >
+              <Icon
+                name={cryptoPnlTone === 'expense' ? 'trending-down' : 'trending-up'}
+                size={11}
+                className={
+                  cryptoPnlTone === 'income'
+                    ? 'text-primary'
+                    : cryptoPnlTone === 'expense'
+                      ? 'text-expense'
+                      : 'text-hero-muted'
+                }
+              />
+              <Text
+                className={cn(
+                  'text-xs font-semibold tabular-nums',
+                  cryptoPnlTone === 'income'
+                    ? 'text-primary'
+                    : cryptoPnlTone === 'expense'
+                      ? 'text-expense'
+                      : 'text-hero-muted',
+                )}
+              >
+                {cryptoPnlLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {stocksValueLabel ? (
+        <View className="border-hero-border flex-row items-center justify-between gap-2 border-t pt-3">
+          <View className="flex-row items-center gap-1.5">
+            <Icon name="trending-up" size={14} className="text-primary" />
+            <Text className="text-hero-muted text-xs font-medium">Stocks</Text>
+            <Text className="text-hero-foreground text-xs font-semibold tabular-nums">
+              {stocksValueLabel}
+            </Text>
+          </View>
+          {stocksPnlLabel ? (
+            <View
+              className={cn(
+                'flex-row items-center gap-1 rounded-full px-2 py-0.5',
+                stocksPnlTone === 'income'
+                  ? 'bg-primary/15'
+                  : stocksPnlTone === 'expense'
+                    ? 'bg-expense/15'
+                    : 'bg-hero-border/60',
+              )}
+            >
+              <Icon
+                name={stocksPnlTone === 'expense' ? 'trending-down' : 'trending-up'}
+                size={11}
+                className={
+                  stocksPnlTone === 'income'
+                    ? 'text-primary'
+                    : stocksPnlTone === 'expense'
+                      ? 'text-expense'
+                      : 'text-hero-muted'
+                }
+              />
+              <Text
+                className={cn(
+                  'text-xs font-semibold tabular-nums',
+                  stocksPnlTone === 'income'
+                    ? 'text-primary'
+                    : stocksPnlTone === 'expense'
+                      ? 'text-expense'
+                      : 'text-hero-muted',
+                )}
+              >
+                {stocksPnlLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {missingRates.length > 0 ? (
         <Text className="text-hero-muted text-sm">
           Partial: no rate yet for {missingRates.join(', ')}.
@@ -81,13 +198,13 @@ export function NetWorthCard({
         className="text-hero-muted text-xs"
         onPress={() => void Linking.openURL(FX_ATTRIBUTION_URL)}
       >
-        Rates by Exchange Rate API
+        {attribution}
       </Text>
     </View>
   )
 }
 
-/** An account in a list: mark, name, type and balance (with its BDT value when foreign). */
+/** An account in a list: mark, name, type and balance (with its BDT value or crypto P&L). */
 export function AccountRow({
   account,
   onPress,
@@ -97,17 +214,36 @@ export function AccountRow({
   onPress?: () => void
   trailing?: ReactNode
 }) {
+  const isPortfolio = account.type === 'crypto_exchange' || account.type === 'stock_broker'
+  const subtitle =
+    isPortfolio && account.baseLabel
+      ? `${account.typeLabel} · ${account.baseLabel}`
+      : account.typeLabel
+
   return (
     <ListRow
       title={account.name}
-      subtitle={account.typeLabel}
+      subtitle={subtitle}
       leading={<AccountMark icon={account.icon} color={account.color} />}
       onPress={onPress}
       trailing={
         trailing ?? (
           <View className="items-end gap-0.5">
             <Text className="font-semibold tabular-nums">{account.balanceLabel}</Text>
-            {account.baseLabel ? (
+            {account.pnlLabel ? (
+              <Text
+                className={cn(
+                  'text-xs font-medium tabular-nums',
+                  account.pnlTone === 'income'
+                    ? 'text-income'
+                    : account.pnlTone === 'expense'
+                      ? 'text-expense'
+                      : 'text-muted-foreground',
+                )}
+              >
+                {account.pnlLabel}
+              </Text>
+            ) : !isPortfolio && account.baseLabel ? (
               <Text className="text-muted-foreground text-xs tabular-nums">
                 {account.baseLabel}
               </Text>

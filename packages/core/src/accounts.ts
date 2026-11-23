@@ -3,11 +3,27 @@ import { z } from 'zod'
 import { accountNameSchema, amountInputSchema } from './profile'
 
 /** Mirrors the `type` check on accounts and asset_templates (system-design 4.2). */
-export const ACCOUNT_TYPES = ['cash', 'mobile_wallet', 'bank', 'crypto_exchange', 'custom'] as const
+export const ACCOUNT_TYPES = [
+  'cash',
+  'mobile_wallet',
+  'bank',
+  'crypto_exchange',
+  'stock_broker',
+  'virtual_card',
+  'transit_card',
+  'custom',
+] as const
 export type AccountType = (typeof ACCOUNT_TYPES)[number]
 
-/** Custom accounts can't be crypto exchanges; those come from the catalog (F7). */
-export const CUSTOM_ACCOUNT_TYPES = ['cash', 'mobile_wallet', 'bank', 'custom'] as const
+/** Custom accounts can't be crypto exchanges or stock brokerages; those come from the catalog (F7). */
+export const CUSTOM_ACCOUNT_TYPES = [
+  'cash',
+  'mobile_wallet',
+  'bank',
+  'virtual_card',
+  'transit_card',
+  'custom',
+] as const
 export const CUSTOM_ACCOUNT_ASSETS = ['BDT', 'USD'] as const
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
@@ -15,6 +31,9 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   mobile_wallet: 'Mobile wallet',
   bank: 'Bank',
   crypto_exchange: 'Crypto exchange',
+  stock_broker: 'Stocks',
+  virtual_card: 'Virtual card',
+  transit_card: 'Transit card',
   custom: 'Other',
 }
 
@@ -24,6 +43,8 @@ export const ACCOUNT_ICONS = [
   'smartphone',
   'landmark',
   'bitcoin',
+  'trending-up',
+  'train-front',
   'banknote',
   'credit-card',
   'piggy-bank',
@@ -44,6 +65,7 @@ export const ACCOUNT_COLORS = [
   '#3B82F6',
   '#F0B90B',
   '#14B8A6',
+  '#0EA5E9',
   '#EF4444',
   '#64748B',
   '#A855F7',

@@ -10,13 +10,15 @@ Where the money lives: cash, mobile wallets, banks and exchanges, shown on the M
 
 Spec:
 
-- Types: Cash, Mobile wallet (bKash, Nagad, Rocket), Bank, Crypto exchange (Binance), Custom
+- Types: Cash, Mobile wallet (bKash, Nagad, Rocket), Bank, Crypto exchange (Binance), Stocks (US & DSE), Virtual card (USD or BDT), Transit card (Rapid Pass · BDT), Custom
 - Multiple accounts per type (several banks, home cash vs pocket cash)
 - Icon, color and display order per account
 
-As built: add from a catalog template or Custom (custom: cash/mobile_wallet/bank/custom in
-BDT/USD); edit name, icon, color and net worth inclusion; reorder mode on the Money tab
-(`reorder_accounts`). Icons are lucide names from `ICON_NAMES` (never rename them).
+As built: add from a catalog template (Cash, bKash, Nagad, Rocket, Bank account, Binance, Stocks,
+Virtual card, Transit card) or Custom (custom: cash/mobile_wallet/bank/virtual_card/transit_card/custom
+in BDT/USD); Virtual card and Stocks templates let you pick USD or BDT on creation; edit name, icon,
+color and net worth inclusion; reorder mode on the Money tab (`reorder_accounts`). Icons are lucide
+names from `ICON_NAMES` (never rename them).
 
 ### F5. Balance management `MVP` · Done
 
@@ -27,8 +29,10 @@ Spec:
 - Reconcile / adjust balance to match reality (creates an adjustment entry)
 
 As built: opening balance, type and currency are fixed after creation (guard trigger).
-Archive/restore from the account detail; archived accounts leave net worth and are listed at
-`/accounts/archived`. Reconcile writes one `adjustment` row valued at the latest rate.
+Archive/restore and soft-delete from the account detail; archived accounts leave net worth and
+are listed at `/accounts/archived`; deleted accounts are soft-deleted (`deleted_at`) with an Undo
+toast while preserving past transactions in Activity/reports as "Deleted account". Reconcile
+writes one `adjustment` row valued at the latest rate.
 
 ### F6. Net worth dashboard `MVP` · Partial
 
@@ -91,6 +95,11 @@ Routes: `/money` (tab), `/accounts/new`, `/accounts/archived`, `/accounts/[id]`,
 - 2026-10-25: USDT valued as 1 USD; FX from open.er-api.com, prices from Binance.
 - 2026-10-25: BDT shown with lakh/crore grouping; other assets international grouping.
 - Crypto (F33, F34, F36) moved into the MVP (architecture.md, "Crypto").
+- 2026-11-23: Account deletion soft-deletes the account only (with confirm dialog + Undo toast on
+  Account detail, active or archived), keeping past transactions intact as "Deleted account".
+- 2026-11-23: Added Stocks (`stock_broker`, US USD + DSE BDT full portfolio), Virtual card
+  (`virtual_card`, user chooses USD or BDT on creation), and Transit card (`transit_card`, BDT
+  prepaid balance for Rapid Pass / MRT Pass).
 
 ## Open questions
 

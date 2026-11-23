@@ -50,10 +50,10 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 | [9. Settings](09-settings.md)         | F30 App settings and data export                                                       | MVP     | Done        |
 | [10. Admin Panel](10-admin.md)        | F31 Catalog management                                                                 | MVP     | Done        |
 |                                       | F32 User and role management                                                           | MVP     | Done        |
-| [11. v1.1](11-v1.1.md)                | F33 Crypto holdings with live prices                                                   | MVP\*   | Not started |
-|                                       | F34 Crypto cost basis and profit/loss                                                  | MVP\*   | Not started |
-|                                       | F35 Live FX rate with override                                                         | v1.1    | Partial     |
-|                                       | F36 Crypto conversions                                                                 | MVP\*   | Not started |
+| [11. v1.1](11-v1.1.md)                | F33 Crypto holdings with live prices                                                   | MVP\*   | Done        |
+|                                       | F34 Crypto cost basis and profit/loss                                                  | MVP\*   | Done        |
+|                                       | F35 Live FX rate with override                                                         | v1.1    | Done        |
+|                                       | F36 Crypto conversions                                                                 | MVP\*   | Done        |
 |                                       | F37-F43 Receipts, insights, goals, extended reports, PDF/Excel, loan sharing, interest | v1.1    | Not started |
 | [12. v2](12-v2.md)                    | F44-F52                                                                                | v2      | Not started |
 

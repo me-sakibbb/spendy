@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   applyAmountKey,
+  assetMarket,
   convertMinor,
   convertMinorInverse,
+  displayAssetCode,
   formatMinorUnits,
   formatMoney,
   formatTypedAmount,
@@ -103,6 +105,18 @@ describe('formatMoney', () => {
   it('puts the sign before the symbol', () => {
     expect(formatMoney(-25050n, 'BDT', 2)).toBe('-৳250.50')
     expect(formatMoney(-1000000n, 'USDT', 6)).toBe('-1.00 USDT')
+  })
+
+  it('formats US and DSE stocks cleanly without market prefixes or trailing zeros', () => {
+    expect(displayAssetCode('US:AAPL')).toBe('AAPL')
+    expect(displayAssetCode('DSE:GP')).toBe('GP')
+    expect(displayAssetCode('BTC')).toBe('BTC')
+    expect(assetMarket('US:AAPL')).toBe('US')
+    expect(assetMarket('DSE:GP')).toBe('DSE')
+    expect(assetMarket('BTC')).toBeNull()
+    expect(formatMoney(10_0000n, 'US:AAPL', 4)).toBe('10 AAPL')
+    expect(formatMoney(2_5000n, 'US:AAPL', 4)).toBe('2.5 AAPL')
+    expect(formatMoney(100_00n, 'DSE:GP', 2)).toBe('100 GP')
   })
 })
 

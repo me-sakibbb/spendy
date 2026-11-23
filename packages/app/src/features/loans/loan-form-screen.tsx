@@ -18,6 +18,7 @@ import { View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
+import { FxRatePill } from '../../components/fx-rate-pill'
 import { useAppRouter, useRouteParam, useSearchParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useHaptics } from '../../provider/services'
@@ -115,6 +116,7 @@ function LoanFormBody({
             keyboardType="decimal-pad"
             autoFocus={!loan}
           />
+          <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={editor.scale} />
 
           <Field
             label={direction === 'lent' ? 'Lent to' : 'Borrowed from'}

@@ -17,6 +17,7 @@ import { ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
+import { FxRatePill } from '../../components/fx-rate-pill'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
 import { CategoryChip, CategoryChipGroups } from '../categories/components'
@@ -146,6 +147,11 @@ export function TransactionForm({
                 {errors.amount.message}
               </Text>
             ) : null}
+            <FxRatePill
+              fx={editor.fx}
+              amountMinor={editor.parsedAmountMinor}
+              scale={editor.accountScale}
+            />
           </View>
 
           <AmountKeypad onKey={editor.pressKey} decimalDisabled={editor.decimalDisabled} />

@@ -1,8 +1,9 @@
+import { displayAssetCode } from '@spendy/core'
 import { Button, Screen, ScreenHeader, Text } from '@spendy/ui'
 import { View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
-import { useAppRouter } from '../../lib/navigation'
+import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { FormError } from '../auth/components'
 import { AccountRoute } from './components'
@@ -18,7 +19,10 @@ export function ReconcileScreen() {
 
 function Reconcile({ account }: { account: AccountView }) {
   const router = useAppRouter()
-  const reconcile = useReconcileAccount(account)
+  const assetParam = useSearchParam('asset')
+  const reconcile = useReconcileAccount(account, assetParam || undefined)
+
+  const displayAsset = displayAssetCode(reconcile.targetAsset)
 
   return (
     <Screen
@@ -33,17 +37,24 @@ function Reconcile({ account }: { account: AccountView }) {
       }
     >
       <ScreenHeader
-        title={`Reconcile ${account.name}`}
+        title={
+          reconcile.targetAsset !== account.asset
+            ? `Reconcile ${displayAsset}`
+            : `Reconcile ${account.name}`
+        }
         onBack={() => router.back(ROUTES.account(account.id))}
       />
       <View className="gap-1">
-        <Text className="text-muted-foreground text-sm">Spendy thinks you have</Text>
-        <Text className="text-2xl font-semibold tabular-nums">{account.balanceLabel}</Text>
+        <Text className="text-muted-foreground text-sm">
+          Spendy thinks you have
+          {reconcile.targetAsset !== account.asset ? ` in ${account.name}` : ''}
+        </Text>
+        <Text className="text-2xl font-semibold tabular-nums">{reconcile.currentBalanceLabel}</Text>
       </View>
       <FormInput
         control={reconcile.form.control}
         name="actualBalance"
-        label={`Actual balance (${account.asset})`}
+        label={`Actual balance (${displayAsset})`}
         hint={
           reconcile.differenceLabel ?? 'Check your wallet or app and enter what is really there.'
         }

@@ -13,7 +13,7 @@ import { ENTRY_KINDS } from './transactions'
 const assetCodeSchema = z
   .string()
   .trim()
-  .regex(/^[A-Z0-9]{2,10}$/, 'Pick an asset')
+  .regex(/^[A-Z0-9:._-]{1,24}$/, 'Pick an asset')
 const colorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Pick a color')
 const iconSchema = z.string().min(1, 'Pick an icon')
 const PERCENT_PATTERN = /^\d{1,3}(\.\d{1,6})?$/
@@ -248,3 +248,38 @@ export type AdminSupportAction = (typeof ADMIN_SUPPORT_ACTIONS)[number]
 export const adminSupportActionSchema = z.object({
   action: z.enum(ADMIN_SUPPORT_ACTIONS),
 })
+
+// ---------------------------------------------------------------------------
+// F31 / F33: Assets & crypto coins catalog
+// ---------------------------------------------------------------------------
+
+export const adminAssetFormSchema = z
+  .object({
+    code: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9:._-]{1,24}$/, 'Use 1–24 uppercase letters, digits or :._-'),
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Enter a coin or currency name')
+      .max(60, 'Use at most 60 characters'),
+    kind: z.enum(['fiat', 'crypto', 'stock']),
+    scale: z.number().int().min(0, 'Scale must be 0–8').max(8, 'Scale must be 0–8'),
+    binanceSymbol: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .refine(
+        (v) => v === '' || /^[A-Z0-9]{3,20}$/.test(v),
+        'Use a Binance pair like BTCUSDT or leave empty',
+      ),
+  })
+  .refine((v) => v.kind !== 'crypto' || v.code === 'USDT' || v.binanceSymbol !== '', {
+    path: ['binanceSymbol'],
+    message: 'Enter a Binance USDT symbol (e.g. ETHUSDT) for live pricing',
+  })
+
+export type AdminAssetFormInput = z.input<typeof adminAssetFormSchema>
+export type AdminAssetFormValues = z.output<typeof adminAssetFormSchema>

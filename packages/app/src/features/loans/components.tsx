@@ -17,6 +17,7 @@ import { ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
+import { FxRatePill } from '../../components/fx-rate-pill'
 import type { Contact, LoanRepayment } from '../../data/ledger'
 import { useHaptics } from '../../provider/services'
 import { FormError } from '../auth/components'
@@ -358,6 +359,7 @@ export function RepaymentSheet({
             keyboardType="decimal-pad"
             autoFocus={!prefillAmount}
           />
+          <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={loan.scale} />
           {editor.presets.length > 0 ? (
             <View className="flex-row flex-wrap gap-2">
               {editor.presets.map((preset) => (
