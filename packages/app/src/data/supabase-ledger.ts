@@ -904,33 +904,31 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         updated_at: string
       }
 
-      return ((data ?? []) as unknown as RuleRow[]).map(
-        (row): RecurringRule => ({
-          id: row.id,
-          kind: row.kind as EntryKind,
-          accountId: row.account_id,
-          asset: row.asset,
-          amount: BigInt(row.amount),
-          categoryId: row.category_id,
-          note: row.note,
-          tags: row.tags ?? [],
-          freq: row.freq as RecurringFreq,
-          intervalUnit: row.interval_unit as RecurringIntervalUnit,
-          intervalCount: row.interval_count,
-          byWeekday: row.by_weekday,
-          byMonthday: row.by_monthday,
-          nextDueDate: row.next_due_date as DayKey,
-          mode: row.mode as RecurringMode,
-          remindDaysBefore: row.remind_days_before,
-          endsAt: (row.ends_at as DayKey | null) ?? null,
-          remainingOccurrences: row.remaining_occurrences,
-          pausedAt: row.paused_at,
-          lastPostedAt: row.last_posted_at,
-          lastDueDate: (row.last_due_date as DayKey | null) ?? null,
-          occurrenceCount: row.occurrence_count,
-          updatedAt: row.updated_at,
-        }),
-      )
+      return ((data ?? []) as unknown as RuleRow[]).map((row): RecurringRule => ({
+        id: row.id,
+        kind: row.kind as EntryKind,
+        accountId: row.account_id,
+        asset: row.asset,
+        amount: BigInt(row.amount),
+        categoryId: row.category_id,
+        note: row.note,
+        tags: row.tags ?? [],
+        freq: row.freq as RecurringFreq,
+        intervalUnit: row.interval_unit as RecurringIntervalUnit,
+        intervalCount: row.interval_count,
+        byWeekday: row.by_weekday,
+        byMonthday: row.by_monthday,
+        nextDueDate: row.next_due_date as DayKey,
+        mode: row.mode as RecurringMode,
+        remindDaysBefore: row.remind_days_before,
+        endsAt: (row.ends_at as DayKey | null) ?? null,
+        remainingOccurrences: row.remaining_occurrences,
+        pausedAt: row.paused_at,
+        lastPostedAt: row.last_posted_at,
+        lastDueDate: (row.last_due_date as DayKey | null) ?? null,
+        occurrenceCount: row.occurrence_count,
+        updatedAt: row.updated_at,
+      }))
     },
 
     async saveRecurringRule(draft) {

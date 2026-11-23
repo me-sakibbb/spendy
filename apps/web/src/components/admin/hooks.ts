@@ -12,7 +12,11 @@ import {
 import type { Tables } from '@spendy/supabase'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { AdminUserRecord, AdminUsersResponse } from '@/lib/admin/types'
+import type {
+  AdminAllowedEmailsResponse,
+  AdminUserRecord,
+  AdminUsersResponse,
+} from '@/lib/admin/types'
 
 export type AdminAsset = Tables<'assets'>
 export type AdminTemplate = Tables<'asset_templates'>
@@ -30,6 +34,7 @@ const adminKeys = {
   fxRate: ['admin', 'fx-rate'] as const,
   users: (params: Record<string, string | number>) => ['admin', 'users', params] as const,
   usersAll: ['admin', 'users'] as const,
+  allowedEmails: ['admin', 'allowed-emails'] as const,
 }
 
 /** Supported currency/asset codes from `assets` table. */
@@ -553,6 +558,75 @@ export function useAdminUserSupport() {
       })
       if (!res.ok) throw new Error(await parseApiError(res))
       return (await res.json()) as { ok: boolean; message: string }
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// F32: Allowed emails (invite-only access control)
+// ---------------------------------------------------------------------------
+
+export function useAdminAllowedEmails() {
+  return useQuery({
+    queryKey: adminKeys.allowedEmails,
+    queryFn: async (): Promise<AdminAllowedEmailsResponse> => {
+      const res = await fetch('/api/admin/allowed-emails')
+      if (!res.ok) throw new Error(await parseApiError(res))
+      return (await res.json()) as AdminAllowedEmailsResponse
+    },
+  })
+}
+
+export function useAddAllowedEmails() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { emails: string[]; note?: string | null }) => {
+      const res = await fetch('/api/admin/allowed-emails', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      })
+      if (!res.ok) throw new Error(await parseApiError(res))
+      return (await res.json()) as { added: number; skipped: number; emails: string[] }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: adminKeys.allowedEmails })
+    },
+  })
+}
+
+export function useToggleAllowlist() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const res = await fetch('/api/admin/allowed-emails', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      })
+      if (!res.ok) throw new Error(await parseApiError(res))
+      return (await res.json()) as { enabled: boolean; updatedAt: string }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: adminKeys.allowedEmails })
+    },
+  })
+}
+
+export function useDeleteAllowedEmail() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (email: string) => {
+      const res = await fetch('/api/admin/allowed-emails', {
+        method: 'DELETE',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      if (!res.ok) throw new Error(await parseApiError(res))
+      return (await res.json()) as { ok: boolean }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: adminKeys.allowedEmails })
     },
   })
 }

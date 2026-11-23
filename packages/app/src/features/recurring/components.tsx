@@ -44,9 +44,7 @@ export function RecurringHero({
     <View className="bg-hero gap-4 rounded-xl p-5">
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1 gap-1">
-          <Text className="text-hero-muted text-[13px] font-medium">
-            Estimated monthly bills
-          </Text>
+          <Text className="text-hero-muted text-[13px] font-medium">Estimated monthly bills</Text>
           <Text
             className="text-hero-foreground text-[38px] font-bold tabular-nums leading-tight tracking-tight"
             adjustsFontSizeToFit
@@ -55,11 +53,7 @@ export function RecurringHero({
             {summary.monthlyOutflowLabel}
           </Text>
         </View>
-        <PressableScale
-          role="button"
-          aria-label="New recurring bill or income"
-          onPress={onAdd}
-        >
+        <PressableScale role="button" aria-label="New recurring bill or income" onPress={onAdd}>
           <View className="bg-primary h-11 flex-row items-center gap-1.5 rounded-full px-4">
             <Icon name="plus" size={16} className="text-primary-foreground" />
             <Text className="text-primary-foreground text-sm font-semibold">New</Text>
@@ -151,11 +145,7 @@ export function RecurringRow({
             <Text
               className={cn(
                 'text-[12px] font-medium',
-                isOverdue
-                  ? 'text-destructive'
-                  : isDueToday
-                    ? 'text-link'
-                    : 'text-muted-foreground',
+                isOverdue ? 'text-destructive' : isDueToday ? 'text-link' : 'text-muted-foreground',
               )}
               numberOfLines={1}
             >
@@ -209,7 +199,11 @@ export function ConfirmBillSheet({ sheet }: { sheet: ConfirmBillSheetModel }) {
           <View className="flex-row items-center gap-3">
             <AccountMark icon={rule.categoryIcon} color={rule.categoryColor} />
             <View className="min-w-0 flex-1 gap-0.5">
-              <Text role="heading" className="text-lg font-semibold tracking-tight" numberOfLines={1}>
+              <Text
+                role="heading"
+                className="text-lg font-semibold tracking-tight"
+                numberOfLines={1}
+              >
                 {rule.note}
               </Text>
               <Text className="text-muted-foreground text-xs">
@@ -400,9 +394,7 @@ export function SchedulePicker({ editor }: { editor: RecurringEditor }) {
                   onPress={() => editor.toggleWeekday(idx)}
                   className={cn(
                     'h-11 w-11 items-center justify-center rounded-full border',
-                    active
-                      ? 'bg-primary border-primary'
-                      : 'bg-secondary border-border',
+                    active ? 'bg-primary border-primary' : 'bg-secondary border-border',
                   )}
                 >
                   <Text

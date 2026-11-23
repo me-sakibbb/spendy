@@ -26,12 +26,7 @@ export type RecurringEndKind = (typeof RECURRING_END_KINDS)[number]
 export const REMIND_DAYS_OPTIONS = [0, 1, 3, 7] as const
 
 export type RecurringDueState =
-  | 'overdue'
-  | 'due_today'
-  | 'due_soon'
-  | 'upcoming'
-  | 'paused'
-  | 'ended'
+  'overdue' | 'due_today' | 'due_soon' | 'upcoming' | 'paused' | 'ended'
 
 export const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const WEEKDAY_LETTER_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const
@@ -72,7 +67,9 @@ export function diffDays(from: DayKey, to: DayKey): number {
   return Math.round((tMs - fMs) / (24 * 60 * 60 * 1000))
 }
 
-export function resolveIntervalUnit(schedule: Pick<RecurringSchedule, 'freq' | 'intervalUnit'>): RecurringIntervalUnit {
+export function resolveIntervalUnit(
+  schedule: Pick<RecurringSchedule, 'freq' | 'intervalUnit'>,
+): RecurringIntervalUnit {
   switch (schedule.freq) {
     case 'daily':
       return 'day'
@@ -123,10 +120,7 @@ export function computeNextDueDate(currentDay: DayKey, schedule: RecurringSchedu
     const targetYear = Math.floor(totalMonths / 12)
     const targetMonth = (totalMonths % 12) + 1
     const last = lastDayOfMonth(targetYear, targetMonth)
-    const targetDay =
-      schedule.byMonthday === -1
-        ? last
-        : Math.min(schedule.byMonthday ?? day, last)
+    const targetDay = schedule.byMonthday === -1 ? last : Math.min(schedule.byMonthday ?? day, last)
     return formatDayKey(targetYear, targetMonth, targetDay)
   }
 
@@ -152,8 +146,18 @@ function ordinal(n: number): string {
 }
 
 const SHORT_MONTHS = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ] as const
 
 export function formatShortDueDate(day: DayKey, todayDay: DayKey = dayKey(new Date())): string {
@@ -277,10 +281,7 @@ export function normalizedMonthlyMinor(amount: bigint, schedule: RecurringSchedu
       return (amount * 30n) / interval
     case 'week': {
       const daysPerCycle = BigInt(
-        Math.max(
-          1,
-          (schedule.byWeekday ?? []).filter((d) => d >= 0 && d <= 6).length,
-        ),
+        Math.max(1, (schedule.byWeekday ?? []).filter((d) => d >= 0 && d <= 6).length),
       )
       return (amount * daysPerCycle * 433n) / (100n * interval)
     }
@@ -298,7 +299,11 @@ export const recurringRuleFormSchema = z.object({
   amount: z.string().trim().min(1, 'Enter an amount'),
   accountId: z.string().min(1, 'Pick an account'),
   categoryId: z.string().min(1, 'Pick a category'),
-  note: z.string().trim().min(1, 'Add a bill name or note').max(200, 'Keep it under 200 characters'),
+  note: z
+    .string()
+    .trim()
+    .min(1, 'Add a bill name or note')
+    .max(200, 'Keep it under 200 characters'),
   tags: z.array(z.string()),
   freq: z.enum(RECURRING_FREQS),
   intervalUnit: z.enum(RECURRING_INTERVAL_UNITS),

@@ -263,9 +263,7 @@ export function useReminders() {
       }
     }
 
-    return out
-      .sort((a, b) => a.daysDelta - b.daysDelta)
-      .slice(0, REMINDERS_COUNT)
+    return out.sort((a, b) => a.daysDelta - b.daysDelta).slice(0, REMINDERS_COUNT)
   }, [loans.data, recurring.data])
 
   return {

@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: '/admin/fees', label: 'Fee presets', icon: 'receipt-text', exact: false },
   { href: '/admin/categories', label: 'Default categories', icon: 'tag', exact: false },
   { href: '/admin/users', label: 'Users & roles', icon: 'users', exact: false },
+  { href: '/admin/allowed-emails', label: 'Allowed emails', icon: 'key-round', exact: false },
 ] as const
 
 /**

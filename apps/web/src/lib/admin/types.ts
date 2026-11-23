@@ -42,3 +42,25 @@ export type AdminUsersResponse = {
   currentUserId: string
   summary: AdminUsersSummary
 }
+
+export type AdminAllowedEmailRecord = {
+  email: string
+  note: string | null
+  createdAt: string
+  addedByEmail: string | null
+  registered: boolean
+  userId: string | null
+  displayName: string | null
+  isAdmin: boolean
+}
+
+export type AdminAllowedEmailsResponse = {
+  enabled: boolean
+  updatedAt: string | null
+  emails: AdminAllowedEmailRecord[]
+  summary: {
+    total: number
+    registered: number
+    pending: number
+  }
+}

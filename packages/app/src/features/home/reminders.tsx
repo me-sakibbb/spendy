@@ -15,8 +15,7 @@ function ReminderRow({
 }) {
   const isOverdue = item.dueState === 'overdue'
   const isDueToday = item.dueState === 'due_today'
-  const isPositive =
-    item.kind === 'loan' ? item.direction === 'lent' : item.entryKind === 'income'
+  const isPositive = item.kind === 'loan' ? item.direction === 'lent' : item.entryKind === 'income'
 
   return (
     <PressableScale
@@ -148,9 +147,7 @@ export function RemindersSection({
               key={`${item.kind}:${item.id}`}
               item={item}
               onPress={() => onOpenItem(item)}
-              onQuickConfirm={
-                item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined
-              }
+              onQuickConfirm={item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined}
             />
           ))}
         </View>

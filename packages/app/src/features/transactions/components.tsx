@@ -284,7 +284,7 @@ export function TransactionForm({
           {editor.canRepeat ? (
             <View className="bg-card border-border gap-3.5 rounded-lg border p-4">
               <View className="flex-row items-center justify-between gap-3">
-                <View className="flex-row items-center gap-2.5 flex-1">
+                <View className="flex-1 flex-row items-center gap-2.5">
                   <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">
                     <Icon name="repeat" size={17} className="text-link" />
                   </View>

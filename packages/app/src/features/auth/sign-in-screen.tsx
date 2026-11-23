@@ -8,7 +8,7 @@ import { AuthFooter, AuthHeader, FormError, GoogleButton, OrDivider } from './co
 import { useGoogleSignIn, useSignInForm } from './hooks'
 import { currentPasswordProps, emailInputProps } from './input-props'
 
-export function SignInScreen() {
+export function SignInScreen({ initialError }: { initialError?: string | null } = {}) {
   const { form, submit, isSubmitting, error } = useSignInForm()
   const google = useGoogleSignIn()
 
@@ -30,7 +30,7 @@ export function SignInScreen() {
           Forgot password?
         </TextLink>
       </View>
-      <FormError message={error ?? google.error} />
+      <FormError message={error ?? google.error ?? initialError ?? null} />
       <Button size="lg" onPress={submit} loading={isSubmitting}>
         <Text>Sign in</Text>
       </Button>

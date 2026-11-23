@@ -107,10 +107,16 @@ describe('recurringDueState', () => {
       'upcoming',
     )
     expect(
-      recurringDueState({ ...base, nextDueDate: '2026-11-23', pausedAt: '2026-11-20T00:00:00Z' }, '2026-11-23').state,
+      recurringDueState(
+        { ...base, nextDueDate: '2026-11-23', pausedAt: '2026-11-20T00:00:00Z' },
+        '2026-11-23',
+      ).state,
     ).toBe('paused')
     expect(
-      recurringDueState({ ...base, nextDueDate: '2026-11-25', remainingOccurrences: 0 }, '2026-11-23').state,
+      recurringDueState(
+        { ...base, nextDueDate: '2026-11-25', remainingOccurrences: 0 },
+        '2026-11-23',
+      ).state,
     ).toBe('ended')
   })
 })
@@ -118,20 +124,24 @@ describe('recurringDueState', () => {
 describe('normalizedMonthlyMinor', () => {
   it('computes exact integer monthly equivalents without floats', () => {
     expect(normalizedMonthlyMinor(1500_00n, monthly(1))).toBe(1500_00n)
-    expect(normalizedMonthlyMinor(12000_00n, {
-      freq: 'yearly',
-      intervalUnit: 'year',
-      intervalCount: 1,
-      byWeekday: null,
-      byMonthday: null,
-    })).toBe(1000_00n)
-    expect(normalizedMonthlyMinor(100_00n, {
-      freq: 'daily',
-      intervalUnit: 'day',
-      intervalCount: 1,
-      byWeekday: null,
-      byMonthday: null,
-    })).toBe(3000_00n)
+    expect(
+      normalizedMonthlyMinor(12000_00n, {
+        freq: 'yearly',
+        intervalUnit: 'year',
+        intervalCount: 1,
+        byWeekday: null,
+        byMonthday: null,
+      }),
+    ).toBe(1000_00n)
+    expect(
+      normalizedMonthlyMinor(100_00n, {
+        freq: 'daily',
+        intervalUnit: 'day',
+        intervalCount: 1,
+        byWeekday: null,
+        byMonthday: null,
+      }),
+    ).toBe(3000_00n)
   })
 })
 

@@ -76,8 +76,8 @@ export function RecurringPanel() {
           <View className="bg-card border-border gap-1 rounded-lg border p-4">
             <Text className="text-[15px] font-semibold">Never miss a bill or payday</Text>
             <Text className="text-muted-foreground text-[13px] leading-5">
-              Set up rent, utilities, subscriptions or salary once. Auto-post fixed amounts or get
-              a 1-tap reminder for variable bills.
+              Set up rent, utilities, subscriptions or salary once. Auto-post fixed amounts or get a
+              1-tap reminder for variable bills.
             </Text>
           </View>
 

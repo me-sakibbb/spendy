@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  adminAddAllowedEmailsSchema,
+  adminDeleteAllowedEmailSchema,
   adminSupportActionSchema,
+  adminToggleAllowlistSchema,
   adminUserActionSchema,
   describeFeePreset,
   fromFeePresetRule,
+  parseAllowedEmailsInput,
   toFeePresetRule,
 } from './admin'
 import { transferFee } from './fees'
@@ -90,5 +94,36 @@ describe('admin user & support action schemas', () => {
     expect(adminSupportActionSchema.safeParse({ action: 'resend_verification' }).success).toBe(true)
     expect(adminSupportActionSchema.safeParse({ action: 'send_password_reset' }).success).toBe(true)
     expect(adminSupportActionSchema.safeParse({ action: 'login_as' }).success).toBe(false)
+  })
+})
+
+describe('email allowlist helpers and schemas', () => {
+  it('parses, normalizes, deduplicates, and separates invalid emails', () => {
+    const result = parseAllowedEmailsInput(
+      'Alice@Example.com, bob@example.com;\nALICE@example.com  not-an-email\ncarol@test.io',
+    )
+    expect(result).toEqual({
+      valid: ['alice@example.com', 'bob@example.com', 'carol@test.io'],
+      invalid: ['not-an-email'],
+    })
+  })
+
+  it('validates add, toggle, and delete allowlist payloads', () => {
+    const added = adminAddAllowedEmailsSchema.safeParse({
+      emails: ['  User@Example.COM '],
+      note: '  Beta tester  ',
+    })
+    expect(added.success).toBe(true)
+    if (added.success) {
+      expect(added.data).toEqual({ emails: ['user@example.com'], note: 'Beta tester' })
+    }
+
+    expect(adminAddAllowedEmailsSchema.safeParse({ emails: [] }).success).toBe(false)
+    expect(adminToggleAllowlistSchema.safeParse({ enabled: true }).success).toBe(true)
+    expect(adminToggleAllowlistSchema.safeParse({ enabled: 'yes' }).success).toBe(false)
+
+    const del = adminDeleteAllowedEmailSchema.safeParse({ email: 'USER@Example.com' })
+    expect(del.success).toBe(true)
+    if (del.success) expect(del.data.email).toBe('user@example.com')
   })
 })

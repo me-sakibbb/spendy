@@ -91,21 +91,13 @@ export function RecurringDetailScreen({ id }: { id: string }) {
           <View
             className={cn(
               'rounded-full px-3 py-1',
-              isOverdue
-                ? 'bg-destructive/20'
-                : isPaused
-                  ? 'bg-secondary/20'
-                  : 'bg-primary/20',
+              isOverdue ? 'bg-destructive/20' : isPaused ? 'bg-secondary/20' : 'bg-primary/20',
             )}
           >
             <Text
               className={cn(
                 'text-xs font-semibold',
-                isOverdue
-                  ? 'text-destructive'
-                  : isPaused
-                    ? 'text-hero-muted'
-                    : 'text-primary',
+                isOverdue ? 'text-destructive' : isPaused ? 'text-hero-muted' : 'text-primary',
               )}
             >
               {rule.due.label}
@@ -133,9 +125,7 @@ export function RecurringDetailScreen({ id }: { id: string }) {
         {!isPaused ? (
           <Button size="lg" onPress={() => confirmSheet.open(rule)}>
             <Icon name="check" size={18} className="text-primary-foreground" />
-            <Text className="ml-1.5">
-              {isIncome ? 'Log income now' : 'Pay & log now'}
-            </Text>
+            <Text className="ml-1.5">{isIncome ? 'Log income now' : 'Pay & log now'}</Text>
           </Button>
         ) : null}
 
@@ -192,11 +182,7 @@ export function RecurringDetailScreen({ id }: { id: string }) {
         ) : null}
       </View>
 
-      <Button
-        variant="ghost"
-        onPress={handleDelete}
-        loading={deletion.isPending}
-      >
+      <Button variant="ghost" onPress={handleDelete} loading={deletion.isPending}>
         <Icon name="trash" size={16} className="text-destructive" />
         <Text className="text-destructive ml-1.5 font-medium">Delete recurring rule</Text>
       </Button>

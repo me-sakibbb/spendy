@@ -29,11 +29,7 @@ import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
-import {
-  useAutoCategory,
-  useCategories,
-  useExpandedCategories,
-} from '../categories/hooks'
+import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
 import { useToast } from '../toast/toast'
 import { quickCategories, useQuickAddDefaults } from '../transactions/hooks'
@@ -173,10 +169,7 @@ function initialValues(
 }
 
 /** Shared form state for creating and editing a recurring rule (F10). */
-export function useRecurringEditor(
-  existing: RecurringRule | null,
-  options?: { preset?: string },
-) {
+export function useRecurringEditor(existing: RecurringRule | null, options?: { preset?: string }) {
   const router = useAppRouter()
   const ledger = useLedger()
   const { randomBytes } = useServices()
@@ -355,8 +348,7 @@ export function useRecurringEditor(
         mode: v.mode,
         remindDaysBefore: v.remindDaysBefore,
         endsAt: v.endKind === 'on_date' ? ((v.endsAt as DayKey | null) ?? null) : null,
-        remainingOccurrences:
-          v.endKind === 'after_count' ? (v.remainingOccurrences ?? 12) : null,
+        remainingOccurrences: v.endKind === 'after_count' ? (v.remainingOccurrences ?? 12) : null,
         updatedAt: now,
       }
       save.mutate({ draft, resolveAuto: categoryMode === 'auto' })
@@ -466,7 +458,9 @@ export function useRecurringEditor(
     schedulePreview,
     nextDueDateObj: dayStart(values.nextDueDate as DayKey),
     nextDueDateLabel: formatDayHeading(values.nextDueDate as DayKey),
-    endsAtDateObj: values.endsAt ? dayStart(values.endsAt as DayKey) : dayStart(values.nextDueDate as DayKey),
+    endsAtDateObj: values.endsAt
+      ? dayStart(values.endsAt as DayKey)
+      : dayStart(values.nextDueDate as DayKey),
     endsAtLabel: values.endsAt ? formatShortDueDate(values.endsAt as DayKey) : 'Pick end date',
     pressKey,
     setKind,

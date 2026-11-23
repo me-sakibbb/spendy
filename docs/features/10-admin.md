@@ -34,6 +34,7 @@ As built:
 - `public.user_roles` table + `public.custom_access_token_hook(event jsonb)` injecting `app_role` into JWTs (completing F3), configured in `supabase/config.toml`.
 - Defense-in-depth route protection: `apps/web/src/proxy.ts` checks `app_role === 'admin'`; `apps/web/src/app/admin/layout.tsx` and `/api/admin/*` routes call `verifyAdmin()` which validates both the JWT claim and a live service-role lookup of `user_roles` + ban status.
 - **Users & roles** (`/admin/users`): KPI strip, search (name/email/ID), role & status filters, paginated table, and a detail slide-over with per-user live counts (`admin_user_stats` RPC: accounts, transactions, budgets, loans, contacts), Suspend/Reactivate (Supabase Auth ban), Promote/Demote admin (blocking self-suspend, self-demote and removing the last admin), and support actions (resend email verification code, send password reset code).
+- **Allowed emails** (`/admin/allowed-emails`): global invite-only toggle (`app_settings.allowlist_enabled`, default ON), KPI cards (allowed, registered, pending invite), search & status filter, single/bulk email add with optional note, and remove with immediate session revocation (`admin_revoke_sessions_for_email`). Enforced on sign-up (`before_user_created_hook`) and login/token refresh (`custom_access_token_hook`); admins always retain access.
 
 ## Data
 
@@ -60,7 +61,7 @@ As built:
 | `apps/web/src/components/admin/`                                 | Desktop `AdminShell`, Midnight Mint admin UI primitives, hooks |
 | `apps/web/src/app/admin/**`                                      | Layout + Overview, Templates, Fee Presets, Categories, Users   |
 
-Routes (web-only): `/admin`, `/admin/templates`, `/admin/fees`, `/admin/categories`, `/admin/users`.
+Routes (web-only): `/admin`, `/admin/templates`, `/admin/fees`, `/admin/categories`, `/admin/users`, `/admin/allowed-emails`.
 
 ## Decisions
 
@@ -69,6 +70,7 @@ Routes (web-only): `/admin`, `/admin/templates`, `/admin/fees`, `/admin/categori
 - 2026-11-23: Editing `default_categories` affects only new sign-ups and users who run "Reset all data"; existing users' customized categories are never overwritten. System categories (`fees`, `other`, `income_other`) cannot be deleted.
 - 2026-11-23: First admin is bootstrapped via a SQL insert into `public.user_roles`. Admin API routes guard against self-suspension, self-demotion and removing the last admin, and double-check `user_roles` live for immediate revocation.
 - 2026-11-23: F32 support tools include user search/filtering, per-user usage counts (accounts, transactions, budgets, loans, contacts), Suspend/Reactivate (Supabase Auth ban), Promote/Demote admin, Resend verification email, and Send password reset code.
+- 2026-11-23: Email allowlist (`/admin/allowed-emails`) blocks both new sign-ups (`before_user_created_hook`) and existing non-allowed users (`custom_access_token_hook`), with an admin on/off toggle (default ON), auto-seeding of existing users on migration, admin bypass, and immediate session revocation on removal.
 
 ## Open questions
 

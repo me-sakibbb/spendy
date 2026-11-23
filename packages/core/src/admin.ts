@@ -283,3 +283,63 @@ export const adminAssetFormSchema = z
 
 export type AdminAssetFormInput = z.input<typeof adminAssetFormSchema>
 export type AdminAssetFormValues = z.output<typeof adminAssetFormSchema>
+
+// ---------------------------------------------------------------------------
+// F32: Email allowlist (invite-only access control)
+// ---------------------------------------------------------------------------
+
+const normalizedEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(320, 'Email is too long')
+  .pipe(z.email('Enter a valid email address'))
+
+/**
+ * Splits a free-text list of emails (newline, comma, semicolon, or whitespace separated),
+ * normalizes to lowercase, deduplicates, and separates valid from invalid entries.
+ */
+export function parseAllowedEmailsInput(raw: string): { valid: string[]; invalid: string[] } {
+  const tokens = raw
+    .split(/[\s,;]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean)
+
+  const seen = new Set<string>()
+  const valid: string[] = []
+  const invalid: string[] = []
+
+  for (const token of tokens) {
+    if (seen.has(token)) continue
+    seen.add(token)
+    const parsed = normalizedEmailSchema.safeParse(token)
+    if (parsed.success) {
+      valid.push(parsed.data)
+    } else {
+      invalid.push(token)
+    }
+  }
+  return { valid, invalid }
+}
+
+export const adminAddAllowedEmailsSchema = z.object({
+  emails: z
+    .array(normalizedEmailSchema)
+    .min(1, 'Enter at least one valid email address')
+    .max(200, 'Add at most 200 emails at a time'),
+  note: z
+    .string()
+    .trim()
+    .max(200, 'Use at most 200 characters')
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+})
+
+export const adminToggleAllowlistSchema = z.object({
+  enabled: z.boolean(),
+})
+
+export const adminDeleteAllowedEmailSchema = z.object({
+  email: normalizedEmailSchema,
+})

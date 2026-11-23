@@ -10,7 +10,11 @@ export * from './features/auth'
 export { BudgetsScreen } from './features/budgets'
 export { HomeScreen } from './features/home'
 export * from './features/loans'
-export { EditRecurringScreen, NewRecurringScreen, RecurringDetailScreen } from './features/recurring'
+export {
+  EditRecurringScreen,
+  NewRecurringScreen,
+  RecurringDetailScreen,
+} from './features/recurring'
 export { GetStartedScreen, OnboardingScreen } from './features/onboarding'
 export { SettingsScreen } from './features/settings'
 export { EditTransactionScreen } from './features/transactions'

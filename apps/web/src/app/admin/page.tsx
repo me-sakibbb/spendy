@@ -97,6 +97,12 @@ export default function AdminOverviewPage() {
                 desc: 'Search accounts, suspend/reactivate, manage admins',
                 icon: 'users',
               },
+              {
+                href: '/admin/allowed-emails',
+                title: 'Allowed emails',
+                desc: 'Control invite-only access and manage approved emails',
+                icon: 'key-round',
+              },
             ].map((card) => (
               <Link
                 key={card.href}

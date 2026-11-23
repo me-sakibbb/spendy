@@ -174,6 +174,48 @@ export type Database = {
         }
         Relationships: []
       }
+      allowed_emails: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          email: string
+          note: string | null
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          email: string
+          note?: string | null
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          email?: string
+          note?: string | null
+        }
+        Relationships: []
+      }
+      app_settings: {
+        Row: {
+          allowlist_enabled: boolean
+          id: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          allowlist_enabled?: boolean
+          id?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allowlist_enabled?: boolean
+          id?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       asset_templates: {
         Row: {
           active: boolean
@@ -1280,6 +1322,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_revoke_sessions_for_email: {
+        Args: { p_email: string }
+        Returns: number
+      }
       admin_user_stats: {
         Args: { p_user_ids: string[] }
         Returns: {
@@ -1292,6 +1338,7 @@ export type Database = {
         }[]
       }
       base_rate: { Args: { p_asset: string }; Returns: number }
+      before_user_created_hook: { Args: { event: Json }; Returns: Json }
       budget_spent: {
         Args: { p_category_id: string; p_month: string; p_user_id: string }
         Returns: number
