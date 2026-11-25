@@ -57,6 +57,9 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 |                                       | F37-F43 Receipts, insights, goals, extended reports, PDF/Excel, loan sharing, interest | v1.1    | Not started |
 | [12. v2](12-v2.md)                    | F44-F50, F52                                                                           | v2      | Not started |
 |                                       | F51 SMS parsing                                                                        | v2      | Done        |
+| [13. Receivables & Splits](13-receivables-splits.md) | F53 Receivables                                                         | v2      | Done        |
+|                                       | F54 Disbursements & Pre-disbursements                                                  | v2      | Done        |
+|                                       | F55 Split Costs                                                                        | v2      | Done        |
 
 \* Moved into the MVP (architecture.md, "Crypto").
 

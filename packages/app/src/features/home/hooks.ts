@@ -38,6 +38,7 @@ import {
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
 import { useLoans } from '../loans/hooks'
+import { useReceivables } from '../receivables/hooks'
 import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
 import {
   useConfirmSmsImport,
@@ -204,11 +205,32 @@ export type ReminderItem =
       rule: RecurringRuleItem
       daysDelta: number
     }
+  | {
+      kind: 'receivable'
+      id: string
+      title: string
+      subtitle: string
+      dueLabel: string
+      dueState: LoanDueState
+      amountLabel: string
+      daysDelta: number
+    }
+  | {
+      kind: 'disbursement'
+      id: string
+      title: string
+      subtitle: string
+      dueLabel: string
+      dueState: LoanDueState
+      amountLabel: string
+      daysDelta: number
+    }
 
-/** Open loans (F29) + upcoming/overdue recurring bills (F10), sorted most urgent first. */
+/** Open loans (F29), recurring bills (F10), and receivables/disbursements (F53-F54). */
 export function useReminders() {
   const loans = useLoans()
   const recurring = useRecurringRules()
+  const receivables = useReceivables()
 
   const items = useMemo((): ReminderItem[] => {
     const out: ReminderItem[] = []
@@ -272,13 +294,48 @@ export function useReminders() {
       }
     }
 
+    if (receivables.data) {
+      for (const rec of receivables.data.items) {
+        if (rec.status === 'settled') continue
+        if (
+          rec.remainingToReceive > 0n &&
+          rec.expectedAt &&
+          rec.dueDaysDelta !== null &&
+          rec.dueDaysDelta <= REMINDERS_WINDOW_DAYS
+        ) {
+          const dueLabel = rec.dueLabel ?? 'Expected soon'
+          out.push({
+            kind: 'receivable',
+            id: rec.id,
+            title: `Receive: ${rec.title}`,
+            subtitle: `${dueLabel} · ${rec.payerLabel}`,
+            dueLabel,
+            dueState: rec.dueState,
+            amountLabel: rec.remainingToReceiveLabel,
+            daysDelta: rec.dueDaysDelta,
+          })
+        } else if (rec.netDisbursementBalance > 0n) {
+          out.push({
+            kind: 'disbursement',
+            id: rec.id,
+            title: `Disburse: ${rec.title}`,
+            subtitle: `Held to pay out · ${rec.netDisbursementLabel}`,
+            dueLabel: 'Pending payout',
+            dueState: 'due_soon',
+            amountLabel: rec.netDisbursementLabel,
+            daysDelta: 1,
+          })
+        }
+      }
+    }
+
     return out.sort((a, b) => a.daysDelta - b.daysDelta).slice(0, REMINDERS_COUNT)
-  }, [loans.data, recurring.data])
+  }, [loans.data, recurring.data, receivables.data])
 
   return {
     items,
-    isPending: loans.isPending || recurring.isPending,
-    refetch: () => Promise.all([loans.refetch(), recurring.refetch()]),
+    isPending: loans.isPending || recurring.isPending || receivables.isPending,
+    refetch: () => Promise.all([loans.refetch(), recurring.refetch(), receivables.refetch()]),
   }
 }
 
@@ -696,6 +753,8 @@ export function useHomeScreen() {
     openReminder: (item: ReminderItem) => {
       if (item.kind === 'loan') {
         router.push(ROUTES.loan(item.id))
+      } else if (item.kind === 'receivable' || item.kind === 'disbursement') {
+        router.push(ROUTES.receivable(item.id))
       } else if (item.needsAction) {
         confirmBill.open(item.rule)
       } else {

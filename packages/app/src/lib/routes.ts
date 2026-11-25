@@ -14,8 +14,15 @@ export const ROUTES = {
   /** Reports (F23-F26) live in the Budgets tab, behind its Budgets | Reports switch. */
   reports: '/budgets?view=reports',
   money: '/money',
-  /** Loans (F27-F29) live in the Money tab, behind its Accounts | Loans switch. */
+  /** Loans (F27-F29) live in the Money tab, behind its Accounts | Receivables | Loans switch. */
   loans: '/money?view=loans',
+  /** Receivables & Disbursements (F53-F54) live in the Money tab. */
+  receivables: '/money?view=receivables',
+  receivableNew: '/receivables/new',
+  receivable: (id: string) => `/receivables/${id}`,
+  receivableEdit: (id: string) => `/receivables/${id}/edit`,
+  /** Split bill detail (F55). */
+  split: (id: string) => `/splits/${id}`,
   loanNew: '/loans/new',
   loanNewWith: (params: { direction?: 'lent' | 'borrowed'; contactId?: string }) => {
     const query = new URLSearchParams()

@@ -10,6 +10,8 @@ export * from './features/auth'
 export { BudgetsScreen } from './features/budgets'
 export { HomeScreen } from './features/home'
 export * from './features/loans'
+export * from './features/receivables'
+export * from './features/splits'
 export {
   EditRecurringScreen,
   NewRecurringScreen,

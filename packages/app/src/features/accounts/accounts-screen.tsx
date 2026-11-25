@@ -7,6 +7,7 @@ import { ROUTES } from '../../lib/routes'
 import { useHaptics } from '../../provider/services'
 import { FormError } from '../auth/components'
 import { LoansPanel } from '../loans'
+import { ReceivablesPanel } from '../receivables'
 import { AccountRow, IconButton, LoadingBlock, NetWorthCard, RetryBlock } from './components'
 import {
   MONEY_TAB_VIEWS,
@@ -65,7 +66,7 @@ export function AccountsScreen() {
           />
 
           <SegmentedControl<MoneyTabView>
-            label="Accounts or loans"
+            label="Accounts, receivables or loans"
             options={MONEY_TAB_VIEWS}
             value={tab.view}
             onChange={(next) => {
@@ -77,6 +78,8 @@ export function AccountsScreen() {
 
           {tab.view === 'loans' ? (
             <LoansPanel />
+          ) : tab.view === 'receivables' ? (
+            <ReceivablesPanel />
           ) : (
             <>
               <View className="gap-2.5">

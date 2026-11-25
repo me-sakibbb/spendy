@@ -96,10 +96,22 @@ export async function POST(request: Request) {
   try {
     const ledger = createSupabaseLedger(supabase)
     const keywords = noteKeywords(body)
-    const [categories, rules] = await Promise.all([
+    const [categories, rules, recentNotesRes] = await Promise.all([
       ledger.listCategories(),
       keywords.length > 0 ? ledger.findCategoryRules(keywords) : Promise.resolve([]),
+      supabase
+        .from('transactions')
+        .select('note')
+        .is('deleted_at', null)
+        .in('kind', ['expense', 'income', 'transfer_out'])
+        .not('note', 'is', null)
+        .order('occurred_at', { ascending: false })
+        .limit(60),
     ])
+
+    const recentTitles = (recentNotesRes.data ?? [])
+      .map((r) => r.note)
+      .filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
 
     const prompt = smsParsePrompt({
       sender,
@@ -108,6 +120,7 @@ export async function POST(request: Request) {
       accountAsset,
       categories,
       rules,
+      recentTitles,
     })
 
     const quota = await supabase.rpc('use_ai_quota', {

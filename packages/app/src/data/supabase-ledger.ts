@@ -28,11 +28,16 @@ import {
   type BudgetSource,
   type Category,
   type Contact,
+  type DisbursementItem,
+  type DisbursementPayout,
   type LedgerRepository,
   type LedgerTransaction,
   type Loan,
   type LoanRepayment,
+  type Receivable,
+  type ReceivableReceipt,
   type RecurringRule,
+  type SplitExpense,
   type Tag,
   type TransferPeer,
 } from './ledger'
@@ -41,7 +46,7 @@ import {
 const TRANSACTION_COLUMNS = `
   id, kind, account_id, asset, amount::text, base_amount::text, rate_to_base::text,
   realized_pnl_base::text, category_id, occurred_at, note, source, updated_at, deleted_at,
-  group_id, loan_id, recurring_rule_id,
+  group_id, loan_id, recurring_rule_id, receivable_id, disbursement_item_id, split_expense_id,
   tags:transaction_tags(deleted_at, tag:tags(id, name, deleted_at))
 `
 
@@ -71,6 +76,9 @@ type ListRow = {
   group_kind?: string | null
   loan_id: string | null
   recurring_rule_id?: string | null
+  receivable_id?: string | null
+  disbursement_item_id?: string | null
+  split_expense_id?: string | null
 }
 
 type DetailRow = ListRow & {
@@ -107,6 +115,9 @@ function toTransaction(
     groupKind: (row.group_kind as TransactionKind | null) ?? null,
     loanId: row.loan_id,
     recurringRuleId: row.recurring_rule_id ?? null,
+    receivableId: row.receivable_id ?? null,
+    disbursementItemId: row.disbursement_item_id ?? null,
+    splitExpenseId: row.split_expense_id ?? null,
     peer,
   }
 }
@@ -721,7 +732,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         supabase
           .from('loans')
           .select(
-            'id, contact_id, direction, account_id, asset, principal::text, opened_at, due_at, note, updated_at',
+            'id, contact_id, direction, account_id, asset, principal::text, opened_at, due_at, note, split_expense_id, updated_at',
           )
           .is('deleted_at', null)
           .order('opened_at', { ascending: false }),
@@ -784,6 +795,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           openedAt: row.opened_at,
           dueAt: row.due_at,
           note: row.note,
+          splitExpenseId: row.split_expense_id,
           updatedAt: row.updated_at,
           repayments: byLoan.get(row.id) ?? [],
         }
@@ -1157,6 +1169,367 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         .update({ status: 'dismissed', updated_at: updatedAt })
         .eq('id', id)
       if (error) throw error
+    },
+
+    async listReceivables() {
+      const [recRes, itemsRes, txRes] = await Promise.all([
+        supabase
+          .from('receivables')
+          .select(
+            'id, contact_id, payer_name, title, category_id, asset, expected_amount::text, expected_at, note, is_direct_income, settled_at, updated_at',
+          )
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('disbursement_items')
+          .select(
+            'id, receivable_id, contact_id, recipient_name, planned_amount::text, due_at, note, sort_order, updated_at',
+          )
+          .is('deleted_at', null)
+          .order('sort_order'),
+        supabase
+          .from('transactions')
+          .select(
+            'id, kind, group_id, receivable_id, disbursement_item_id, account_id, asset, amount::text, occurred_at, note, updated_at',
+          )
+          .in('kind', ['income', 'disburse_hold', 'disburse_out', 'fee'])
+          .not('receivable_id', 'is', null)
+          .is('deleted_at', null)
+          .order('occurred_at', { ascending: false }),
+      ])
+      if (recRes.error) throw recRes.error
+      if (itemsRes.error) throw itemsRes.error
+      if (txRes.error) throw txRes.error
+
+      const itemsByRec = new Map<string, DisbursementItem[]>()
+      for (const row of itemsRes.data) {
+        const item: DisbursementItem = {
+          id: row.id,
+          receivableId: row.receivable_id,
+          contactId: row.contact_id,
+          recipientName: row.recipient_name,
+          plannedAmount: BigInt(row.planned_amount),
+          dueAt: row.due_at,
+          note: row.note,
+          sortOrder: row.sort_order,
+          updatedAt: row.updated_at,
+        }
+        const list = itemsByRec.get(row.receivable_id)
+        if (list) list.push(item)
+        else itemsByRec.set(row.receivable_id, [item])
+      }
+
+      const feeByGroup = new Map<string, bigint>()
+      for (const row of txRes.data) {
+        if (row.kind === 'fee' && row.group_id) {
+          const raw = BigInt(row.amount)
+          feeByGroup.set(row.group_id, raw < 0n ? -raw : raw)
+        }
+      }
+
+      const receiptsByRec = new Map<string, Map<string, ReceivableReceipt>>()
+      const payoutsByRec = new Map<string, DisbursementPayout[]>()
+
+      for (const row of txRes.data) {
+        if (!row.receivable_id) continue
+        if (row.kind === 'disburse_out') {
+          const raw = BigInt(row.amount)
+          const payout: DisbursementPayout = {
+            id: row.id,
+            receivableId: row.receivable_id,
+            disbursementItemId: row.disbursement_item_id,
+            accountId: row.account_id,
+            asset: row.asset,
+            amount: raw < 0n ? -raw : raw,
+            fee: row.group_id ? (feeByGroup.get(row.group_id) ?? 0n) : 0n,
+            occurredAt: row.occurred_at,
+            note: row.note,
+            updatedAt: row.updated_at,
+          }
+          const list = payoutsByRec.get(row.receivable_id)
+          if (list) list.push(payout)
+          else payoutsByRec.set(row.receivable_id, [payout])
+        } else if (row.kind === 'income' || row.kind === 'disburse_hold') {
+          const groupKey = row.group_id ?? row.id
+          let groupMap = receiptsByRec.get(row.receivable_id)
+          if (!groupMap) {
+            groupMap = new Map()
+            receiptsByRec.set(row.receivable_id, groupMap)
+          }
+          const existing = groupMap.get(groupKey) ?? {
+            groupId: groupKey,
+            receivableId: row.receivable_id,
+            accountId: row.account_id,
+            asset: row.asset,
+            incomeTxId: null,
+            holdTxId: null,
+            incomeAmount: 0n,
+            holdAmount: 0n,
+            occurredAt: row.occurred_at,
+            note: row.note,
+            updatedAt: row.updated_at,
+          }
+          const amt = BigInt(row.amount)
+          if (row.kind === 'income') {
+            existing.incomeTxId = row.id
+            existing.incomeAmount += amt
+          } else {
+            existing.holdTxId = row.id
+            existing.holdAmount += amt
+          }
+          groupMap.set(groupKey, existing)
+        }
+      }
+
+      return recRes.data.map((row): Receivable => ({
+        id: row.id,
+        contactId: row.contact_id,
+        payerName: row.payer_name,
+        title: row.title,
+        categoryId: row.category_id,
+        asset: row.asset as 'BDT' | 'USD',
+        expectedAmount: BigInt(row.expected_amount),
+        expectedAt: row.expected_at,
+        note: row.note,
+        isDirectIncome: row.is_direct_income,
+        settledAt: row.settled_at,
+        updatedAt: row.updated_at,
+        items: itemsByRec.get(row.id) ?? [],
+        receipts: [...(receiptsByRec.get(row.id)?.values() ?? [])],
+        disbursements: payoutsByRec.get(row.id) ?? [],
+      }))
+    },
+
+    async saveReceivable(draft) {
+      const { data, error } = await supabase.rpc('upsert_receivable', {
+        p_id: draft.id,
+        p_title: draft.title,
+        p_contact_id: draft.contactId as string,
+        p_payer_name: draft.payerName ?? '',
+        p_category_id: draft.categoryId,
+        p_asset: draft.asset,
+        p_expected_amount: draft.expectedAmount.toString(),
+        p_expected_at: draft.expectedAt as string,
+        p_note: draft.note ?? '',
+        p_items: draft.items.map((it) => ({
+          id: it.id,
+          contact_id: it.contactId,
+          recipient_name: it.recipientName,
+          planned_amount: it.plannedAmount.toString(),
+          due_at: it.dueAt,
+          note: it.note,
+        })),
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteReceivable(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_receivable', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreReceivable(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_receivable', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async recordReceivableReceipt(draft) {
+      const { data, error } = await supabase.rpc('record_receivable_receipt', {
+        p_receivable_id: draft.receivableId,
+        p_group_id: draft.groupId,
+        p_income_tx_id: draft.incomeTxId,
+        p_hold_tx_id: draft.holdTxId,
+        p_account_id: draft.accountId,
+        p_income_amount: draft.incomeAmount.toString(),
+        p_hold_amount: draft.holdAmount.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note ?? '',
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteReceivableReceipt(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_receivable_receipt', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreReceivableReceipt(groupId, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_receivable_receipt', {
+        p_group_id: groupId,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async recordDisbursement(draft) {
+      const { data, error } = await supabase.rpc('record_disbursement', {
+        p_id: draft.id,
+        p_receivable_id: draft.receivableId,
+        p_disbursement_item_id: draft.disbursementItemId as string,
+        p_account_id: draft.accountId,
+        p_amount: draft.amount.toString(),
+        p_fee_amount: draft.fee.toString(),
+        p_fee_id: draft.feeId,
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note ?? '',
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteDisbursement(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_disbursement', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreDisbursement(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_disbursement', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async settleReceivableVariance(receivableId, accountId, occurredAt, updatedAt) {
+      const { data, error } = await supabase.rpc('settle_receivable_variance', {
+        p_receivable_id: receivableId,
+        p_account_id: accountId,
+        p_occurred_at: occurredAt,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async createDirectIncomeWithDisbursement(draft) {
+      const { data, error } = await supabase.rpc('create_direct_income_with_disbursement', {
+        p_receivable_id: draft.receivableId,
+        p_group_id: draft.groupId,
+        p_income_tx_id: draft.incomeTxId,
+        p_hold_tx_id: draft.holdTxId,
+        p_account_id: draft.accountId,
+        p_category_id: draft.categoryId,
+        p_total_amount: draft.totalAmount.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note,
+        p_tags: draft.tags,
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_pay_now: draft.payNow,
+        p_pay_account_id: (draft.payAccountId ?? draft.accountId) as string,
+        p_items: draft.items.map((it) => ({
+          id: it.id,
+          contact_id: it.contactId,
+          recipient_name: it.recipientName,
+          planned_amount: it.plannedAmount.toString(),
+          due_at: it.dueAt,
+          note: it.note,
+        })),
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async getSplitExpense(id) {
+      const { data: splitRow, error: splitErr } = await supabase
+        .from('split_expenses')
+        .select(
+          'id, group_id, account_id, asset, total_amount::text, my_share::text, category_id, occurred_at, due_at, note, split_mode, updated_at',
+        )
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle()
+      if (splitErr) throw splitErr
+      if (!splitRow) return null
+
+      const allLoans = await this.listLoans()
+      return {
+        id: splitRow.id,
+        groupId: splitRow.group_id,
+        accountId: splitRow.account_id,
+        asset: splitRow.asset,
+        totalAmount: BigInt(splitRow.total_amount),
+        myShare: BigInt(splitRow.my_share),
+        categoryId: splitRow.category_id,
+        occurredAt: splitRow.occurred_at,
+        dueAt: splitRow.due_at,
+        note: splitRow.note,
+        splitMode: splitRow.split_mode as 'equal' | 'custom',
+        updatedAt: splitRow.updated_at,
+        loans: allLoans.filter((l) => l.splitExpenseId === splitRow.id),
+      } satisfies SplitExpense
+    },
+
+    async saveSplitExpense(draft) {
+      const { data, error } = await supabase.rpc('upsert_split_expense', {
+        p_id: draft.id,
+        p_group_id: draft.groupId,
+        p_expense_tx_id: draft.expenseTxId,
+        p_fee_tx_id: draft.feeTxId,
+        p_account_id: draft.accountId,
+        p_category_id: draft.categoryId,
+        p_total_amount: draft.totalAmount.toString(),
+        p_my_share: draft.myShare.toString(),
+        p_fee_amount: draft.fee.toString(),
+        p_occurred_at: draft.occurredAt,
+        p_due_at: draft.dueAt as string,
+        p_note: draft.note,
+        p_tags: draft.tags,
+        p_split_mode: draft.splitMode,
+        p_participants: draft.participants.map((p) => ({
+          contact_id: p.contactId,
+          amount: p.amount.toString(),
+          loan_id: p.loanId,
+          tx_id: p.txId,
+        })),
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_updated_at: draft.updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async deleteSplitExpense(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_split_expense', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async restoreSplitExpense(id, updatedAt) {
+      const { data, error } = await supabase.rpc('restore_split_expense', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
     },
   }
 }

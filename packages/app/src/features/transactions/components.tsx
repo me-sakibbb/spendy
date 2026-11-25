@@ -27,6 +27,8 @@ import { FxRatePill } from '../../components/fx-rate-pill'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
 import { CategoryChip, CategoryChipGroups } from '../categories/components'
+import { DisbursementEditor } from '../receivables/components'
+import { SplitBillSection } from '../splits/components'
 import type { Account } from '../accounts/hooks'
 import { KIND_OPTIONS, type TransactionEditor } from './form-hooks'
 
@@ -280,6 +282,81 @@ export function TransactionForm({
               suggestions={editor.tagInput.suggestions}
             />
           </Field>
+
+          {editor.canSplit ? (
+            <SplitBillSection
+              state={editor.splitState}
+              onChange={editor.setSplitState}
+              totalMinor={editor.parsedAmountMinor ?? 0n}
+              asset={editor.asset}
+              scale={editor.accountScale}
+              contacts={editor.contacts}
+              occurredAt={editor.occurredAt}
+            />
+          ) : null}
+
+          {editor.canDisburse ? (
+            <View className="gap-3">
+              <View className="bg-card border-border flex-row items-center justify-between gap-3 rounded-xl border px-4 py-3.5">
+                <View className="flex-1 flex-row items-center gap-2.5">
+                  <View className="bg-secondary h-9 w-9 items-center justify-center rounded-md">
+                    <Icon name="hand-coins" size={17} className="text-link" />
+                  </View>
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-sm font-semibold">Disburse part of this</Text>
+                    <Text className="text-muted-foreground text-xs">
+                      Logs only your share as income
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  checked={editor.disburseEnabled}
+                  onCheckedChange={editor.setDisburseEnabled}
+                  aria-label="Disburse part of this"
+                />
+              </View>
+
+              {editor.disburseEnabled ? (
+                <View className="gap-3">
+                  <DisbursementEditor
+                    asset={editor.asset}
+                    scale={editor.accountScale}
+                    totalMinor={editor.parsedAmountMinor ?? 0n}
+                    contacts={editor.contacts}
+                    mode={editor.disburseMode}
+                    onModeChange={editor.setDisburseMode}
+                    lumpAmount={editor.disburseLumpAmount}
+                    onLumpAmountChange={editor.setDisburseLumpAmount}
+                    lumpName={editor.disburseLumpName}
+                    onLumpNameChange={editor.setDisburseLumpName}
+                    items={editor.disburseItems}
+                    onItemsChange={editor.setDisburseItems}
+                  />
+                  <View className="flex-row gap-2">
+                    <Chip
+                      label="Pay later"
+                      selected={!editor.disbursePayNow}
+                      onPress={() => editor.setDisbursePayNow(false)}
+                    />
+                    <Chip
+                      label="Already paid now"
+                      selected={editor.disbursePayNow}
+                      onPress={() => editor.setDisbursePayNow(true)}
+                    />
+                  </View>
+                  {editor.disbursePayNow ? (
+                    <Field label="Paid from account">
+                      <AccountChips
+                        accounts={editor.accountOptions.filter((a) => a.asset === editor.asset)}
+                        selectedId={editor.disbursePayAccountId || editor.accountId}
+                        onPick={editor.setDisbursePayAccountId}
+                      />
+                    </Field>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {editor.canRepeat ? (
             <View className="bg-card border-border gap-3.5 rounded-lg border p-4">

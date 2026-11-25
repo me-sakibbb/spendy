@@ -113,6 +113,11 @@ export function LoanCard({
             <Text className="text-base font-semibold" numberOfLines={1}>
               {hideContact ? (isLent ? 'Lent' : 'Borrowed') : loan.contactName}
             </Text>
+            {loan.splitExpenseId ? (
+              <View className="bg-primary/15 rounded px-1.5 py-0.5">
+                <Text className="text-link text-[10px] font-semibold">Split bill</Text>
+              </View>
+            ) : null}
             {loan.asset !== 'BDT' ? (
               <View className="bg-secondary rounded px-1.5 py-0.5">
                 <Text className="text-muted-foreground text-[10px] font-semibold">

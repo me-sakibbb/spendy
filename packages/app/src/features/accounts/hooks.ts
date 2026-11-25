@@ -7,8 +7,10 @@ import {
   loanNetWorthTotals,
   moveId,
   netWorth,
+  receivableNetWorthTotals,
   summarizeCryptoPortfolio,
   summarizeLoan,
+  summarizeReceivable,
   type AccountType,
   type AssetInfo,
   type AssetKind,
@@ -29,6 +31,7 @@ import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useLoansQuery } from '../loans/hooks'
 import { useProfile } from '../profile/hooks'
+import { useReceivablesQuery } from '../receivables/hooks'
 import { useToast } from '../toast/toast'
 
 // Balances are cast to text so bigint minor units never pass through a JS number (T1).
@@ -401,24 +404,28 @@ function toView(
   }
 }
 
-export type MoneyTabView = 'accounts' | 'loans'
+export type MoneyTabView = 'accounts' | 'receivables' | 'loans'
 
 export const MONEY_TAB_VIEWS: { value: MoneyTabView; label: string }[] = [
   { value: 'accounts', label: 'Accounts' },
+  { value: 'receivables', label: 'Receivables' },
   { value: 'loans', label: 'Loans' },
 ]
 
-/** Money tab view state; `/money?view=loans` opens directly on Loans. */
+/** Money tab view state; `/money?view=loans` or `/money?view=receivables`. */
 export function useMoneyTab() {
   const param = useSearchParam('view')
-  const [view, setView] = useState<MoneyTabView>(param === 'loans' ? 'loans' : 'accounts')
+  const [view, setView] = useState<MoneyTabView>(
+    param === 'loans' ? 'loans' : param === 'receivables' ? 'receivables' : 'accounts',
+  )
   return { view, setView }
 }
 
-/** Accounts + open loans valued in BDT plus the net worth total (F6, F28, F33-F34), formatted for display. */
+/** Accounts + open loans + disbursement balances valued in BDT plus net worth (F6, F28, F54). */
 export function useNetWorth() {
   const accounts = useAccounts()
   const loans = useLoansQuery()
+  const receivables = useReceivablesQuery()
   const rates = useRates()
   const displayCurrency = useProfile().data?.display_currency ?? BASE_CURRENCY
 
@@ -432,11 +439,27 @@ export function useNetWorth() {
       return { direction: loan.direction, asset: loan.asset, remaining: summary.remaining }
     })
     const loanTotals = loanNetWorthTotals(loanItems, rates.data)
+    const recItems = (receivables.data ?? []).map((rec) => {
+      const s = summarizeReceivable({
+        expectedAmount: rec.expectedAmount,
+        settledAt: rec.settledAt,
+        plannedDisbursements: rec.items.map((i) => i.plannedAmount),
+        receiptIncomes: rec.receipts.map((r) => r.incomeAmount),
+        receiptHolds: rec.receipts.map((r) => r.holdAmount),
+        disbursementsOut: rec.disbursements.map((d) => d.amount),
+      })
+      return { asset: rec.asset, netDisbursementBalance: s.netDisbursementBalance }
+    })
+    const recTotals = receivableNetWorthTotals(recItems, rates.data)
+
+    const totalReceivablesBase = loanTotals.receivablesBase + recTotals.preDisbursedAdvanceBase
+    const totalPayablesBase = loanTotals.payablesBase + recTotals.unpaidDisbursementPayableBase
+
     const result = netWorth({
       holdings: accounts.data.flatMap((a) => a.holdings),
       rates: rates.data,
-      receivables: loanTotals.receivablesBase,
-      payables: loanTotals.payablesBase,
+      receivables: totalReceivablesBase,
+      payables: totalPayablesBase,
     })
     const { usdBdt } = rates.data
     const formatDisplay = (base: bigint) => formatDisplayMoney(base, displayCurrency, usdBdt)
@@ -460,8 +483,10 @@ export function useNetWorth() {
     const stockSummary = summarizeCryptoPortfolio(stockHoldings, rates.data)
     const hasStockHoldings = stockHoldings.some((h) => h.balance !== 0n)
 
-    const accountsBase = result.total - loanTotals.receivablesBase + loanTotals.payablesBase
-    const missingRates = [...new Set([...result.missingRates, ...loanTotals.missingRates])]
+    const accountsBase = result.total - totalReceivablesBase + totalPayablesBase
+    const missingRates = [
+      ...new Set([...result.missingRates, ...loanTotals.missingRates, ...recTotals.missingRates]),
+    ]
     const views = accounts.data.map((a) =>
       toView(a, result.byAccount.get(a.id), rates.data, displayCurrency),
     )
@@ -469,9 +494,9 @@ export function useNetWorth() {
     return {
       totalLabel: formatDisplay(result.total),
       accountsTotalLabel: formatDisplay(accountsBase),
-      receivablesLabel: formatDisplay(loanTotals.receivablesBase),
-      payablesLabel: formatDisplay(loanTotals.payablesBase),
-      hasLoanBalance: loanTotals.receivablesBase > 0n || loanTotals.payablesBase > 0n,
+      receivablesLabel: formatDisplay(totalReceivablesBase),
+      payablesLabel: formatDisplay(totalPayablesBase),
+      hasLoanBalance: totalReceivablesBase > 0n || totalPayablesBase > 0n,
       hasStockAccount: stockAccounts.length > 0,
       hasStockHoldings,
       stocksValueLabel: hasStockHoldings ? formatDisplay(stockSummary.totalValueBase) : null,
@@ -491,13 +516,14 @@ export function useNetWorth() {
       active: views.filter((a) => !a.archived),
       archived: views.filter((a) => a.archived),
     }
-  }, [accounts.data, loans.data, rates.data, displayCurrency])
+  }, [accounts.data, loans.data, receivables.data, rates.data, displayCurrency])
 
   return {
     data,
     isPending: accounts.isPending || rates.isPending,
     isError: accounts.isError || rates.isError,
-    refetch: () => Promise.all([accounts.refetch(), loans.refetch(), rates.refetch()]),
+    refetch: () =>
+      Promise.all([accounts.refetch(), loans.refetch(), receivables.refetch(), rates.refetch()]),
   }
 }
 

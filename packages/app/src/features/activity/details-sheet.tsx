@@ -115,6 +115,32 @@ export function TransactionDetailsSheet({
                 <Text>Edit</Text>
               </Button>
             </View>
+          ) : details.splitExpenseId ? (
+            <Button
+              size="lg"
+              className="gap-2"
+              onPress={() => {
+                const splitId = details.splitExpenseId
+                onClose()
+                if (splitId) router.push(ROUTES.split(splitId))
+              }}
+            >
+              <Icon name="users" size={18} className="text-primary-foreground" />
+              <Text>View split bill</Text>
+            </Button>
+          ) : details.receivableId ? (
+            <Button
+              size="lg"
+              className="gap-2"
+              onPress={() => {
+                const recId = details.receivableId
+                onClose()
+                if (recId) router.push(ROUTES.receivable(recId))
+              }}
+            >
+              <Icon name="hand-coins" size={18} className="text-primary-foreground" />
+              <Text>View receivable</Text>
+            </Button>
           ) : details.loanId ? (
             <Button
               size="lg"

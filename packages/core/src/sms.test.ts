@@ -222,10 +222,24 @@ describe('smsParsePrompt & parseSmsAiOutput', () => {
       accountAsset: 'BDT',
       categories: SAMPLE_CATEGORIES,
     })
+    expect(JSON.parse(prompt.user).userTitleStyleExamples).toBeUndefined()
     expect(
       parseSmsAiOutput('{"isTransactional":false}', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT'),
     ).toEqual({ isTransactional: false })
     expect(parseSmsAiOutput('not json', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT')).toBeNull()
+  })
+
+  it('includes deduplicated userTitleStyleExamples when recentTitles are provided', () => {
+    const prompt = smsParsePrompt({
+      sender: 'BRAC-BANK',
+      body: 'A/C Dr. BDT 540.00 at BEST FRIED CHICKEN.',
+      accountName: 'BRAC Bank',
+      accountAsset: 'BDT',
+      categories: SAMPLE_CATEGORIES,
+      recentTitles: ['BFC', '  bfc  ', 'Cha & snacks', ''],
+    })
+    const userPayload = JSON.parse(prompt.user) as { userTitleStyleExamples?: string[] }
+    expect(userPayload.userTitleStyleExamples).toEqual(['BFC', 'Cha & snacks'])
   })
 })
 

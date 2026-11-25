@@ -611,6 +611,69 @@ export type Database = {
           },
         ]
       }
+      disbursement_items: {
+        Row: {
+          contact_id: string | null
+          created_at: string
+          deleted_at: string | null
+          due_at: string | null
+          id: string
+          note: string | null
+          planned_amount: number
+          receivable_id: string
+          recipient_name: string
+          server_seq: number
+          sort_order: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          contact_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          id?: string
+          note?: string | null
+          planned_amount: number
+          receivable_id: string
+          recipient_name: string
+          server_seq: number
+          sort_order?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          contact_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          id?: string
+          note?: string | null
+          planned_amount?: number
+          receivable_id?: string
+          recipient_name?: string
+          server_seq?: number
+          sort_order?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "disbursement_items_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "disbursement_items_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       fee_presets: {
         Row: {
           active: boolean
@@ -742,6 +805,7 @@ export type Database = {
           opened_at: string
           principal: number
           server_seq: number
+          split_expense_id: string | null
           updated_at: string
           user_id: string
         }
@@ -759,6 +823,7 @@ export type Database = {
           opened_at?: string
           principal: number
           server_seq: number
+          split_expense_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -776,6 +841,7 @@ export type Database = {
           opened_at?: string
           principal?: number
           server_seq?: number
+          split_expense_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -799,6 +865,13 @@ export type Database = {
             columns: ["contact_id"]
             isOneToOne: false
             referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "loans_split_expense_id_fkey"
+            columns: ["split_expense_id"]
+            isOneToOne: false
+            referencedRelation: "split_expenses"
             referencedColumns: ["id"]
           },
         ]
@@ -876,6 +949,123 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      receivable_reminder_log: {
+        Row: {
+          created_at: string
+          due_date: string
+          id: string
+          kind: string
+          receivable_id: string
+          sent_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          due_date: string
+          id?: string
+          kind: string
+          receivable_id: string
+          sent_at?: string | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          due_date?: string
+          id?: string
+          kind?: string
+          receivable_id?: string
+          sent_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receivable_reminder_log_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      receivables: {
+        Row: {
+          asset: string
+          category_id: string
+          contact_id: string | null
+          created_at: string
+          deleted_at: string | null
+          expected_amount: number
+          expected_at: string | null
+          id: string
+          is_direct_income: boolean
+          note: string | null
+          payer_name: string | null
+          server_seq: number
+          settled_at: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          asset: string
+          category_id: string
+          contact_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          expected_amount: number
+          expected_at?: string | null
+          id?: string
+          is_direct_income?: boolean
+          note?: string | null
+          payer_name?: string | null
+          server_seq: number
+          settled_at?: string | null
+          title: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          asset?: string
+          category_id?: string
+          contact_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          expected_amount?: number
+          expected_at?: string | null
+          id?: string
+          is_direct_income?: boolean
+          note?: string | null
+          payer_name?: string | null
+          server_seq?: number
+          settled_at?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receivables_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "receivables_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receivables_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       recurring_reminder_log: {
         Row: {
@@ -1267,6 +1457,85 @@ export type Database = {
           },
         ]
       }
+      split_expenses: {
+        Row: {
+          account_id: string
+          asset: string
+          category_id: string
+          created_at: string
+          deleted_at: string | null
+          due_at: string | null
+          group_id: string
+          id: string
+          my_share: number
+          note: string
+          occurred_at: string
+          server_seq: number
+          split_mode: string
+          total_amount: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          asset: string
+          category_id: string
+          created_at?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          group_id: string
+          id?: string
+          my_share: number
+          note: string
+          occurred_at?: string
+          server_seq: number
+          split_mode: string
+          total_amount: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          account_id?: string
+          asset?: string
+          category_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          group_id?: string
+          id?: string
+          my_share?: number
+          note?: string
+          occurred_at?: string
+          server_seq?: number
+          split_mode?: string
+          total_amount?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "split_expenses_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "split_expenses_asset_fkey"
+            columns: ["asset"]
+            isOneToOne: false
+            referencedRelation: "assets"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "split_expenses_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       stock_prices: {
         Row: {
           currency: string
@@ -1372,6 +1641,7 @@ export type Database = {
           category_id: string | null
           created_at: string
           deleted_at: string | null
+          disbursement_item_id: string | null
           group_id: string | null
           id: string
           kind: string
@@ -1381,9 +1651,11 @@ export type Database = {
           occurred_at: string
           rate_to_base: number | null
           realized_pnl_base: number | null
+          receivable_id: string | null
           recurring_rule_id: string | null
           server_seq: number
           source: string
+          split_expense_id: string | null
           updated_at: string
           user_id: string
         }
@@ -1395,6 +1667,7 @@ export type Database = {
           category_id?: string | null
           created_at?: string
           deleted_at?: string | null
+          disbursement_item_id?: string | null
           group_id?: string | null
           id?: string
           kind: string
@@ -1404,9 +1677,11 @@ export type Database = {
           occurred_at?: string
           rate_to_base?: number | null
           realized_pnl_base?: number | null
+          receivable_id?: string | null
           recurring_rule_id?: string | null
           server_seq: number
           source?: string
+          split_expense_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -1418,6 +1693,7 @@ export type Database = {
           category_id?: string | null
           created_at?: string
           deleted_at?: string | null
+          disbursement_item_id?: string | null
           group_id?: string | null
           id?: string
           kind?: string
@@ -1427,9 +1703,11 @@ export type Database = {
           occurred_at?: string
           rate_to_base?: number | null
           realized_pnl_base?: number | null
+          receivable_id?: string | null
           recurring_rule_id?: string | null
           server_seq?: number
           source?: string
+          split_expense_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -1456,6 +1734,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "transactions_disbursement_item_id_fkey"
+            columns: ["disbursement_item_id"]
+            isOneToOne: false
+            referencedRelation: "disbursement_items"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "transactions_loan_id_fkey"
             columns: ["loan_id"]
             isOneToOne: false
@@ -1463,10 +1748,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "transactions_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "transactions_recurring_rule_id_fkey"
             columns: ["recurring_rule_id"]
             isOneToOne: false
             referencedRelation: "recurring_rules"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_split_expense_id_fkey"
+            columns: ["split_expense_id"]
+            isOneToOne: false
+            referencedRelation: "split_expenses"
             referencedColumns: ["id"]
           },
         ]
@@ -1594,6 +1893,26 @@ export type Database = {
         }
         Returns: string
       }
+      create_direct_income_with_disbursement: {
+        Args: {
+          p_account_id: string
+          p_category_id: string
+          p_group_id: string
+          p_hold_tx_id: string
+          p_income_tx_id: string
+          p_items?: Json
+          p_note: string
+          p_occurred_at: string
+          p_pay_account_id?: string
+          p_pay_now?: boolean
+          p_rate_to_base?: string
+          p_receivable_id: string
+          p_tags: string[]
+          p_total_amount: string
+          p_updated_at?: string
+        }
+        Returns: boolean
+      }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       decide_rollovers: {
         Args: { p_from_month: string; p_items: Json; p_updated_at: string }
@@ -1607,8 +1926,20 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      delete_disbursement: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       delete_loan: {
         Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_receivable: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_receivable_receipt: {
+        Args: { p_group_id: string; p_updated_at: string }
         Returns: boolean
       }
       delete_recurring_rule: {
@@ -1616,6 +1947,10 @@ export type Database = {
         Returns: boolean
       }
       delete_repayment: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      delete_split_expense: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
@@ -1664,6 +1999,7 @@ export type Database = {
           asset: string
           base_amount: string
           category_id: string
+          disbursement_item_id: string
           group_id: string
           group_kind: string
           id: string
@@ -1676,8 +2012,10 @@ export type Database = {
           peer_asset: string
           rate_to_base: string
           realized_pnl_base: string
+          receivable_id: string
           recurring_rule_id: string
           source: string
+          split_expense_id: string
           tags: Json
           updated_at: string
         }[]
@@ -1708,6 +2046,38 @@ export type Database = {
         }
         Returns: undefined
       }
+      record_disbursement: {
+        Args: {
+          p_account_id: string
+          p_amount: string
+          p_disbursement_item_id: string
+          p_fee_amount?: string
+          p_fee_id?: string
+          p_id: string
+          p_note?: string
+          p_occurred_at?: string
+          p_rate_to_base?: string
+          p_receivable_id: string
+          p_updated_at?: string
+        }
+        Returns: boolean
+      }
+      record_receivable_receipt: {
+        Args: {
+          p_account_id: string
+          p_group_id: string
+          p_hold_amount: string
+          p_hold_tx_id: string
+          p_income_amount: string
+          p_income_tx_id: string
+          p_note: string
+          p_occurred_at: string
+          p_rate_to_base?: string
+          p_receivable_id: string
+          p_updated_at?: string
+        }
+        Returns: boolean
+      }
       reorder_accounts: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_asset_templates: { Args: { p_ids: string[] }; Returns: undefined }
       reorder_categories: { Args: { p_ids: string[] }; Returns: undefined }
@@ -1725,8 +2095,20 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      restore_disbursement: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       restore_loan: {
         Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_receivable: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_receivable_receipt: {
+        Args: { p_group_id: string; p_updated_at: string }
         Returns: boolean
       }
       restore_recurring_rule: {
@@ -1734,6 +2116,10 @@ export type Database = {
         Returns: boolean
       }
       restore_repayment: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
+      restore_split_expense: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
@@ -1765,6 +2151,15 @@ export type Database = {
           p_updated_at: string
         }
         Returns: undefined
+      }
+      settle_receivable_variance: {
+        Args: {
+          p_account_id: string
+          p_occurred_at?: string
+          p_receivable_id: string
+          p_updated_at?: string
+        }
+        Returns: boolean
       }
       skip_recurring_occurrence: {
         Args: { p_rule_id: string; p_updated_at: string }
@@ -1813,6 +2208,22 @@ export type Database = {
         }
         Returns: boolean
       }
+      upsert_receivable: {
+        Args: {
+          p_asset: string
+          p_category_id: string
+          p_contact_id: string
+          p_expected_amount: string
+          p_expected_at: string
+          p_id: string
+          p_items: Json
+          p_note: string
+          p_payer_name: string
+          p_title: string
+          p_updated_at: string
+        }
+        Returns: boolean
+      }
       upsert_recurring_rule: {
         Args: {
           p_account_id: string
@@ -1849,6 +2260,28 @@ export type Database = {
           p_rate_to_base?: string
           p_source?: string
           p_updated_at: string
+        }
+        Returns: boolean
+      }
+      upsert_split_expense: {
+        Args: {
+          p_account_id: string
+          p_category_id: string
+          p_due_at?: string
+          p_expense_tx_id: string
+          p_fee_amount?: string
+          p_fee_tx_id: string
+          p_group_id: string
+          p_id: string
+          p_my_share: string
+          p_note?: string
+          p_occurred_at?: string
+          p_participants?: Json
+          p_rate_to_base?: string
+          p_split_mode?: string
+          p_tags?: string[]
+          p_total_amount: string
+          p_updated_at?: string
         }
         Returns: boolean
       }

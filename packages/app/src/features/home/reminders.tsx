@@ -15,7 +15,14 @@ function ReminderRow({
 }) {
   const isOverdue = item.dueState === 'overdue'
   const isDueToday = item.dueState === 'due_today'
-  const isPositive = item.kind === 'loan' ? item.direction === 'lent' : item.entryKind === 'income'
+  const isPositive =
+    item.kind === 'loan'
+      ? item.direction === 'lent'
+      : item.kind === 'receivable'
+        ? true
+        : item.kind === 'disbursement'
+          ? false
+          : item.entryKind === 'income'
 
   return (
     <PressableScale

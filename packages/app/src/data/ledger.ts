@@ -67,6 +67,12 @@ export type LedgerTransaction = {
   loanId: string | null
   /** Links recurring-generated rows to their recurring rule (F10). */
   recurringRuleId?: string | null
+  /** Links receivable receipts and disbursements (F53, F54). */
+  receivableId?: string | null
+  /** Links itemized disbursement payouts (F54). */
+  disbursementItemId?: string | null
+  /** Links split bill expense, fee, and friend loans (F55). */
+  splitExpenseId?: string | null
   /**
    * In lists, a transfer's other leg (the in leg on an out row, and the reverse). Null for
    * everything else and on single-row reads.
@@ -306,6 +312,7 @@ export type Loan = {
   openedAt: string
   dueAt: string | null
   note: string | null
+  splitExpenseId?: string | null
   updatedAt: string
   repayments: LoanRepayment[]
 }
@@ -459,6 +466,31 @@ export type LedgerRepository = {
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
   markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
   dismissSmsImport(id: string, updatedAt: string): Promise<void>
+
+  // Receivables & Disbursements (F53, F54)
+  listReceivables(): Promise<Receivable[]>
+  saveReceivable(draft: ReceivableDraft): Promise<boolean>
+  deleteReceivable(id: string, updatedAt: string): Promise<boolean>
+  restoreReceivable(id: string, updatedAt: string): Promise<boolean>
+  recordReceivableReceipt(draft: ReceivableReceiptDraft): Promise<boolean>
+  deleteReceivableReceipt(groupId: string, updatedAt: string): Promise<boolean>
+  restoreReceivableReceipt(groupId: string, updatedAt: string): Promise<boolean>
+  recordDisbursement(draft: DisbursementPayoutDraft): Promise<boolean>
+  deleteDisbursement(id: string, updatedAt: string): Promise<boolean>
+  restoreDisbursement(id: string, updatedAt: string): Promise<boolean>
+  settleReceivableVariance(
+    receivableId: string,
+    accountId: string,
+    occurredAt: string,
+    updatedAt: string,
+  ): Promise<boolean>
+  createDirectIncomeWithDisbursement(draft: DirectIncomeDisbursementDraft): Promise<boolean>
+
+  // Split Expenses (F55)
+  getSplitExpense(id: string): Promise<SplitExpense | null>
+  saveSplitExpense(draft: SplitExpenseDraft): Promise<boolean>
+  deleteSplitExpense(id: string, updatedAt: string): Promise<boolean>
+  restoreSplitExpense(id: string, updatedAt: string): Promise<boolean>
 }
 
 /** One recurring bill or income rule (F10). */
@@ -590,5 +622,177 @@ export type SmsImportDraft = {
   title: string | null
   categoryId: string | null
   parseMethod: SmsParseMethod
+  updatedAt: string
+}
+
+/** One planned disbursement recipient or lump-sum item on a receivable (F54). */
+export type DisbursementItem = {
+  id: string
+  receivableId: string
+  contactId: string | null
+  recipientName: string
+  plannedAmount: bigint
+  dueAt: string | null
+  note: string | null
+  sortOrder: number
+  updatedAt: string
+}
+
+export type DisbursementItemDraft = {
+  id: string
+  contactId: string | null
+  recipientName: string
+  plannedAmount: bigint
+  dueAt: string | null
+  note: string | null
+}
+
+/** One receipt event on a receivable (income leg + optional disburse_hold leg sharing groupId). */
+export type ReceivableReceipt = {
+  groupId: string
+  receivableId: string
+  accountId: string
+  asset: string
+  incomeTxId: string | null
+  holdTxId: string | null
+  incomeAmount: bigint
+  holdAmount: bigint
+  occurredAt: string
+  note: string | null
+  updatedAt: string
+}
+
+/** One disbursement payout (disburse_out + optional linked fee). */
+export type DisbursementPayout = {
+  id: string
+  receivableId: string
+  disbursementItemId: string | null
+  accountId: string
+  asset: string
+  amount: bigint
+  fee: bigint
+  occurredAt: string
+  note: string | null
+  updatedAt: string
+}
+
+/** A receivable with its planned disbursement items, receipts, and payouts (F53, F54). */
+export type Receivable = {
+  id: string
+  contactId: string | null
+  payerName: string | null
+  title: string
+  categoryId: string
+  asset: 'BDT' | 'USD'
+  expectedAmount: bigint
+  expectedAt: string | null
+  note: string | null
+  isDirectIncome: boolean
+  settledAt: string | null
+  updatedAt: string
+  items: DisbursementItem[]
+  receipts: ReceivableReceipt[]
+  disbursements: DisbursementPayout[]
+}
+
+export type ReceivableDraft = {
+  id: string
+  title: string
+  contactId: string | null
+  payerName: string | null
+  categoryId: string
+  asset: 'BDT' | 'USD'
+  expectedAmount: bigint
+  expectedAt: string | null
+  note: string | null
+  items: DisbursementItemDraft[]
+  updatedAt: string
+}
+
+export type ReceivableReceiptDraft = {
+  receivableId: string
+  groupId: string
+  incomeTxId: string
+  holdTxId: string
+  accountId: string
+  incomeAmount: bigint
+  holdAmount: bigint
+  occurredAt: string
+  note: string | null
+  rateToBase: string | null
+  updatedAt: string
+}
+
+export type DisbursementPayoutDraft = {
+  id: string
+  receivableId: string
+  disbursementItemId: string | null
+  accountId: string
+  amount: bigint
+  fee: bigint
+  feeId: string
+  occurredAt: string
+  note: string | null
+  rateToBase: string | null
+  updatedAt: string
+}
+
+export type DirectIncomeDisbursementDraft = {
+  receivableId: string
+  groupId: string
+  incomeTxId: string
+  holdTxId: string
+  accountId: string
+  categoryId: string
+  totalAmount: bigint
+  occurredAt: string
+  note: string
+  tags: string[]
+  rateToBase: string | null
+  payNow: boolean
+  payAccountId: string | null
+  items: DisbursementItemDraft[]
+  updatedAt: string
+}
+
+/** A split expense record with its linked friend loans (F55). */
+export type SplitExpense = {
+  id: string
+  groupId: string
+  accountId: string
+  asset: string
+  totalAmount: bigint
+  myShare: bigint
+  categoryId: string
+  occurredAt: string
+  dueAt: string | null
+  note: string
+  splitMode: 'equal' | 'custom'
+  updatedAt: string
+  loans: Loan[]
+}
+
+export type SplitExpenseDraft = {
+  id: string
+  groupId: string
+  expenseTxId: string
+  feeTxId: string
+  accountId: string
+  categoryId: string
+  totalAmount: bigint
+  myShare: bigint
+  fee: bigint
+  occurredAt: string
+  dueAt: string | null
+  note: string
+  tags: string[]
+  splitMode: 'equal' | 'custom'
+  participants: {
+    contactId: string
+    amount: bigint
+    loanId: string
+    txId: string
+  }[]
+  rateToBase: string | null
   updatedAt: string
 }

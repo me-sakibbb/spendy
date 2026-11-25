@@ -19,10 +19,20 @@ export const TRANSACTION_KINDS = [
   'repay_out',
   'trade_out',
   'trade_in',
+  'disburse_hold',
+  'disburse_out',
   'interest_income',
   'interest_expense',
 ] as const
 export type TransactionKind = (typeof TRANSACTION_KINDS)[number]
+
+/** Pass-through ledger kinds for receivable disbursements (F54). */
+export const DISBURSEMENT_LEDGER_KINDS = ['disburse_hold', 'disburse_out'] as const
+export type DisbursementLedgerKind = (typeof DISBURSEMENT_LEDGER_KINDS)[number]
+
+export function isDisbursementLedgerKind(kind: string): kind is DisbursementLedgerKind {
+  return (DISBURSEMENT_LEDGER_KINDS as readonly string[]).includes(kind)
+}
 
 /** Kinds the user logs from quick add (F8); the only ones edited through upsert_transaction. */
 export const ENTRY_KINDS = ['expense', 'income'] as const

@@ -193,6 +193,17 @@ export function LoanDetailScreen() {
             ) : null}
           </View>
 
+          {loan.splitExpenseId ? (
+            <Button
+              variant="secondary"
+              className="gap-2"
+              onPress={() => router.push(ROUTES.split(loan.splitExpenseId!))}
+            >
+              <Icon name="users" size={18} className="text-link" />
+              <Text>View split bill</Text>
+            </Button>
+          ) : null}
+
           <View className="bg-card border-border gap-2 rounded-xl border p-4">
             <MetaRow
               label="Person"

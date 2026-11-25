@@ -472,6 +472,23 @@ function buildIndexedCategories(
   return { entries, indexToId, labelById }
 }
 
+const MAX_RECENT_TITLES = 25
+
+function buildTitleExamples(recentTitles: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of recentTitles) {
+    const clean = raw.trim().replace(/\s+/g, ' ').slice(0, MAX_SMS_TITLE_LENGTH)
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(clean)
+    if (out.length >= MAX_RECENT_TITLES) break
+  }
+  return out
+}
+
 /** Builds the system + user prompt for Groq SMS transaction extraction & categorization (F51). */
 export function smsParsePrompt({
   sender,
@@ -480,6 +497,7 @@ export function smsParsePrompt({
   accountAsset,
   categories,
   rules = [],
+  recentTitles = [],
 }: {
   sender: string
   body: string
@@ -487,6 +505,7 @@ export function smsParsePrompt({
   accountAsset: FiatCurrency
   categories: readonly CategoryCandidate[]
   rules?: readonly CategoryRule[]
+  recentTitles?: readonly string[]
 }): SmsParsePrompt {
   const expense = buildIndexedCategories(categories, 'expense')
   const income = buildIndexedCategories(categories, 'income')
@@ -501,6 +520,8 @@ export function smsParsePrompt({
       times: r.hits,
     }))
 
+  const titleExamples = buildTitleExamples(recentTitles)
+
   const system = [
     'You are Spendy, a personal finance app used in Bangladesh.',
     'Extract structured transaction data from a single bank, card, or MFS (bKash, Nagad, Rocket, Upay) SMS.',
@@ -509,7 +530,8 @@ export function smsParsePrompt({
     'When kind is "transfer", set transferDirection to "out" (money leaving this account) or "in" (money entering this account). Otherwise omit it or set null.',
     'Extract amount as a plain positive decimal string (e.g. "1250.50") excluding any fee if listed separately, and fee as a plain decimal string (e.g. "18.50" or "0").',
     'Set currency to "BDT" or "USD" (defaulting to the account asset if unclear).',
-    'Write a clean, concise 2-6 word title (merchant or purpose, e.g. "Shwapno Groceries", "bKash Cash Out", "Grameenphone Recharge", "Monthly Salary"). Never include TrxID or remaining balance.',
+    'Write a natural, human-friendly 1-5 word title — NEVER copy rigid ALL-CAPS POS/bank codes or suffixes like "BEST FRIED CHICKEN", "POS TXN UNIMART LTD", TrxID, or remaining balance.',
+    'If userTitleStyleExamples are provided, match the user’s personal naming style (casing, brevity, wording, English/Banglish phrasing) as closely as you can infer, and reuse a matching title when the SMS clearly refers to the same merchant or purpose.',
     'For "expense", pick the best categoryId from expenseCategories (preferring specific subcategories when clear). For "income", pick from incomeCategories. For "transfer", set categoryId to null.',
     'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer","transferDirection":"out"|"in"|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","title":"...","categoryId":number|null}.',
   ].join(' ')
@@ -522,6 +544,7 @@ export function smsParsePrompt({
     expenseCategories: expense.entries,
     incomeCategories: income.entries,
     ...(hints.length > 0 ? { pastUserPreferences: hints } : {}),
+    ...(titleExamples.length > 0 ? { userTitleStyleExamples: titleExamples } : {}),
   })
 
   return {

@@ -65,6 +65,13 @@ export const queryKeys = {
   loans: (userId: string | undefined) => ['loans', userId] as const,
   loan: (userId: string | undefined, id: string | undefined) =>
     ['loans', userId, 'detail', id] as const,
+  /** Receivables & disbursements (F53-F54) and Split expenses (F55). */
+  receivables: (userId: string | undefined) => ['receivables', userId] as const,
+  receivable: (userId: string | undefined, id: string | undefined) =>
+    ['receivables', userId, 'detail', id] as const,
+  splitExpenses: (userId: string | undefined) => ['split-expenses', userId] as const,
+  splitExpense: (userId: string | undefined, id: string | undefined) =>
+    ['split-expenses', userId, 'detail', id] as const,
   /** Recurring bills & income (F10). */
   recurringRules: (userId: string | undefined) => ['recurring-rules', userId] as const,
   /** Transactional SMS reading (F51). */

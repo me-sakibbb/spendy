@@ -62,6 +62,8 @@ const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
   loan_in: { title: 'Loan borrowed', icon: 'arrow-down-left' },
   repay_in: { title: 'Repayment received', icon: 'hand-coins' },
   repay_out: { title: 'Repayment paid', icon: 'hand-coins' },
+  disburse_hold: { title: 'Held to disburse', icon: 'hand-coins' },
+  disburse_out: { title: 'Disbursement paid', icon: 'arrow-up-right' },
 }
 
 /** The transfer's direction as account names, e.g. "bKash → Cash"; null for other rows. */
@@ -193,7 +195,7 @@ function toRow(
           : 'neutral',
     icon: category?.icon ?? other?.icon ?? 'receipt',
     color: category?.color,
-    editable: entry || isGroupRow(t),
+    editable: (entry || isGroupRow(t)) && !t.receivableId && !t.splitExpenseId,
     isRecurring: Boolean(t.recurringRuleId || t.source === 'recurring'),
   }
 }
@@ -232,6 +234,8 @@ export type TransactionDetails = {
   sourceLabel: string
   editable: boolean
   loanId: string | null
+  receivableId: string | null
+  splitExpenseId: string | null
   contactName: string | null
 }
 
@@ -292,6 +296,8 @@ function toDetails(
     sourceLabel: SOURCE_LABELS[t.source] ?? t.source,
     editable: row.editable,
     loanId: t.loanId,
+    receivableId: t.receivableId ?? null,
+    splitExpenseId: t.splitExpenseId ?? null,
     contactName,
   }
 }

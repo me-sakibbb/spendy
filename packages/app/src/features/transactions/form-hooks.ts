@@ -23,7 +23,7 @@ import {
   type RecurringMode,
   type TransactionFormInput,
 } from '@spendy/core'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useFxRateOverride } from '../../components/fx-rate-pill'
@@ -34,7 +34,7 @@ import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
 import { useAccounts, useRates, type Account } from '../accounts/hooks'
-import { errorMessage } from '../auth/errors'
+import { errorMessage, UserError } from '../auth/errors'
 import { useSession } from '../auth/session'
 import {
   useAutoCategory,
@@ -42,6 +42,16 @@ import {
   useExpandedCategories,
   type AutoCategoryStatus,
 } from '../categories/hooks'
+import {
+  buildDisbursementDrafts,
+  resolveDisbursementContacts,
+  type DisbursementEditorItem,
+} from '../receivables/components'
+import {
+  createInitialSplitState,
+  resolveSplitShares,
+  type SplitBillState,
+} from '../splits/components'
 import { useTagInput } from '../tags/hooks'
 import {
   quickCategories,
@@ -123,6 +133,26 @@ export function useTransactionEditor(
   const [repeatEnabled, setRepeatEnabled] = useState(false)
   const [repeatFreq, setRepeatFreq] = useState<Exclude<RecurringFreq, 'custom'>>('monthly')
   const [repeatMode, setRepeatMode] = useState<RecurringMode>('confirm')
+
+  // Split bill state (F55, new expense only)
+  const [splitState, setSplitState] = useState<SplitBillState>(() =>
+    createInitialSplitState(new Date()),
+  )
+  // Direct income disbursement state (F54, new income only)
+  const [disburseEnabled, setDisburseEnabled] = useState(false)
+  const [disburseMode, setDisburseMode] = useState<'lump' | 'itemized'>('lump')
+  const [disburseLumpAmount, setDisburseLumpAmount] = useState('')
+  const [disburseLumpName, setDisburseLumpName] = useState('')
+  const [disburseItems, setDisburseItems] = useState<DisbursementEditorItem[]>([])
+  const [disbursePayNow, setDisbursePayNow] = useState(false)
+  const [disbursePayAccountId, setDisbursePayAccountId] = useState('')
+  const [specialError, setSpecialError] = useState<string | null>(null)
+
+  const contactsQuery = useQuery({
+    queryKey: queryKeys.contacts(userId),
+    enabled: Boolean(userId) && !existing,
+    queryFn: () => ledger.listContacts(),
+  })
 
   const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
   const form = useZodForm(
@@ -217,6 +247,97 @@ export function useTransactionEditor(
         const picked = await auto.resolveNow(draft.note, draft.kind)
         if (picked) resolvedCategoryId = picked
       }
+
+      if (!existing && draft.kind === 'expense' && splitState.enabled) {
+        const scale = account?.scale ?? 2
+        const resolved = resolveSplitShares(splitState, draft.amount, scale)
+        if (!resolved.valid) {
+          throw new UserError('Pick at least one person and make sure shares add up to the total')
+        }
+        const splitId = uuidv7(randomBytes(10))
+        const groupId = uuidv7(randomBytes(10))
+        const applied = await ledger.saveSplitExpense({
+          id: splitId,
+          groupId,
+          expenseTxId: draft.id,
+          feeTxId: draft.feeId ?? uuidv7(randomBytes(10)),
+          accountId: draft.accountId,
+          categoryId: resolvedCategoryId,
+          totalAmount: draft.amount,
+          myShare: resolved.myShare,
+          fee: draft.fee ?? 0n,
+          occurredAt: draft.occurredAt,
+          dueAt: splitState.dueAt.toISOString(),
+          note: draft.note,
+          tags: draft.tags,
+          splitMode: splitState.mode,
+          participants: resolved.participants.map((p) => ({
+            contactId: p.contactId,
+            amount: p.amount,
+            loanId: uuidv7(randomBytes(10)),
+            txId: uuidv7(randomBytes(10)),
+          })),
+          rateToBase: draft.rateToBase,
+          updatedAt: draft.updatedAt,
+        })
+        if (applied && learn) {
+          await ledger
+            .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
+            .catch(() => {})
+        }
+        return { applied, learned: applied && learn, extraInvalidate: 'splits' as const }
+      }
+
+      if (!existing && draft.kind === 'income' && disburseEnabled) {
+        const scale = account?.scale ?? 2
+        const items = buildDisbursementDrafts(
+          disburseMode,
+          disburseLumpAmount,
+          disburseLumpName,
+          disburseItems,
+          scale,
+          randomBytes,
+        )
+        const disbTotal = items.reduce((sum, it) => sum + it.plannedAmount, 0n)
+        if (items.length === 0 || disbTotal <= 0n || disbTotal > draft.amount) {
+          throw new UserError(
+            'Disbursement total must be greater than 0 and at most the income amount',
+          )
+        }
+        const { drafts: resolvedItems, createdAny } = await resolveDisbursementContacts(
+          items,
+          contactsQuery.data ?? [],
+          ledger,
+          randomBytes,
+        )
+        if (createdAny) {
+          await queryClient.invalidateQueries({ queryKey: queryKeys.contacts(userId) })
+        }
+        const applied = await ledger.createDirectIncomeWithDisbursement({
+          receivableId: uuidv7(randomBytes(10)),
+          groupId: uuidv7(randomBytes(10)),
+          incomeTxId: draft.id,
+          holdTxId: uuidv7(randomBytes(10)),
+          accountId: draft.accountId,
+          categoryId: resolvedCategoryId,
+          totalAmount: draft.amount,
+          occurredAt: draft.occurredAt,
+          note: draft.note,
+          tags: draft.tags,
+          rateToBase: draft.rateToBase,
+          payNow: disbursePayNow,
+          payAccountId: disbursePayNow ? (disbursePayAccountId || draft.accountId) : null,
+          items: resolvedItems,
+          updatedAt: draft.updatedAt,
+        })
+        if (applied && learn) {
+          await ledger
+            .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
+            .catch(() => {})
+        }
+        return { applied, learned: applied && learn, extraInvalidate: 'receivables' as const }
+      }
+
       const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
       if (applied && !existing && repeatEnabled) {
         const startDay = dayKey(draft.occurredAt)
@@ -265,20 +386,31 @@ export function useTransactionEditor(
           .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
           .catch(() => {})
       }
-      return { applied, learned: applied && learn }
+      return { applied, learned: applied && learn, extraInvalidate: null }
     },
-    onSuccess: async ({ applied, learned }) => {
+    onSuccess: async ({ applied, learned, extraInvalidate }) => {
       if (!applied) {
         setStaleEdit(true)
         return
       }
       await Promise.all([
         invalidate(),
+        extraInvalidate === 'splits'
+          ? Promise.all([
+              queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.splitExpenses(userId) }),
+            ])
+          : extraInvalidate === 'receivables'
+            ? queryClient.invalidateQueries({ queryKey: queryKeys.receivables(userId) })
+            : Promise.resolve(),
         learned
           ? queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) })
           : Promise.resolve(),
       ])
       router.back(existing ? ROUTES.activity : ROUTES.home)
+    },
+    onError: (err) => {
+      console.error('[TransactionForm] save failed:', err)
     },
   })
 
@@ -389,21 +521,56 @@ export function useTransactionEditor(
     maxDate: new Date(),
     tagInput,
     tags,
-    canRepeat: !existing,
+    canRepeat: !existing && !splitState.enabled && !disburseEnabled,
     repeatEnabled,
-    setRepeatEnabled,
+    setRepeatEnabled: (next: boolean) => {
+      setRepeatEnabled(next)
+      if (next) {
+        setSplitState((s) => ({ ...s, enabled: false }))
+        setDisburseEnabled(false)
+      }
+    },
     repeatFreq,
     setRepeatFreq,
     repeatMode,
     setRepeatMode,
+    canSplit: !existing && kind === 'expense' && (asset === 'BDT' || asset === 'USD'),
+    splitState,
+    setSplitState: (next: SplitBillState) => {
+      setSplitState(next)
+      if (next.enabled) setRepeatEnabled(false)
+      setSpecialError(null)
+    },
+    canDisburse: !existing && kind === 'income' && (asset === 'BDT' || asset === 'USD'),
+    disburseEnabled,
+    setDisburseEnabled: (next: boolean) => {
+      setDisburseEnabled(next)
+      if (next) setRepeatEnabled(false)
+      setSpecialError(null)
+    },
+    disburseMode,
+    setDisburseMode,
+    disburseLumpAmount,
+    setDisburseLumpAmount,
+    disburseLumpName,
+    setDisburseLumpName,
+    disburseItems,
+    setDisburseItems,
+    disbursePayNow,
+    setDisbursePayNow,
+    disbursePayAccountId,
+    setDisbursePayAccountId,
+    contacts: contactsQuery.data ?? [],
     submit,
     isSubmitting: save.isPending,
     isLoading: accounts.isPending || categories.isPending,
     error: staleEdit
       ? 'This entry was changed on another device. Go back and open it again.'
-      : save.error
-        ? errorMessage(save.error)
-        : null,
+      : specialError
+        ? specialError
+        : save.error
+          ? errorMessage(save.error)
+          : null,
     canDelete: Boolean(existing),
     // The row leaves the lists optimistically and the Undo toast is app-wide, so go back now.
     remove: () => {
