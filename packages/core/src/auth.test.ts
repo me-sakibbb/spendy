@@ -72,6 +72,7 @@ describe('preferencesSchema', () => {
       theme: 'light',
       displayCurrency: 'USD',
       cloudAiEnabled: false,
+      smsParseMode: 'off',
     })
   })
 })

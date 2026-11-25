@@ -155,10 +155,12 @@ export { useAnalytics, useHaptics, useLedger, useServices, useSupabase } from '.
 export type {
   Analytics,
   AnalyticsProperties,
+  DeviceSmsMessage,
   DeviceStorage,
   GoogleSignInResult,
   Haptics,
   PhoneContact,
   PlatformServices,
+  SmsReader,
 } from './services'
 export type { LedgerRepository } from '../data/ledger'

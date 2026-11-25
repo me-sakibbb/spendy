@@ -24,6 +24,7 @@ import { readPhoneContacts } from '../lib/contacts'
 import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
+import { smsReader } from '../lib/sms'
 import { supabase } from '../lib/supabase'
 
 const deviceStorage: DeviceStorage = {
@@ -100,6 +101,7 @@ export default function RootLayout() {
       randomBytes={getRandomBytes}
       haptics={haptics}
       readPhoneContacts={readPhoneContacts}
+      smsReader={smsReader}
       exportFile={exportFile}
       analytics={mobileAnalytics}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}

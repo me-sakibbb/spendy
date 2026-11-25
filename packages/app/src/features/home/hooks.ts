@@ -16,11 +16,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
+import type { SmsImport } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
-import { useNetWorth, useRates, useReorderHomeAccounts } from '../accounts/hooks'
+import { useAccounts, useNetWorth, useRates, useReorderHomeAccounts, type Account } from '../accounts/hooks'
 import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
 import { useSession } from '../auth/session'
 import {
@@ -38,6 +39,12 @@ import {
 import { useCategories } from '../categories/hooks'
 import { useLoans } from '../loans/hooks'
 import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
+import {
+  useConfirmSmsImport,
+  useDismissSmsImport,
+  usePendingSmsImports,
+  useSmsScanner,
+} from '../sms'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
@@ -641,6 +648,18 @@ export function useHomeScreen() {
     }
   }, [netWorth.data, profile?.low_cash_threshold_base, rates?.usdBdt, hidden])
 
+  const smsScanner = useSmsScanner()
+  const pendingSms = usePendingSmsImports()
+  const confirmSms = useConfirmSmsImport()
+  const dismissSms = useDismissSmsImport()
+  const [reviewingSms, setReviewingSms] = useState<SmsImport | null>(null)
+  const smsAccounts = useAccounts()
+  const smsCategories = useCategories()
+  const smsAccountsById = useMemo(
+    () => new Map<string, Account>((smsAccounts.data ?? []).map((a) => [a.id, a])),
+    [smsAccounts.data],
+  )
+
   return {
     greeting: name ? `Hi, ${name}` : 'Spendy',
     hidden,
@@ -694,6 +713,42 @@ export function useHomeScreen() {
     monthSummary: monthSummaryView,
 
     recent: { ...recent, rows: recentRows },
+
+    sms: {
+      items: pendingSms.data ?? [],
+      accounts: smsAccounts.data ?? [],
+      accountsById: smsAccountsById,
+      categories: smsCategories.data,
+      categoriesById: smsCategories.data?.byId ?? new Map(),
+      isScanning: smsScanner.isScanning,
+      reviewing: reviewingSms,
+      isConfirming: confirmSms.isPending,
+      isDismissing: dismissSms.isPending,
+      scanNow: () => void smsScanner.scanNow(),
+      openReview: (item: SmsImport) => setReviewingSms(item),
+      closeReview: () => setReviewingSms(null),
+      quickConfirm: (item: SmsImport) => {
+        if (!item.accountId || !item.amount || !item.kind) return
+        confirmSms.mutate({
+          item,
+          kind: item.kind,
+          accountId: item.accountId,
+          peerAccountId: item.peerAccountId,
+          amount: item.amount,
+          fee: item.fee,
+          title: item.title ?? item.senderAddress,
+          categoryId: item.categoryId,
+          occurredAt: item.receivedAt,
+        })
+      },
+      confirmFromSheet: (input: Parameters<typeof confirmSms.mutate>[0]) => {
+        void confirmSms.mutateAsync(input).then(() => setReviewingSms(null))
+      },
+      dismiss: (item: SmsImport) => dismissSms.mutate(item.id),
+      dismissById: (id: string) => {
+        void dismissSms.mutateAsync(id).then(() => setReviewingSms(null))
+      },
+    },
 
     refreshing,
     refresh: () => {

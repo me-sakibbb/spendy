@@ -1,14 +1,17 @@
 import {
   DISPLAY_CURRENCIES,
+  SMS_PARSE_MODES,
   THEMES,
   type OnboardingInput,
   type OnboardingValues,
+  type SmsParseMode,
 } from '@spendy/core'
 import { AccountMark, Button, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, Platform, View } from 'react-native'
 import { Controller, type Control } from 'react-hook-form'
 
 import { FormInput } from '../../components/form-input'
+import { useServices } from '../../provider/services'
 import { FormError } from '../auth/components'
 import type { AssetTemplate } from '../catalog/hooks'
 import { SplashView } from '../../components/status-views'
@@ -27,6 +30,21 @@ const CURRENCY_LABELS = {
   BDT: 'Bangladeshi Taka (৳)',
   USD: 'US Dollar ($)',
 } as const
+
+const SMS_MODE_LABELS: Record<SmsParseMode, { title: string; description: string }> = {
+  ai: {
+    title: 'Smart AI',
+    description: 'Reads bank & bKash SMS with AI for accurate titles, fees & categories',
+  },
+  on_device: {
+    title: 'Private (on-device)',
+    description: 'Matches common bank & bKash formats locally — SMS text never leaves your phone',
+  },
+  off: {
+    title: 'Off',
+    description: "Don't read SMS — log transactions manually",
+  },
+}
 
 /** "Get started": preferences before sign-up (route /get-started). */
 export function GetStartedScreen() {
@@ -165,6 +183,8 @@ function ThemeStep({ control }: { control: FormControl }) {
 }
 
 function PreferencesStep({ control }: { control: FormControl }) {
+  const showSmsOption = Platform.OS === 'android' || Boolean(useServices().smsReader)
+
   return (
     <>
       <StepHeader
@@ -209,6 +229,26 @@ function PreferencesStep({ control }: { control: FormControl }) {
           </View>
         )}
       />
+      {showSmsOption ? (
+        <Controller
+          control={control}
+          name="smsParseMode"
+          render={({ field }) => (
+            <Field label="Read bank & bKash SMS (optional)">
+              <View role="radiogroup" className="gap-2.5">
+                {SMS_PARSE_MODES.map((mode) => (
+                  <Choice
+                    key={mode}
+                    selected={field.value === mode}
+                    onPress={() => field.onChange(mode)}
+                    {...SMS_MODE_LABELS[mode]}
+                  />
+                ))}
+              </View>
+            </Field>
+          )}
+        />
+      ) : null}
     </>
   )
 }

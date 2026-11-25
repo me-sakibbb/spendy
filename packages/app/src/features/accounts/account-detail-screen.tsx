@@ -10,6 +10,7 @@ import { useTransactionDetails, useTransactionRows } from '../activity/hooks'
 import { FormError } from '../auth/components'
 import { CryptoPortfolioSection } from '../crypto/components'
 import { StockPortfolioSection } from '../crypto/stock-components'
+import { AccountSmsSection } from '../sms'
 import { useTransactionList } from '../transactions/hooks'
 import { AccountRoute } from './components'
 import { useArchiveAccount, useDeleteAccount, type AccountView } from './hooks'
@@ -90,6 +91,8 @@ function AccountDetail({ account }: { account: AccountView }) {
               <Text>Reconcile balance</Text>
             </Button>
           ) : null}
+
+          <AccountSmsSection account={account} />
         </>
       )}
 

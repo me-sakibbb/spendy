@@ -2,6 +2,7 @@ import {
   feePresetRuleSchema,
   monthDate,
   monthOfDate,
+  type ActivityKind,
   type CategorySpending,
   type CategoryTotal,
   type ContactSource,
@@ -9,11 +10,15 @@ import {
   type DayTotal,
   type EntryKind,
   type FeePreset,
+  type FiatCurrency,
   type LoanDirection,
   type Month,
   type RecurringFreq,
   type RecurringIntervalUnit,
   type RecurringMode,
+  type SmsImportStatus,
+  type SmsParseMethod,
+  type SmsTransferDirection,
   type TransactionKind,
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
@@ -1006,6 +1011,152 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       })
       if (error) throw error
       return data
+    },
+
+    async listSmsSenders() {
+      const { data, error } = await supabase
+        .from('sms_senders')
+        .select(
+          'id, sender_address, normalized_address, account_id, label, enabled, watermark_ms, created_at, updated_at',
+        )
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        senderAddress: row.sender_address,
+        normalizedAddress: row.normalized_address,
+        accountId: row.account_id,
+        label: row.label,
+        enabled: row.enabled,
+        watermarkMs: Number(row.watermark_ms),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async upsertSmsSender(draft) {
+      const { error } = await supabase.from('sms_senders').upsert(
+        {
+          id: draft.id,
+          sender_address: draft.senderAddress,
+          normalized_address: draft.normalizedAddress,
+          account_id: draft.accountId,
+          label: draft.label,
+          enabled: draft.enabled,
+          watermark_ms: draft.watermarkMs,
+          updated_at: draft.updatedAt,
+          deleted_at: null,
+        },
+        { onConflict: 'id' },
+      )
+      if (error) throw error
+    },
+
+    async deleteSmsSender(id, updatedAt) {
+      const { error } = await supabase
+        .from('sms_senders')
+        .update({ deleted_at: updatedAt, updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
+    async updateSmsSenderWatermark(id, watermarkMs, updatedAt) {
+      const { error } = await supabase
+        .from('sms_senders')
+        .update({ watermark_ms: watermarkMs, updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
+    async listPendingSmsImports() {
+      const { data, error } = await supabase
+        .from('sms_imports')
+        .select(
+          'id, sender_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, parse_method, transaction_id, updated_at',
+        )
+        .eq('status', 'pending')
+        .is('deleted_at', null)
+        .order('received_at', { ascending: false })
+        .limit(50)
+      if (error) throw error
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        senderId: row.sender_id,
+        senderAddress: row.sender_address,
+        smsHash: row.sms_hash,
+        androidSmsId: row.android_sms_id,
+        receivedAt: row.received_at,
+        rawBody: row.raw_body,
+        status: row.status as SmsImportStatus,
+        kind: (row.kind as ActivityKind | null) ?? null,
+        transferDirection: (row.transfer_direction as SmsTransferDirection | null) ?? null,
+        accountId: row.account_id,
+        peerAccountId: row.peer_account_id,
+        asset: (row.asset as FiatCurrency | null) ?? null,
+        amount: row.amount !== null ? BigInt(row.amount) : null,
+        fee: BigInt(row.fee ?? '0'),
+        title: row.title,
+        categoryId: row.category_id,
+        parseMethod: row.parse_method as SmsParseMethod,
+        transactionId: row.transaction_id,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async findExistingSmsHashes(hashes) {
+      if (hashes.length === 0) return []
+      const { data, error } = await supabase
+        .from('sms_imports')
+        .select('sms_hash')
+        .in('sms_hash', hashes)
+      if (error) throw error
+      return (data ?? []).map((r) => r.sms_hash)
+    },
+
+    async insertSmsImports(drafts) {
+      if (drafts.length === 0) return
+      const rows = drafts.map((d) => ({
+        id: d.id,
+        sender_id: d.senderId,
+        sender_address: d.senderAddress,
+        sms_hash: d.smsHash,
+        android_sms_id: d.androidSmsId,
+        received_at: d.receivedAt,
+        raw_body: d.rawBody,
+        status: d.status,
+        kind: d.kind,
+        transfer_direction: d.transferDirection,
+        account_id: d.accountId,
+        peer_account_id: d.peerAccountId,
+        asset: d.asset,
+        amount: d.amount !== null ? Number(d.amount) : null,
+        fee: Number(d.fee),
+        title: d.title,
+        category_id: d.categoryId,
+        parse_method: d.parseMethod,
+        updated_at: d.updatedAt,
+      }))
+      const { error } = await supabase
+        .from('sms_imports')
+        .upsert(rows, { onConflict: 'user_id,sms_hash', ignoreDuplicates: true })
+      if (error) throw error
+    },
+
+    async markSmsImportConfirmed(id, transactionId, updatedAt) {
+      const { error } = await supabase
+        .from('sms_imports')
+        .update({ status: 'confirmed', transaction_id: transactionId, updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
+    async dismissSmsImport(id, updatedAt) {
+      const { error } = await supabase
+        .from('sms_imports')
+        .update({ status: 'dismissed', updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
     },
   }
 }

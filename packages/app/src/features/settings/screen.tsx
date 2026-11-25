@@ -6,6 +6,7 @@ import {
   THEMES,
   type ExportRange,
   type FiatCurrency,
+  type SmsParseMode,
   type ThemePreference,
 } from '@spendy/core'
 import {
@@ -28,6 +29,7 @@ import { Platform, View } from 'react-native'
 
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
+import { useServices } from '../../provider/services'
 import { useSignOut } from '../auth/hooks'
 import { useSession } from '../auth/session'
 import { useIsAdmin, useProfile } from '../profile/hooks'
@@ -50,13 +52,22 @@ const CURRENCY_LABELS: Record<FiatCurrency, { title: string; description: string
   USD: { title: 'US Dollar ($)', description: "Converts totals at today's rate for display" },
 }
 
+const SMS_MODE_SHORT: Record<SmsParseMode, string> = {
+  ai: 'Smart AI',
+  on_device: 'Private (on-device)',
+  off: 'Off',
+}
+
 /**
  * Profile and app settings (F30), opened from the top-bar avatar. Route /settings, outside tabs.
  * Recurring (F10) and app lock (F2) rows join with their features.
  */
 export function SettingsScreen() {
   const router = useAppRouter()
-  const name = useProfile().data?.display_name
+  const profile = useProfile().data
+  const name = profile?.display_name
+  const smsMode = (profile?.sms_parse_mode as SmsParseMode | undefined) ?? 'off'
+  const showSmsRow = Platform.OS === 'android' || Boolean(useServices().smsReader)
   const email = useSession().session?.user.email
   const isAdmin = useIsAdmin()
   const { signOut, isPending: isSigningOut } = useSignOut()
@@ -136,6 +147,15 @@ export function SettingsScreen() {
             />
           }
         />
+        {showSmsRow ? (
+          <ListRow
+            title="Transactional SMS"
+            subtitle={SMS_MODE_SHORT[smsMode]}
+            leading={<AccountMark icon="message-square" />}
+            trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+            onPress={() => router.push(ROUTES.smsSettings)}
+          />
+        ) : null}
       </View>
 
       <View className="gap-2.5">

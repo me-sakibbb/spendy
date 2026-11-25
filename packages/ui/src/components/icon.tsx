@@ -92,6 +92,7 @@ import {
   Play,
   SkipForward,
   Bell,
+  MessageSquare,
   type LucideIcon,
 } from 'lucide-react-native'
 import { cssInterop } from 'nativewind'
@@ -101,6 +102,7 @@ import { isIconName, type IconName, type IconProps } from './icon-names'
 const ICONS: Record<IconName, LucideIcon> = {
   eye: Eye,
   'eye-off': EyeOff,
+  'message-square': MessageSquare,
   'calendar-clock': CalendarClock,
   'hand-coins': HandCoins,
   target: Target,

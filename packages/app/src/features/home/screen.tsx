@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
 import { ConfirmBillSheet } from '../recurring'
+import { PendingSmsSection, ReviewSmsSheet } from '../sms'
 import { HomeBalances } from './balances'
 import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
@@ -45,6 +46,17 @@ export function HomeScreen() {
       />
 
       <QuickLog items={home.quickLog} onLog={home.logCategory} onOther={home.logOther} />
+
+      <PendingSmsSection
+        items={home.sms.items}
+        accountsById={home.sms.accountsById}
+        categoriesById={home.sms.categoriesById}
+        isScanning={home.sms.isScanning}
+        onScan={home.sms.scanNow}
+        onReview={home.sms.openReview}
+        onQuickConfirm={home.sms.quickConfirm}
+        onDismiss={home.sms.dismiss}
+      />
 
       <RemindersSection
         items={home.reminders}
@@ -112,6 +124,17 @@ export function HomeScreen() {
       />
 
       <ConfirmBillSheet sheet={home.confirmBill} />
+
+      <ReviewSmsSheet
+        item={home.sms.reviewing}
+        accounts={home.sms.accounts}
+        categories={home.sms.categories}
+        isConfirming={home.sms.isConfirming}
+        isDismissing={home.sms.isDismissing}
+        onClose={home.sms.closeReview}
+        onConfirm={home.sms.confirmFromSheet}
+        onDismiss={home.sms.dismissById}
+      />
     </Screen>
   )
 }

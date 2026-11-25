@@ -1,4 +1,5 @@
 import type {
+  ActivityKind,
   CategoryRule,
   CategorySpending,
   CategoryTotal,
@@ -7,11 +8,15 @@ import type {
   DayTotal,
   EntryKind,
   FeePreset,
+  FiatCurrency,
   LoanDirection,
   Month,
   RecurringFreq,
   RecurringIntervalUnit,
   RecurringMode,
+  SmsImportStatus,
+  SmsParseMethod,
+  SmsTransferDirection,
   TransactionKind,
 } from '@spendy/core'
 
@@ -117,7 +122,7 @@ export type TransactionDraft = {
   tags: string[]
   /** BDT per major unit; null lets the server use its latest rate. */
   rateToBase: string | null
-  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
   /** Client time of this write; last write wins (system-design 6). */
   updatedAt: string
 }
@@ -153,7 +158,7 @@ export type TransferDraft = {
   toRate?: string | null
   occurredAt: string
   note: string
-  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
   /** Client time of this write; last write wins (system-design 6). */
   updatedAt: string
 }
@@ -443,6 +448,17 @@ export type LedgerRepository = {
   confirmRecurringOccurrence(draft: ConfirmRecurringDraft): Promise<boolean>
   /** Skips the current due occurrence and advances next_due_date without logging (F10). */
   skipRecurringOccurrence(ruleId: string, updatedAt: string): Promise<boolean>
+
+  // Transactional SMS reading (F51)
+  listSmsSenders(): Promise<SmsSender[]>
+  upsertSmsSender(draft: SmsSenderDraft): Promise<void>
+  deleteSmsSender(id: string, updatedAt: string): Promise<void>
+  updateSmsSenderWatermark(id: string, watermarkMs: number, updatedAt: string): Promise<void>
+  listPendingSmsImports(): Promise<SmsImport[]>
+  findExistingSmsHashes(hashes: string[]): Promise<string[]>
+  insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
+  markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
+  dismissSmsImport(id: string, updatedAt: string): Promise<void>
 }
 
 /** One recurring bill or income rule (F10). */
@@ -504,5 +520,75 @@ export type ConfirmRecurringDraft = {
   occurredAt: string
   note: string
   rateToBase: string | null
+  updatedAt: string
+}
+
+/** Configured transactional SMS sender mapped to a Spendy account (F51). */
+export type SmsSender = {
+  id: string
+  senderAddress: string
+  normalizedAddress: string
+  accountId: string
+  label: string | null
+  enabled: boolean
+  watermarkMs: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type SmsSenderDraft = {
+  id: string
+  senderAddress: string
+  normalizedAddress: string
+  accountId: string
+  label: string | null
+  enabled: boolean
+  watermarkMs: number
+  updatedAt: string
+}
+
+/** Parsed or ignored SMS entry in the review queue / dedupe log (F51). */
+export type SmsImport = {
+  id: string
+  senderId: string | null
+  senderAddress: string
+  smsHash: string
+  androidSmsId: string | null
+  receivedAt: string
+  rawBody: string | null
+  status: SmsImportStatus
+  kind: ActivityKind | null
+  transferDirection: SmsTransferDirection | null
+  accountId: string | null
+  peerAccountId: string | null
+  asset: FiatCurrency | null
+  amount: bigint | null
+  fee: bigint
+  title: string | null
+  categoryId: string | null
+  parseMethod: SmsParseMethod
+  transactionId: string | null
+  updatedAt: string
+}
+
+export type SmsImportDraft = {
+  id: string
+  senderId: string | null
+  senderAddress: string
+  smsHash: string
+  androidSmsId: string | null
+  receivedAt: string
+  rawBody: string | null
+  status: SmsImportStatus
+  kind: ActivityKind | null
+  transferDirection: SmsTransferDirection | null
+  accountId: string | null
+  peerAccountId: string | null
+  asset: FiatCurrency | null
+  amount: bigint | null
+  fee: bigint
+  title: string | null
+  categoryId: string | null
+  parseMethod: SmsParseMethod
   updatedAt: string
 }

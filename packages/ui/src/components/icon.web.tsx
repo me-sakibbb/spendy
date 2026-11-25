@@ -92,6 +92,7 @@ import {
   Play,
   SkipForward,
   Bell,
+  MessageSquare,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -118,6 +119,7 @@ const ICONS: Record<IconName, LucideIcon> = {
   play: Play,
   'skip-forward': SkipForward,
   bell: Bell,
+  'message-square': MessageSquare,
   wallet: Wallet,
   smartphone: Smartphone,
   landmark: Landmark,

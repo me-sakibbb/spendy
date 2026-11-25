@@ -97,6 +97,7 @@ function CategoryForm({
         <Field
           label="Place"
           hint="Subcategories are optional and stay collapsed under their parent."
+          error={editor.form.formState.errors.parentId?.message}
         >
           <View className="flex-row flex-wrap gap-2">
             <Chip

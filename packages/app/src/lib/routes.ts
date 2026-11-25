@@ -29,6 +29,7 @@ export const ROUTES = {
   contacts: '/contacts',
   contact: (id: string) => `/contacts/${id}`,
   settings: '/settings',
+  smsSettings: '/settings/sms',
   admin: '/admin',
   welcome: '/welcome',
   getStarted: '/get-started',

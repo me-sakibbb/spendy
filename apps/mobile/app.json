@@ -3,7 +3,7 @@
     "name": "Spendy",
     "slug": "spendy",
     "scheme": "spendy",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -23,7 +23,11 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": ["android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"]
+      "permissions": [
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_SMS"
+      ]
     },
     "plugins": [
       "expo-router",

@@ -847,6 +847,7 @@ export type Database = {
           id: string
           low_cash_threshold_base: number
           onboarding_completed_at: string | null
+          sms_parse_mode: string
           theme: string
           updated_at: string
         }
@@ -858,6 +859,7 @@ export type Database = {
           id: string
           low_cash_threshold_base?: number
           onboarding_completed_at?: string | null
+          sms_parse_mode?: string
           theme?: string
           updated_at?: string
         }
@@ -869,6 +871,7 @@ export type Database = {
           id?: string
           low_cash_threshold_base?: number
           onboarding_completed_at?: string | null
+          sms_parse_mode?: string
           theme?: string
           updated_at?: string
         }
@@ -1097,6 +1100,169 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sms_imports: {
+        Row: {
+          account_id: string | null
+          amount: number | null
+          android_sms_id: string | null
+          asset: string | null
+          category_id: string | null
+          created_at: string
+          deleted_at: string | null
+          fee: number
+          id: string
+          kind: string | null
+          parse_method: string
+          peer_account_id: string | null
+          raw_body: string | null
+          received_at: string
+          sender_address: string
+          sender_id: string | null
+          server_seq: number
+          sms_hash: string
+          status: string
+          title: string | null
+          transaction_id: string | null
+          transfer_direction: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id?: string | null
+          amount?: number | null
+          android_sms_id?: string | null
+          asset?: string | null
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          fee?: number
+          id: string
+          kind?: string | null
+          parse_method?: string
+          peer_account_id?: string | null
+          raw_body?: string | null
+          received_at: string
+          sender_address: string
+          sender_id?: string | null
+          server_seq?: number
+          sms_hash: string
+          status: string
+          title?: string | null
+          transaction_id?: string | null
+          transfer_direction?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          account_id?: string | null
+          amount?: number | null
+          android_sms_id?: string | null
+          asset?: string | null
+          category_id?: string | null
+          created_at?: string
+          deleted_at?: string | null
+          fee?: number
+          id?: string
+          kind?: string | null
+          parse_method?: string
+          peer_account_id?: string | null
+          raw_body?: string | null
+          received_at?: string
+          sender_address?: string
+          sender_id?: string | null
+          server_seq?: number
+          sms_hash?: string
+          status?: string
+          title?: string | null
+          transaction_id?: string | null
+          transfer_direction?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sms_imports_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_peer_account_id_fkey"
+            columns: ["peer_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_sender_id_fkey"
+            columns: ["sender_id"]
+            isOneToOne: false
+            referencedRelation: "sms_senders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sms_senders: {
+        Row: {
+          account_id: string
+          created_at: string
+          deleted_at: string | null
+          enabled: boolean
+          id: string
+          label: string | null
+          normalized_address: string
+          sender_address: string
+          server_seq: number
+          updated_at: string
+          user_id: string
+          watermark_ms: number
+        }
+        Insert: {
+          account_id: string
+          created_at?: string
+          deleted_at?: string | null
+          enabled?: boolean
+          id: string
+          label?: string | null
+          normalized_address: string
+          sender_address: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms: number
+        }
+        Update: {
+          account_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          enabled?: boolean
+          id?: string
+          label?: string | null
+          normalized_address?: string
+          sender_address?: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sms_senders_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
             referencedColumns: ["id"]
           },
         ]
@@ -1375,6 +1541,7 @@ export type Database = {
           p_display_currency: string
           p_display_name: string
           p_opening_balance: string
+          p_sms_parse_mode?: string
           p_template_id: string
           p_theme: string
         }

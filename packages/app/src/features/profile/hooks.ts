@@ -12,7 +12,12 @@ export type Profile = Tables<'profiles'>
 export type ProfileChanges = Partial<
   Pick<
     Profile,
-    'display_name' | 'theme' | 'display_currency' | 'cloud_ai_enabled' | 'low_cash_threshold_base'
+    | 'display_name'
+    | 'theme'
+    | 'display_currency'
+    | 'cloud_ai_enabled'
+    | 'sms_parse_mode'
+    | 'low_cash_threshold_base'
   >
 >
 

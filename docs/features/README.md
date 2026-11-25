@@ -55,7 +55,8 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 |                                       | F35 Live FX rate with override                                                         | v1.1    | Done        |
 |                                       | F36 Crypto conversions                                                                 | MVP\*   | Done        |
 |                                       | F37-F43 Receipts, insights, goals, extended reports, PDF/Excel, loan sharing, interest | v1.1    | Not started |
-| [12. v2](12-v2.md)                    | F44-F52                                                                                | v2      | Not started |
+| [12. v2](12-v2.md)                    | F44-F50, F52                                                                           | v2      | Not started |
+|                                       | F51 SMS parsing                                                                        | v2      | Done        |
 
 \* Moved into the MVP (architecture.md, "Crypto").
 

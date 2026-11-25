@@ -5,6 +5,9 @@ import { FIAT_CURRENCIES, type FiatCurrency } from './constants'
 export const THEMES = ['system', 'light', 'dark'] as const
 export type ThemePreference = (typeof THEMES)[number]
 
+export const SMS_PARSE_MODES = ['ai', 'on_device', 'off'] as const
+export type SmsParseMode = (typeof SMS_PARSE_MODES)[number]
+
 export const DISPLAY_CURRENCIES = Object.keys(FIAT_CURRENCIES) as [FiatCurrency, ...FiatCurrency[]]
 
 export const displayNameSchema = z
@@ -30,6 +33,7 @@ export const onboardingSchema = z.object({
   theme: z.enum(THEMES),
   displayCurrency: z.enum(DISPLAY_CURRENCIES),
   cloudAiEnabled: z.boolean(),
+  smsParseMode: z.enum(SMS_PARSE_MODES).default('off'),
   templateId: z.uuid('Pick an account type'),
   accountName: accountNameSchema,
   openingBalance: amountInputSchema,
@@ -42,7 +46,7 @@ export type OnboardingValues = z.output<typeof onboardingSchema>
 export const ONBOARDING_STEPS = [
   ['displayName'],
   ['theme'],
-  ['displayCurrency', 'cloudAiEnabled'],
+  ['displayCurrency', 'cloudAiEnabled', 'smsParseMode'],
   ['templateId', 'accountName', 'openingBalance'],
 ] as const satisfies readonly (readonly (keyof OnboardingInput)[])[]
 
@@ -57,6 +61,7 @@ export const preferencesSchema = onboardingSchema.pick({
   theme: true,
   displayCurrency: true,
   cloudAiEnabled: true,
+  smsParseMode: true,
 })
 
 export type Preferences = z.output<typeof preferencesSchema>

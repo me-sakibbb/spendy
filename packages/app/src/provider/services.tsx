@@ -31,6 +31,25 @@ export type PhoneContact = {
   phone: string | null
 }
 
+/** One raw SMS message read from the Android inbox (Android only, F51). */
+export type DeviceSmsMessage = {
+  id: string
+  address: string
+  body: string
+  /** Epoch milliseconds when the SMS was received. */
+  date: number
+}
+
+/** Android SMS reader service (F51). Absent on web. */
+export type SmsReader = {
+  isAvailable: boolean
+  hasPermission: () => Promise<boolean>
+  requestPermission: () => Promise<boolean>
+  readInboxSince: (sinceMs: number, limit?: number) => Promise<DeviceSmsMessage[]>
+  listRecentSenders: (limit?: number) => Promise<string[]>
+  hashSms: (input: string) => Promise<string>
+}
+
 /** Privacy-safe product analytics (PostHog). Never pass amounts, balances, or transaction notes. */
 export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>
 
@@ -55,6 +74,8 @@ export type PlatformServices = {
   haptics?: Haptics
   /** Reads the device's address book after requesting permission (Android only, F27). */
   readPhoneContacts?: () => Promise<PhoneContact[]>
+  /** Reads transactional SMS from the Android inbox (Android only, F51). */
+  smsReader?: SmsReader
   /** Downloads (web) or opens the share sheet (Android) for an exported file (F30). */
   exportFile?: (filename: string, content: string, mimeType: string) => Promise<void>
   /** Product analytics (PostHog). Optional; falls back to no-ops. */

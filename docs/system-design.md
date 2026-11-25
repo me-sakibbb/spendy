@@ -85,10 +85,10 @@ Conventions for every user-owned table:
 ### 4.1 Identity and settings
 
 - **profiles** `(id = auth uid, display_name, display_currency, theme ('light'|'dark'|'system'),
-cloud_ai_enabled, onboarding_completed_at, created_at, updated_at)`. Created by trigger on sign-up
+cloud_ai_enabled, sms_parse_mode ('ai'|'on_device'|'off'), onboarding_completed_at, created_at, updated_at)`. Created by trigger on sign-up
   (Google sign-ups get `display_name` from their metadata), which will also copy the default
   categories (4.3) once F13 lands. Theme is chosen during onboarding. Onboarding finishes through the
-  `complete_onboarding` RPC, which saves preferences and the first account in one transaction.
+  `complete_onboarding` RPC, which saves preferences (including `sms_parse_mode`, defaulting to `'off'`) and the first account in one transaction.
 - **user_roles** `(user_id, role, created_at)` with role `admin`. Read only by
   `custom_access_token_hook` (via `supabase_auth_admin`), which injects `app_role` into the JWT,
   and managed server-side with the service role. Never readable or writable directly by clients.
@@ -316,6 +316,17 @@ created_at, sent_at?)`, unique per `(loan_id, kind, due_date)` (F29). Push deliv
 - **report_insights** `(user_id, month, text, context_hash, model)`: the latest AI insight per
   month (F23). A derived cache, not synced. `context_hash` covers the model and prompt, so the
   insight is regenerated only when the month's numbers change.
+- **sms_senders** `(id, user_id, sender_address, normalized_address, account_id, label?, enabled,
+  watermark_ms)` (F51, Android-only): user-configured transactional SMS senders mapped to a Spendy
+  account. `watermark_ms` is initialized to setup time so only new SMS arriving after setup are
+  scanned, using a 60-second safety overlap window on inbox queries.
+- **sms_imports** `(id, user_id, sender_id?, sender_address, sms_hash, android_sms_id?,
+  received_at, raw_body?, status ('pending'|'confirmed'|'dismissed'|'ignored'), kind?,
+  transfer_direction?, account_id?, peer_account_id?, asset?, amount?, fee, title?, category_id?,
+  parse_method ('ai'|'regex'|'none'), transaction_id?)` (F51): parsed SMS review queue and
+  deduplication log. Unique index on `(user_id, sms_hash)` prevents duplicates across scans. OTPs
+  and non-transactional SMS are stored as `ignored` with `raw_body = null` so codes are never
+  persisted or re-scanned.
 
 ### 4.8 Aggregates (for fast reads)
 
@@ -418,6 +429,14 @@ Jobs are idempotent (safe to run twice) and process users in batches.
    cached insight when its hash matches. The month in progress regenerates at most every 6 hours;
    20 insights per user per day. Cloud AI off, no key/model (`GEMINI_API_KEY`, `GEMINI_MODEL`),
    limit hit or an error all leave the rule-based insight (`ruleInsight`) in place.
+4. Transactional SMS parsing (F51, Android-only): `POST /api/ai/parse-sms {sender, body,
+   accountName, accountAsset}` (bearer JWT, rate-limited via `ai_usage` at 200/day under
+   `sms_parse`). Reads the user's live expense/income categories and matching `category_rules` hints,
+   builds a compact prompt with `smsParsePrompt` from core, and calls Groq (`GROQ_API_KEY`,
+   `qwen/qwen3.8-27b`) to extract `isTransactional`, `kind` (`expense`|`income`|`transfer`),
+   `transferDirection`, `amount`, `fee`, `currency`, clean `title`, and `categoryId`. When
+   `sms_parse_mode = 'on_device'`, `cloud_ai_enabled = false`, offline, quota hit, or on error, the
+   app falls back to `parseSmsRegex` in core.
 
 ## 10. Scale
 
@@ -504,3 +523,5 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-23 | Loans allow `account_id = null` ("None / No account") for pre-existing/past loans already reflected in balances, with a `BDT \| USD` currency picker (default BDT) and no principal ledger row; repayments still pick an account matching `loans.asset`                                                                                                            |
 | 2026-11-23 | F10 recurring rules store Dhaka `date` (`next_due_date`), support Expense/Income + Daily/Weekly/Monthly (incl. last day)/Yearly/Custom, auto-post via 15-min `pg_cron` (`process_due_recurring_rules`), queue `recurring_reminder_log` for push, and surface in Home Reminders, Budgets (`Budgets \| Reports \| Recurring`), Quick Add Repeat toggle, and Settings |
 | 2026-11-23 | Email allowlist (`app_settings.allowlist_enabled`, default ON, + `allowed_emails`) enforced in `before_user_created_hook` (blocks email/OAuth sign-ups) and `custom_access_token_hook` (blocks non-admin logins/refreshes); existing users auto-seeded; admins always bypass; managed at `/admin/allowed-emails` with immediate session revocation on removal      |
+| 2026-11-25 | F51 Android transactional SMS reading uses a local Expo Kotlin module (`SpendySmsModule` + `READ_SMS`), `sms_senders` (sender → account mapping, initialized to setup time with 60s overlap), `sms_imports` (SHA-256 `sms_hash` dedupe, `raw_body = null` for ignored OTPs), and a Home pending-SMS review queue (Confirm / Edit / Dismiss) supporting expense, income, and transfers |
+| 2026-11-25 | F51 SMS parsing mode (`profiles.sms_parse_mode`: `ai` Smart AI via Groq `/api/ai/parse-sms` with regex fallback, `on_device` Private regex-only, `off` disabled) is prompted during Android onboarding and configurable in Settings → Transactional SMS |

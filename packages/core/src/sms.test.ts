@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest'
+
+import type { CategoryCandidate } from './categorize'
+import {
+  isLikelyOtpOrNonTransactional,
+  normalizeSmsSender,
+  parseSmsAiOutput,
+  parseSmsRegex,
+  smsDedupeInput,
+  smsParsePrompt,
+  smsSenderMatches,
+  suggestSmsSenderForAccount,
+} from './sms'
+
+const SAMPLE_CATEGORIES: CategoryCandidate[] = [
+  { id: 'cat-food', parentId: null, kind: 'expense', name: 'Food & Dining', systemKey: null, archived: false },
+  { id: 'cat-groceries', parentId: 'cat-food', kind: 'expense', name: 'Groceries', systemKey: null, archived: false },
+  { id: 'cat-other', parentId: null, kind: 'expense', name: 'Other', systemKey: 'other', archived: false },
+  { id: 'cat-salary', parentId: null, kind: 'income', name: 'Salary', systemKey: null, archived: false },
+  { id: 'cat-inc-other', parentId: null, kind: 'income', name: 'Other', systemKey: 'income_other', archived: false },
+]
+
+describe('SMS sender normalization & matching', () => {
+  it('normalizes alphanumeric and BD phone senders', () => {
+    expect(normalizeSmsSender('  bKash  ')).toBe('bkash')
+    expect(normalizeSmsSender('City Bank')).toBe('city bank')
+    expect(normalizeSmsSender('+8801712-345678')).toBe('01712345678')
+    expect(normalizeSmsSender('8801812345678')).toBe('01812345678')
+    expect(normalizeSmsSender('16247')).toBe('16247')
+  })
+
+  it('matches normalized senders', () => {
+    expect(smsSenderMatches('bKash', 'bkash')).toBe(true)
+    expect(smsSenderMatches('+8801712345678', '01712345678')).toBe(true)
+    expect(smsSenderMatches('Nagad', 'bkash')).toBe(false)
+  })
+
+  it('builds deterministic dedupe input', () => {
+    expect(smsDedupeInput('bkash', 1732500000000, '  Paid   Tk 500  ')).toBe(
+      'bkash|1732500000000|Paid Tk 500',
+    )
+  })
+})
+
+describe('OTP & non-transactional pre-filter', () => {
+  it('filters OTPs and balance-only messages', () => {
+    expect(isLikelyOtpOrNonTransactional('Your bKash verification code is 482910. Do not share.')).toBe(true)
+    expect(isLikelyOtpOrNonTransactional('Your OTP for City Bank login is 123456')).toBe(true)
+    expect(isLikelyOtpOrNonTransactional('Your current balance is Tk 5,400.00')).toBe(true)
+  })
+
+  it('allows real transaction messages through', () => {
+    expect(
+      isLikelyOtpOrNonTransactional('Payment of Tk 1,250.00 to Shwapno is successful. Balance Tk 4,000.00.'),
+    ).toBe(false)
+  })
+})
+
+describe('parseSmsRegex', () => {
+  it('parses a bKash merchant payment as expense', () => {
+    const res = parseSmsRegex({
+      sender: 'bKash',
+      body: 'Payment of Tk 1,250.50 to Shwapno is successful. TrxID 9AB12CD. Balance Tk 3,400.00.',
+      defaultAsset: 'BDT',
+    })
+    expect(res).toEqual({
+      isTransactional: true,
+      kind: 'expense',
+      transferDirection: null,
+      amount: 125050n,
+      fee: 0n,
+      asset: 'BDT',
+      title: 'Shwapno',
+      categoryId: null,
+    })
+  })
+
+  it('parses a bKash cash out with fee as transfer out', () => {
+    const res = parseSmsRegex({
+      sender: 'bKash',
+      body: 'Cash Out Tk 5,000.00 from 01700000000 successful. Fee Tk 92.50. Balance Tk 1,200.00. TrxID XYZ.',
+      defaultAsset: 'BDT',
+    })
+    expect(res).toEqual({
+      isTransactional: true,
+      kind: 'transfer',
+      transferDirection: 'out',
+      amount: 500000n,
+      fee: 9250n,
+      asset: 'BDT',
+      title: '01700000000',
+      categoryId: null,
+    })
+  })
+
+  it('parses a bank salary credit as income', () => {
+    const res = parseSmsRegex({
+      sender: 'BRACBANK',
+      body: 'Your A/C is credited with BDT 85,000.00 for Monthly Salary. Available Balance BDT 90,000.00.',
+      defaultAsset: 'BDT',
+    })
+    expect(res.isTransactional).toBe(true)
+    if (res.isTransactional) {
+      expect(res.kind).toBe('income')
+      expect(res.amount).toBe(8500000n)
+      expect(res.asset).toBe('BDT')
+    }
+  })
+
+  it('parses USD card spend', () => {
+    const res = parseSmsRegex({
+      sender: 'CityBank',
+      body: 'Your Card ending 1234 was charged USD 14.99 at NETFLIX.COM. Available limit USD 500.00.',
+      defaultAsset: 'BDT',
+    })
+    expect(res).toEqual({
+      isTransactional: true,
+      kind: 'expense',
+      transferDirection: null,
+      amount: 1499n,
+      fee: 0n,
+      asset: 'USD',
+      title: 'NETFLIX.COM',
+      categoryId: null,
+    })
+  })
+
+  it('ignores OTP and declined SMS', () => {
+    expect(
+      parseSmsRegex({
+        sender: 'bKash',
+        body: 'Your bKash OTP is 991122. Do not share with anyone.',
+        defaultAsset: 'BDT',
+      }),
+    ).toEqual({ isTransactional: false })
+
+    expect(
+      parseSmsRegex({
+        sender: 'CityBank',
+        body: 'Transaction of BDT 500.00 at Unimart declined due to insufficient funds.',
+        defaultAsset: 'BDT',
+      }),
+    ).toEqual({ isTransactional: false })
+  })
+})
+
+describe('smsParsePrompt & parseSmsAiOutput', () => {
+  it('builds indexed prompt and parses valid AI JSON', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'Payment of Tk 450.00 to Agora Superstore successful.',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      categories: SAMPLE_CATEGORIES,
+    })
+
+    // Index 2 is Food & Dining > Groceries
+    const parsed = parseSmsAiOutput(
+      JSON.stringify({
+        isTransactional: true,
+        kind: 'expense',
+        transferDirection: null,
+        amount: '450.00',
+        fee: '0',
+        currency: 'BDT',
+        title: 'Agora Groceries',
+        categoryId: 2,
+      }),
+      prompt.expenseIndexToId,
+      prompt.incomeIndexToId,
+      'BDT',
+    )
+
+    expect(parsed).toEqual({
+      isTransactional: true,
+      kind: 'expense',
+      transferDirection: null,
+      amount: 45000n,
+      fee: 0n,
+      asset: 'BDT',
+      title: 'Agora Groceries',
+      categoryId: 'cat-groceries',
+    })
+  })
+
+  it('returns non-transactional when AI flags false and null on malformed output', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'OTP 1234',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      categories: SAMPLE_CATEGORIES,
+    })
+    expect(
+      parseSmsAiOutput('{"isTransactional":false}', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT'),
+    ).toEqual({ isTransactional: false })
+    expect(parseSmsAiOutput('not json', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT')).toBeNull()
+  })
+})
+
+describe('suggestSmsSenderForAccount', () => {
+  it('auto-suggests matching sender for bKash, Rocket, and Nagad wallets', () => {
+    const bkash = suggestSmsSenderForAccount({
+      accountName: 'bKash',
+      accountType: 'mobile_wallet',
+    })
+    expect(bkash.defaultSender).toBe('bKash')
+    expect(bkash.askFromList).toBe(false)
+
+    const rocket = suggestSmsSenderForAccount({
+      accountName: 'Rocket',
+      accountType: 'mobile_wallet',
+    })
+    expect(rocket.defaultSender).toBe('Rocket')
+    expect(rocket.askFromList).toBe(false)
+
+    const nagad = suggestSmsSenderForAccount({
+      accountName: 'Nagad Personal',
+      accountType: 'mobile_wallet',
+      recentSenders: ['GP', 'NAGAD'],
+    })
+    expect(nagad.defaultSender).toBe('NAGAD')
+    expect(nagad.askFromList).toBe(false)
+  })
+
+  it('asks from the list for bank accounts and prioritizes matching senders', () => {
+    const bankWithInbox = suggestSmsSenderForAccount({
+      accountName: 'City Bank',
+      accountType: 'bank',
+      recentSenders: ['bKash', 'CityBank', 'GP'],
+    })
+    expect(bankWithInbox.defaultSender).toBeNull()
+    expect(bankWithInbox.askFromList).toBe(true)
+    expect(bankWithInbox.suggestions[0]).toBe('CityBank')
+
+    const bankEmptyInbox = suggestSmsSenderForAccount({
+      accountName: 'BRAC Bank',
+      accountType: 'bank',
+      recentSenders: [],
+    })
+    expect(bankEmptyInbox.defaultSender).toBeNull()
+    expect(bankEmptyInbox.askFromList).toBe(true)
+    expect(bankEmptyInbox.suggestions[0]).toBe('BRAC BANK')
+  })
+})

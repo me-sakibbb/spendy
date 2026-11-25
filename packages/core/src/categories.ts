@@ -77,8 +77,8 @@ export const categoryFormSchema = z.object({
   name: z.string().trim().min(1, 'Name this category').max(60, 'Use at most 60 characters'),
   icon: z.string().min(1, 'Pick an icon'),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Pick a color'),
-  /** Null for a top-level category. */
-  parentId: z.uuid().nullable(),
+  /** Null for a top-level category. guid, not uuid: seeded defaults use md5-derived Postgres uuids. */
+  parentId: z.guid().nullable(),
 })
 
 export type CategoryFormInput = z.input<typeof categoryFormSchema>

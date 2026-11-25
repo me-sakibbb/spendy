@@ -67,4 +67,7 @@ export const queryKeys = {
     ['loans', userId, 'detail', id] as const,
   /** Recurring bills & income (F10). */
   recurringRules: (userId: string | undefined) => ['recurring-rules', userId] as const,
+  /** Transactional SMS reading (F51). */
+  smsSenders: (userId: string | undefined) => ['sms-senders', userId] as const,
+  smsImportsPending: (userId: string | undefined) => ['sms-imports', userId, 'pending'] as const,
 }
