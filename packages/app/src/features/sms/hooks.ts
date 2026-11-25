@@ -307,6 +307,7 @@ export function useSmsScanner() {
   const sendersQuery = useSmsSenders()
   const accountsQuery = useAccounts()
   const categoriesQuery = useCategories()
+  const toast = useToast()
 
   const [isScanning, setIsScanning] = useState(false)
   const [lastSummary, setLastSummary] = useState<ScanSummary | null>(null)
@@ -323,7 +324,14 @@ export function useSmsScanner() {
   const runScan = useCallback(
     async (interactive: boolean) => {
       if (!smsReader?.isAvailable || !userId || scanningRef.current) return
-      if (smsMode === 'off' || enabledSenders.length === 0) return
+      if (smsMode === 'off') {
+        if (interactive) toast.show({ message: 'Turn on Smart AI or Private mode first.' })
+        return
+      }
+      if (enabledSenders.length === 0) {
+        if (interactive) toast.show({ message: 'Add at least one enabled SMS sender first.' })
+        return
+      }
 
       scanningRef.current = true
       setIsScanning(true)
@@ -332,7 +340,10 @@ export function useSmsScanner() {
         if (!permitted && interactive) {
           permitted = await smsReader.requestPermission()
         }
-        if (!permitted) return
+        if (!permitted) {
+          if (interactive) toast.show({ message: 'SMS permission is required to scan.' })
+          return
+        }
 
         const accounts = accountsQuery.data ?? []
         const categories = categoriesQuery.data?.all ?? []
@@ -350,6 +361,7 @@ export function useSmsScanner() {
         const rawMessages = await smsReader.readInboxSince(minSinceMs, 200)
         if (rawMessages.length === 0) {
           setLastSummary({ found: 0, ignored: 0, scannedAt: Date.now() })
+          if (interactive) toast.show({ message: 'No new SMS messages since setup.' })
           return
         }
 
@@ -375,6 +387,7 @@ export function useSmsScanner() {
 
         if (matched.length === 0) {
           setLastSummary({ found: 0, ignored: 0, scannedAt: Date.now() })
+          if (interactive) toast.show({ message: 'No new SMS from your trusted senders.' })
           return
         }
 
@@ -395,8 +408,10 @@ export function useSmsScanner() {
 
           const account = accountById.get(sender.accountId)
           const defaultAsset: FiatCurrency = account?.asset === 'USD' ? 'USD' : 'BDT'
+          const canUseAi =
+            smsMode === 'ai' && cloudAiEnabled && Boolean(accessToken) && apiUrl !== undefined
 
-          if (isLikelyOtpOrNonTransactional(msg.body)) {
+          if (!canUseAi && isLikelyOtpOrNonTransactional(msg.body)) {
             ignoredCount++
             drafts.push({
               id: uuidv7(randomBytes(10)),
@@ -425,10 +440,10 @@ export function useSmsScanner() {
           let parsed: ParsedSmsTransaction | null = null
           let parseMethod: 'ai' | 'regex' = 'regex'
 
-          if (smsMode === 'ai' && cloudAiEnabled && accessToken && apiUrl !== undefined) {
+          if (canUseAi) {
             parsed = await callAiParseSms({
               apiUrl,
-              accessToken,
+              accessToken: accessToken!,
               sender: msg.address,
               body: msg.body,
               accountName: account?.name ?? sender.senderAddress,
@@ -524,6 +539,14 @@ export function useSmsScanner() {
           void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
           void queryClient.invalidateQueries({ queryKey: queryKeys.smsSenders(userId) })
         }
+        if (interactive) {
+          toast.show({
+            message:
+              foundCount > 0
+                ? `Found ${foundCount} new transaction${foundCount === 1 ? '' : 's'}`
+                : 'No new transactions found',
+          })
+        }
       } finally {
         scanningRef.current = false
         setIsScanning(false)
@@ -541,6 +564,7 @@ export function useSmsScanner() {
       randomBytes,
       smsMode,
       smsReader,
+      toast,
       userId,
     ],
   )

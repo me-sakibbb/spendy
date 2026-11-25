@@ -43,15 +43,21 @@ describe('SMS sender normalization & matching', () => {
 })
 
 describe('OTP & non-transactional pre-filter', () => {
-  it('filters OTPs and balance-only messages', () => {
+  it('filters OTPs and no-amount messages', () => {
     expect(isLikelyOtpOrNonTransactional('Your bKash verification code is 482910. Do not share.')).toBe(true)
     expect(isLikelyOtpOrNonTransactional('Your OTP for City Bank login is 123456')).toBe(true)
-    expect(isLikelyOtpOrNonTransactional('Your current balance is Tk 5,400.00')).toBe(true)
+    expect(isLikelyOtpOrNonTransactional('Thank you for banking with us.')).toBe(true)
   })
 
-  it('allows real transaction messages through', () => {
+  it('allows real transaction messages and bank abbreviations through', () => {
     expect(
       isLikelyOtpOrNonTransactional('Payment of Tk 1,250.00 to Shwapno is successful. Balance Tk 4,000.00.'),
+    ).toBe(false)
+    expect(
+      isLikelyOtpOrNonTransactional('A/C ****1234 Dr. BDT 2,500.00 at Unimart. Bal BDT 15,000.00.'),
+    ).toBe(false)
+    expect(
+      isLikelyOtpOrNonTransactional('Your A/C has been deducted Tk 500.00 for IBFT.'),
     ).toBe(false)
   })
 })
@@ -123,6 +129,31 @@ describe('parseSmsRegex', () => {
       title: 'NETFLIX.COM',
       categoryId: null,
     })
+  })
+
+  it('parses BD bank Dr./Cr. abbreviations', () => {
+    const dr = parseSmsRegex({
+      sender: 'BRAC-BANK',
+      body: 'A/C ****1234 Dr. BDT 2,500.00 at Unimart. Avl Bal BDT 15,000.00.',
+      defaultAsset: 'BDT',
+    })
+    expect(dr.isTransactional).toBe(true)
+    if (dr.isTransactional) {
+      expect(dr.kind).toBe('expense')
+      expect(dr.amount).toBe(250000n)
+      expect(dr.title).toBe('Unimart')
+    }
+
+    const cr = parseSmsRegex({
+      sender: 'BRAC-BANK',
+      body: 'A/C ****1234 Cr. BDT 10,000.00 from Freelance. Avl Bal BDT 25,000.00.',
+      defaultAsset: 'BDT',
+    })
+    expect(cr.isTransactional).toBe(true)
+    if (cr.isTransactional) {
+      expect(cr.kind).toBe('income')
+      expect(cr.amount).toBe(1000000n)
+    }
   })
 
   it('ignores OTP and declined SMS', () => {

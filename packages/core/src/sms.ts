@@ -250,25 +250,27 @@ const OTP_PATTERN =
 const CURRENCY_AMOUNT_PATTERN =
   /(?:tk\.?|bdt|৳|usd|\$)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:tk\.?|bdt|taka|usd)/i
 const TX_VERB_PATTERN =
-  /\b(paid|payment|debited|credited|received|sent|cash\s*out|cash\s*in|add\s*money|withdrawn|withdrawal|purchase|spent|transferred|transfer|recharge|flexiload|bill\s*pay|charged|deposited|salary|refund|cashback)\b/i
+  /\b(paid|payment|debited|credited|deducted|dr\.?|cr\.?|txn|transaction|received|sent|cash\s*out|cash\s*in|add\s*money|withdrawn|withdrawal|purchase|spent|transferred|transfer|trf|ibft|npsb|beftn|rtgs|pos|atm|recharge|flexiload|bill\s*pay|charged|deposited|salary|refund|cashback)\b/i
 
 /**
  * Fast on-device pre-filter so OTPs and promotional/balance SMS are ignored without calling AI
- * and without storing their body.
+ * and without storing their body. Any message with a currency amount (or a transaction verb)
+ * is allowed through so AI/regex can classify it accurately.
  */
 export function isLikelyOtpOrNonTransactional(body: string): boolean {
   const trimmed = body.trim()
   if (!trimmed) return true
-  const hasAmount = CURRENCY_AMOUNT_PATTERN.test(trimmed) || /\d/.test(trimmed)
-  if (!hasAmount) return true
+  const hasCurrencyAmount = CURRENCY_AMOUNT_PATTERN.test(trimmed)
+  const hasDigits = /\d/.test(trimmed)
+  if (!hasDigits) return true
 
   if (OTP_PATTERN.test(trimmed)) {
-    const looksLikeRealTx = CURRENCY_AMOUNT_PATTERN.test(trimmed) && TX_VERB_PATTERN.test(trimmed)
+    const looksLikeRealTx = hasCurrencyAmount && TX_VERB_PATTERN.test(trimmed)
     if (!looksLikeRealTx) return true
   }
 
-  // Balance-inquiry / promo SMS that mention a currency amount but no transaction verb.
-  if (!TX_VERB_PATTERN.test(trimmed)) {
+  // Only drop non-OTP messages when they have neither a currency amount nor a transaction verb.
+  if (!hasCurrencyAmount && !TX_VERB_PATTERN.test(trimmed)) {
     return true
   }
 
@@ -278,7 +280,7 @@ export function isLikelyOtpOrNonTransactional(body: string): boolean {
 function cleanMerchantTitle(raw: string): string {
   return raw
     .replace(
-      /\b(?:is\s+successful|successful|completed|fee|trxid|txnid|txn\s*id|ref|reference|available\s+limit|current\s+balance|bal(?:ance)?|a\/c|acct?|date|time)\b.*$/i,
+      /\b(?:is\s+successful|successful|completed|fee|trxid|txnid|txn\s*id|ref|reference|available\s+limit|avl(?:\s+bal)?|current\s+balance|bal(?:ance)?|a\/c|acct?|date|time)\b.*$/i,
       '',
     )
     .trim()
@@ -360,7 +362,7 @@ export function parseSmsRegex({
   let transferDirection: SmsTransferDirection | null = null
 
   if (
-    /\b(cash\s*out|atm\s*withdrawal|withdrawn\s+from\s+atm|fund\s+transfer\s+to|transferred\s+to|npsb|beftn|rtgs|card\s+bill|send\s+to\s+bank|add\s+money\s+to)\b/i.test(
+    /\b(cash\s*out|atm\s*withdrawal|withdrawn\s+from\s+atm|fund\s+transfer\s+to|fund\s*trf|transferred\s+to|ibft|npsb|beftn|rtgs|card\s+bill|send\s+to\s+bank|add\s+money\s+to)\b/i.test(
       trimmed,
     )
   ) {
@@ -374,8 +376,8 @@ export function parseSmsRegex({
     kind = 'transfer'
     transferDirection = 'in'
   } else if (
-    /\b(received|credited|deposited|salary|refund|cashback|cash\s*in)\b/i.test(trimmed) &&
-    !/\b(paid|payment|debited|purchase|spent|withdrawn)\b/i.test(trimmed)
+    /\b(received|credited|cr\.?|deposited|salary|refund|cashback|cash\s*in)\b/i.test(trimmed) &&
+    !/\b(paid|payment|debited|deducted|dr\.?|purchase|spent|withdrawn)\b/i.test(trimmed)
   ) {
     kind = 'income'
   } else {
