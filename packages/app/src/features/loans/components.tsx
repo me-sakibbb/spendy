@@ -26,6 +26,27 @@ import { AccountChips } from '../transactions/components'
 import { useRepaymentEditor } from './form-hooks'
 import type { LoanView } from './hooks'
 
+export function LoanSummaryStrip({
+  receivablesLabel,
+  payablesLabel,
+}: {
+  receivablesLabel: string
+  payablesLabel: string
+}) {
+  return (
+    <View className="bg-card border-border flex-row items-center justify-between gap-3 rounded-xl border px-4 py-3.5">
+      <View className="gap-0.5">
+        <Text className="text-muted-foreground text-xs">Owed to you</Text>
+        <Text className="text-income text-2xl font-bold tabular-nums">{receivablesLabel}</Text>
+      </View>
+      <View className="items-end gap-0.5">
+        <Text className="text-muted-foreground text-xs">You owe</Text>
+        <Text className="text-expense text-2xl font-bold tabular-nums">{payablesLabel}</Text>
+      </View>
+    </View>
+  )
+}
+
 /** Tactile due-date badge: highlights overdue and due-soon loans clearly (F29). */
 export function DueBadge({ state, label }: { state: LoanDueState; label: string | null }) {
   if (!label) return null
@@ -67,7 +88,10 @@ export function LoanCard({
 }) {
   const isLent = loan.direction === 'lent'
   const isSettled = loan.status === 'settled'
+  const isPartial = loan.status === 'partial'
   const pct = Math.round(loan.progress * 100)
+  const subtitle = loan.note || loan.openedLabel
+  const hasBadges = Boolean((loan.dueLabel && !isSettled) || isSettled || loan.overpaidLabel)
 
   return (
     <PressableScale
@@ -115,7 +139,7 @@ export function LoanCard({
             </Text>
             {loan.splitExpenseId ? (
               <View className="bg-primary/15 rounded px-1.5 py-0.5">
-                <Text className="text-link text-[10px] font-semibold">Split bill</Text>
+                <Text className="text-link text-[10px] font-semibold">Split</Text>
               </View>
             ) : null}
             {loan.asset !== 'BDT' ? (
@@ -127,64 +151,59 @@ export function LoanCard({
             ) : null}
           </View>
           <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-            {[
-              hideContact ? null : isLent ? 'Lent' : 'Borrowed',
-              loan.note || loan.accountName,
-              loan.openedLabel,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {subtitle}
           </Text>
         </View>
 
         <View className="shrink-0 items-end gap-0.5">
           <Text
             className={cn(
-              'text-base font-semibold tabular-nums',
+              'text-base font-bold tabular-nums',
               isSettled ? 'text-muted-foreground' : isLent ? 'text-income' : 'text-expense',
             )}
             numberOfLines={1}
           >
-            {isSettled ? 'Settled' : loan.remainingLabel}
+            {isSettled ? loan.principalLabel : loan.remainingLabel}
           </Text>
-          {loan.remainingBaseLabel && !isSettled ? (
-            <Text className="text-muted-foreground text-xs tabular-nums">
+          {!isSettled && loan.remainingBaseLabel ? (
+            <Text className="text-muted-foreground text-[11px] tabular-nums">
               {loan.remainingBaseLabel}
             </Text>
-          ) : (
-            <Text className="text-muted-foreground text-xs tabular-nums">
+          ) : isPartial ? (
+            <Text className="text-muted-foreground text-[11px] tabular-nums">
               of {loan.principalLabel}
             </Text>
-          )}
+          ) : null}
         </View>
       </View>
 
-      {loan.status === 'partial' ? (
-        <View className="gap-1.5">
-          <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
-            <View
-              className={cn('h-full rounded-full', isLent ? 'bg-primary' : 'bg-expense')}
-              style={{ width: `${Math.max(4, pct)}%` }}
-            />
-          </View>
-          <View className="flex-row items-center justify-between">
-            <Text className="text-muted-foreground text-xs tabular-nums">
-              {loan.repaidLabel} repaid ({pct}%)
-            </Text>
+      {isPartial ? (
+        <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
+          <View
+            className={cn('h-full rounded-full', isLent ? 'bg-primary' : 'bg-expense')}
+            style={{ width: `${Math.max(4, pct)}%` }}
+          />
+        </View>
+      ) : null}
+
+      {hasBadges ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          {loan.dueLabel && !isSettled ? (
             <DueBadge state={loan.dueState} label={loan.dueLabel} />
-          </View>
-        </View>
-      ) : loan.dueLabel && !isSettled ? (
-        <View className="flex-row items-center justify-between">
-          <Text className="text-muted-foreground text-xs">No repayments yet</Text>
-          <DueBadge state={loan.dueState} label={loan.dueLabel} />
-        </View>
-      ) : loan.overpaidLabel ? (
-        <View className="flex-row items-center justify-between">
-          <Text className="text-link text-xs font-medium">Overpaid by {loan.overpaidLabel}</Text>
-          <Text className="text-muted-foreground text-xs tabular-nums">
-            Total {loan.repaidLabel}
-          </Text>
+          ) : null}
+          {loan.overpaidLabel ? (
+            <View className="bg-primary/15 rounded-full px-2.5 py-1">
+              <Text className="text-link text-xs font-medium tabular-nums">
+                Overpaid {loan.overpaidLabel}
+              </Text>
+            </View>
+          ) : null}
+          {isSettled ? (
+            <View className="bg-secondary flex-row items-center gap-1 rounded-full px-2.5 py-1">
+              <Icon name="check-circle-2" size={12} className="text-link" />
+              <Text className="text-link text-xs font-medium">Settled</Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </PressableScale>

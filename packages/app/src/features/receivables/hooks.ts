@@ -51,6 +51,7 @@ export type DisbursementItemView = DisbursementItem & {
   plannedLabel: string
   paidLabel: string
   remainingLabel: string
+  payouts: DisbursementPayoutView[]
 }
 
 export type ReceivableReceiptView = ReceivableReceipt & {
@@ -84,6 +85,8 @@ export type ReceivableView = Receivable & {
   plannedDisbursement: bigint
   remainingToDisburse: bigint
   netDisbursementBalance: bigint
+  preDisbursedAdvance: bigint
+  overDisbursedAmount: bigint
   status: ReceivableStatus
   hasVariance: boolean
   receiveProgress: number
@@ -99,12 +102,18 @@ export type ReceivableView = Receivable & {
   disbursedTotalLabel: string
   remainingToDisburseLabel: string
   netDisbursementLabel: string
-  /** Expected net income = expectedAmount - plannedDisbursement. */
+  preDisbursedLabel: string
+  overDisbursedLabel: string
+  /** Expected net income = expectedAmount - max(plannedDisbursement, disbursedTotal). */
   expectedNetIncome: bigint
   expectedNetIncomeLabel: string
+  /** Effective net income shown in UI (reflects over-disbursement immediately). */
+  effectiveNetIncome: bigint
+  effectiveNetIncomeLabel: string
   itemViews: DisbursementItemView[]
   receiptViews: ReceivableReceiptView[]
   disbursementViews: DisbursementPayoutView[]
+  unlinkedDisbursementViews: DisbursementPayoutView[]
 }
 
 function formatReceivableDueLabel(
@@ -187,6 +196,29 @@ export function useReceivables() {
 
       const itemById = new Map(rec.items.map((i) => [i.id, i]))
 
+      const disbursementViews: DisbursementPayoutView[] = rec.disbursements.map((d) => ({
+        ...d,
+        accountName: accountById.get(d.accountId)?.name ?? 'Deleted account',
+        recipientName:
+          (d.disbursementItemId ? itemById.get(d.disbursementItemId)?.recipientName : null) ??
+          'Disbursement',
+        amountLabel: fmt(d.amount),
+        feeLabel: d.fee > 0n ? fmt(d.fee) : null,
+        dateLabel: formatDayHeading(dayKey(d.occurredAt)),
+      }))
+
+      const payoutsByItem = new Map<string, DisbursementPayoutView[]>()
+      const unlinkedDisbursementViews: DisbursementPayoutView[] = []
+      for (const dv of disbursementViews) {
+        if (dv.disbursementItemId && itemById.has(dv.disbursementItemId)) {
+          const list = payoutsByItem.get(dv.disbursementItemId)
+          if (list) list.push(dv)
+          else payoutsByItem.set(dv.disbursementItemId, [dv])
+        } else {
+          unlinkedDisbursementViews.push(dv)
+        }
+      }
+
       const itemViews: DisbursementItemView[] = rec.items.map((item) => {
         const paidAmount = paidByItem.get(item.id) ?? 0n
         const remainingAmount =
@@ -199,6 +231,7 @@ export function useReceivables() {
           plannedLabel: fmt(item.plannedAmount),
           paidLabel: fmt(paidAmount),
           remainingLabel: fmt(remainingAmount),
+          payouts: payoutsByItem.get(item.id) ?? [],
         }
       })
 
@@ -215,21 +248,14 @@ export function useReceivables() {
         }
       })
 
-      const disbursementViews: DisbursementPayoutView[] = rec.disbursements.map((d) => ({
-        ...d,
-        accountName: accountById.get(d.accountId)?.name ?? 'Deleted account',
-        recipientName:
-          (d.disbursementItemId ? itemById.get(d.disbursementItemId)?.recipientName : null) ??
-          'Disbursement',
-        amountLabel: fmt(d.amount),
-        feeLabel: d.fee > 0n ? fmt(d.fee) : null,
-        dateLabel: formatDayHeading(dayKey(d.occurredAt)),
-      }))
-
-      const expectedNetIncome =
-        rec.expectedAmount > summary.plannedDisbursement
-          ? rec.expectedAmount - summary.plannedDisbursement
-          : 0n
+      const effectiveDisbursement =
+        summary.disbursedTotal > summary.plannedDisbursement
+          ? summary.disbursedTotal
+          : summary.plannedDisbursement
+      const expectedNetIncome = rec.expectedAmount - effectiveDisbursement
+      const effectiveReceivedIncome = summary.receivedIncome - summary.overDisbursedAmount
+      const effectiveNetIncome =
+        summary.remainingToReceive === 0n ? effectiveReceivedIncome : expectedNetIncome
 
       const absNet =
         summary.netDisbursementBalance < 0n
@@ -255,25 +281,38 @@ export function useReceivables() {
         disbursedTotalLabel: fmt(summary.disbursedTotal),
         remainingToDisburseLabel: fmt(summary.remainingToDisburse),
         netDisbursementLabel: fmt(absNet),
+        preDisbursedLabel: fmt(summary.preDisbursedAdvance),
+        overDisbursedLabel: fmt(summary.overDisbursedAmount),
         expectedNetIncome,
         expectedNetIncomeLabel: fmt(expectedNetIncome),
+        effectiveNetIncome,
+        effectiveNetIncomeLabel: fmt(effectiveNetIncome),
         itemViews,
         receiptViews,
         disbursementViews,
+        unlinkedDisbursementViews,
       }
     })
 
     const nw = receivableNetWorthTotals(
-      items.map((r) => ({ asset: r.asset, netDisbursementBalance: r.netDisbursementBalance })),
+      items.map((r) => ({
+        asset: r.asset,
+        netDisbursementBalance: r.netDisbursementBalance,
+        preDisbursedAdvance: r.preDisbursedAdvance,
+      })),
       rates,
     )
 
     let totalExpectedPendingBase = 0n
+    let totalExpectedNetPendingBase = 0n
     for (const r of items) {
       if (r.remainingToReceive <= 0n) continue
+      const remainingNet =
+        r.expectedNetIncome > r.receivedIncome ? r.expectedNetIncome - r.receivedIncome : 0n
       // Simple BDT summary display
       const mult = r.asset === 'USD' && rates.usdBdt ? BigInt(Math.round(Number(rates.usdBdt))) : 1n
       totalExpectedPendingBase += r.remainingToReceive * mult
+      totalExpectedNetPendingBase += remainingNet * mult
     }
 
     const byId = new Map(items.map((r) => [r.id, r]))
@@ -282,6 +321,8 @@ export function useReceivables() {
       items,
       byId,
       totalExpectedPendingLabel: formatMoney(totalExpectedPendingBase, BASE_CURRENCY, 2),
+      totalExpectedNetPendingLabel: formatMoney(totalExpectedNetPendingBase, BASE_CURRENCY, 2),
+      hasGrossDifference: totalExpectedPendingBase !== totalExpectedNetPendingBase,
       toDisburseLabel: formatMoney(nw.unpaidDisbursementPayableBase, BASE_CURRENCY, 2),
       preDisbursedLabel: formatMoney(nw.preDisbursedAdvanceBase, BASE_CURRENCY, 2),
       hasToDisburse: nw.unpaidDisbursementPayableBase > 0n,

@@ -197,6 +197,9 @@ Rules:
   transaction or sync batch. Editing or deleting one leg edits or deletes the group (F16).
 - Balances: trigger on `transactions` updates `account_balances` by the delta between the old
   and new row (insert, update, soft delete, restore), so the cache always matches the ledger.
+  A deferred constraint trigger (`account_balances_non_negative`) prevents any write from
+  leaving an account/asset balance negative (raising `22023` `'Insufficient balance'`), while
+  still permitting inflows to recover any pre-existing negative balance.
   A nightly job re-derives balances and alerts on any mismatch.
 - Crypto average cost (F34): a buy adds quantity and its BDT cost to `cost_base`; a sell removes
   cost in proportion and writes `realized_pnl_base`. Recomputed by the server in `occurred_at` order
@@ -542,3 +545,4 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-25 | F51 SMS parsing mode (`profiles.sms_parse_mode`: `ai` Smart AI via Groq `/api/ai/parse-sms` with regex fallback, `on_device` Private regex-only, `off` disabled) is prompted during Android onboarding and configurable in Settings → Transactional SMS |
 | 2026-11-26 | F53-F54 Receivables & Disbursements use cash-based income (`income` leg for your share + `disburse_hold` pass-through for others' share, `disburse_out` for payouts); Money tab upgrades to `Accounts \| Receivables \| Loans`; Net Worth counts `held - disbursed` (`> 0` as payable, `< 0` as pre-disbursed advance); variance settlement reconciles `held ≠ disbursed` into net income |
 | 2026-11-26 | F55 Split Costs in Quick Add Expense (`Equal \| Custom`, Contacts + inline quick-add, default +7d payback reminder) writes `my_share` as `expense` (counts in budgets/safe-to-spend) and each friend's share as a linked `loans` row (`direction = 'lent'`, `split_expense_id`), collapsing Activity legs into one clean row |
+| 2026-11-26 | Account balances cannot go negative: enforced via a `DEFERRABLE INITIALLY DEFERRED` constraint trigger (`account_balances_non_negative`) on `account_balances` raising `22023` (`Insufficient balance`) at commit time so multi-leg RPCs and edits check only the final balance |

@@ -448,7 +448,11 @@ export function useNetWorth() {
         receiptHolds: rec.receipts.map((r) => r.holdAmount),
         disbursementsOut: rec.disbursements.map((d) => d.amount),
       })
-      return { asset: rec.asset, netDisbursementBalance: s.netDisbursementBalance }
+      return {
+        asset: rec.asset,
+        netDisbursementBalance: s.netDisbursementBalance,
+        preDisbursedAdvance: s.preDisbursedAdvance,
+      }
     })
     const recTotals = receivableNetWorthTotals(recItems, rates.data)
 

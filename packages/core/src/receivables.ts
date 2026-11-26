@@ -45,6 +45,10 @@ export type ReceivableSummary = {
    * < 0 means you pre-disbursed out of pocket before receiving (advance / receivable in Net Worth).
    */
   netDisbursementBalance: bigint
+  /** Out-of-pocket pre-disbursement recoverable from future receipts. */
+  preDisbursedAdvance: bigint
+  /** Disbursement exceeding both held funds and recoverable pre-disbursement. */
+  overDisbursedAmount: bigint
   /** Derived status of the receivable lifecycle. */
   status: ReceivableStatus
   /** True when receipt is complete (or direct income) and heldTotal !== disbursedTotal. */
@@ -87,6 +91,20 @@ export function summarizeReceivable(input: ReceivableSummaryInput): ReceivableSu
     plannedDisbursement > disbursedTotal ? plannedDisbursement - disbursedTotal : 0n
   const netDisbursementBalance = heldTotal - disbursedTotal
 
+  let preDisbursedAdvance = 0n
+  let overDisbursedAmount = 0n
+  if (netDisbursementBalance < 0n) {
+    const shortfall = -netDisbursementBalance
+    if (remainingToReceive > 0n) {
+      const remainingPlannedHold =
+        plannedDisbursement > heldTotal ? plannedDisbursement - heldTotal : 0n
+      const maxRecoverable =
+        remainingPlannedHold < remainingToReceive ? remainingPlannedHold : remainingToReceive
+      preDisbursedAdvance = shortfall < maxRecoverable ? shortfall : maxRecoverable
+    }
+    overDisbursedAmount = shortfall - preDisbursedAdvance
+  }
+
   const isFullyReceived = remainingToReceive === 0n
   const hasVariance = netDisbursementBalance !== 0n
 
@@ -128,6 +146,8 @@ export function summarizeReceivable(input: ReceivableSummaryInput): ReceivableSu
     plannedDisbursement,
     remainingToDisburse,
     netDisbursementBalance,
+    preDisbursedAdvance,
+    overDisbursedAmount,
     status,
     hasVariance,
     receiveProgress,
@@ -204,6 +224,8 @@ export type ReceivableNetWorthItem = {
   asset: string
   /** heldTotal - disbursedTotal: > 0 payable, < 0 pre-disbursed advance. */
   netDisbursementBalance: bigint
+  /** Recoverable pre-disbursement advance (excludes over-disbursed variance). */
+  preDisbursedAdvance?: bigint
 }
 
 export type ReceivableNetWorthTotals = {
@@ -228,17 +250,23 @@ export function receivableNetWorthTotals(
 
   for (const item of items) {
     if (item.netDisbursementBalance === 0n) continue
-    const absAmt =
-      item.netDisbursementBalance < 0n ? -item.netDisbursementBalance : item.netDisbursementBalance
-    const scale = item.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
-    const base = toBase(absAmt, item.asset, scale, rates)
-    if (base === null) {
-      missing.add(item.asset)
-      continue
-    }
     if (item.netDisbursementBalance > 0n) {
+      const scale = item.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+      const base = toBase(item.netDisbursementBalance, item.asset, scale, rates)
+      if (base === null) {
+        missing.add(item.asset)
+        continue
+      }
       unpaidDisbursementPayableBase += base
     } else {
+      const advance = item.preDisbursedAdvance ?? -item.netDisbursementBalance
+      if (advance <= 0n) continue
+      const scale = item.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+      const base = toBase(advance, item.asset, scale, rates)
+      if (base === null) {
+        missing.add(item.asset)
+        continue
+      }
       preDisbursedAdvanceBase += base
     }
   }

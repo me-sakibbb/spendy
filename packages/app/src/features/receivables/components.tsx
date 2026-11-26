@@ -66,38 +66,56 @@ export function ReceivableDueBadge({
 }
 
 export function ReceivableSummaryStrip({
-  expectedLabel,
+  expectedNetLabel,
+  expectedGrossLabel,
+  hasGrossDifference,
   toDisburseLabel,
   preDisbursedLabel,
   hasToDisburse,
   hasPreDisbursed,
 }: {
-  expectedLabel: string
+  expectedNetLabel: string
+  expectedGrossLabel: string
+  hasGrossDifference: boolean
   toDisburseLabel: string
   preDisbursedLabel: string
   hasToDisburse: boolean
   hasPreDisbursed: boolean
 }) {
+  const hasRightStats = hasGrossDifference || hasToDisburse || hasPreDisbursed
+
   return (
-    <View className="bg-card border-border flex-row items-center justify-between rounded-xl border px-4 py-3">
+    <View className="bg-card border-border flex-row items-center justify-between gap-3 rounded-xl border px-4 py-3.5">
       <View className="gap-0.5">
-        <Text className="text-muted-foreground text-xs">Expecting</Text>
-        <Text className="text-income text-[15px] font-semibold tabular-nums">{expectedLabel}</Text>
+        <Text className="text-muted-foreground text-xs">Expecting (net)</Text>
+        <Text className="text-income text-2xl font-bold tabular-nums">{expectedNetLabel}</Text>
       </View>
-      {hasToDisburse ? (
-        <View className="items-end gap-0.5">
-          <Text className="text-muted-foreground text-xs">To disburse</Text>
-          <Text className="text-expense text-[15px] font-semibold tabular-nums">
-            {toDisburseLabel}
-          </Text>
-        </View>
-      ) : null}
-      {hasPreDisbursed ? (
-        <View className="items-end gap-0.5">
-          <Text className="text-muted-foreground text-xs">Pre-disbursed</Text>
-          <Text className="text-link text-[15px] font-semibold tabular-nums">
-            {preDisbursedLabel}
-          </Text>
+      {hasRightStats ? (
+        <View className="items-end gap-1">
+          {hasGrossDifference ? (
+            <View className="flex-row items-baseline gap-1.5">
+              <Text className="text-muted-foreground text-[11px]">Gross</Text>
+              <Text className="text-foreground text-xs font-semibold tabular-nums">
+                {expectedGrossLabel}
+              </Text>
+            </View>
+          ) : null}
+          {hasToDisburse ? (
+            <View className="flex-row items-baseline gap-1.5">
+              <Text className="text-muted-foreground text-[11px]">To disburse</Text>
+              <Text className="text-expense text-xs font-semibold tabular-nums">
+                {toDisburseLabel}
+              </Text>
+            </View>
+          ) : null}
+          {hasPreDisbursed ? (
+            <View className="flex-row items-baseline gap-1.5">
+              <Text className="text-muted-foreground text-[11px]">Pre-disbursed</Text>
+              <Text className="text-link text-xs font-semibold tabular-nums">
+                {preDisbursedLabel}
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -112,8 +130,24 @@ export function ReceivableCard({
   onPress: () => void
 }) {
   const isSettled = item.status === 'settled'
+  const isFullyReceived = item.remainingToReceive === 0n
+  const hasDisbursement = item.plannedDisbursement > 0n
+  const isFullyDisbursed = hasDisbursement && item.remainingToDisburse === 0n
+  const isPreDisbursed = item.preDisbursedAdvance > 0n
+  const isOverDisbursed = item.overDisbursedAmount > 0n
+  const showReceiveProgress = !isFullyReceived
+  const showDisburseProgress = hasDisbursement && !isFullyDisbursed
+  const netIncomeLabel = item.effectiveNetIncomeLabel
   const recPct = Math.round(item.receiveProgress * 100)
   const disbPct = Math.round(item.disburseProgress * 100)
+  const hasBadges =
+    Boolean(item.dueLabel) ||
+    item.netDisbursementBalance !== 0n ||
+    isFullyReceived ||
+    isFullyDisbursed ||
+    isPreDisbursed ||
+    isOverDisbursed ||
+    isSettled
 
   return (
     <PressableScale
@@ -138,67 +172,107 @@ export function ReceivableCard({
           </Text>
         </View>
         <View className="items-end gap-0.5">
-          <Text className="text-income text-base font-bold tabular-nums">{item.expectedLabel}</Text>
+          <Text
+            className={cn(
+              'text-base font-bold tabular-nums',
+              item.effectiveNetIncome < 0n ? 'text-expense' : 'text-income',
+            )}
+          >
+            {netIncomeLabel}
+          </Text>
           {item.plannedDisbursement > 0n ? (
             <Text className="text-muted-foreground text-[11px] tabular-nums">
-              Net {item.expectedNetIncomeLabel}
+              Gross {item.expectedLabel}
             </Text>
           ) : null}
         </View>
       </View>
 
       {/* Dual progress indicators */}
-      <View className="gap-1.5">
-        <View className="flex-row items-center justify-between">
-          <Text className="text-muted-foreground text-xs tabular-nums">
-            Received {item.receivedGrossLabel} of {item.expectedLabel}
-          </Text>
-          <Text className="text-muted-foreground text-xs tabular-nums">{recPct}%</Text>
-        </View>
-        <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
-          <View className="bg-primary h-full rounded-full" style={{ width: `${recPct}%` }} />
-        </View>
+      {showReceiveProgress || showDisburseProgress ? (
+        <View className="gap-1.5">
+          {showReceiveProgress ? (
+            <>
+              <View className="flex-row items-center justify-between">
+                <Text className="text-muted-foreground text-xs tabular-nums">
+                  Received {item.receivedGrossLabel} of {item.expectedLabel}
+                </Text>
+                <Text className="text-muted-foreground text-xs tabular-nums">{recPct}%</Text>
+              </View>
+              <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
+                <View className="bg-primary h-full rounded-full" style={{ width: `${recPct}%` }} />
+              </View>
+            </>
+          ) : null}
 
-        {item.plannedDisbursement > 0n ? (
-          <>
-            <View className="mt-1 flex-row items-center justify-between">
-              <Text className="text-muted-foreground text-xs tabular-nums">
-                Disbursed {item.disbursedTotalLabel} of {item.plannedDisbursementLabel}
-              </Text>
-              <Text className="text-muted-foreground text-xs tabular-nums">{disbPct}%</Text>
-            </View>
-            <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
+          {showDisburseProgress ? (
+            <>
               <View
-                className="bg-foreground/70 h-full rounded-full"
-                style={{ width: `${disbPct}%` }}
-              />
-            </View>
-          </>
-        ) : null}
-      </View>
+                className={cn(
+                  'flex-row items-center justify-between',
+                  showReceiveProgress && 'mt-1',
+                )}
+              >
+                <Text className="text-muted-foreground text-xs tabular-nums">
+                  Disbursed {item.disbursedTotalLabel} of {item.plannedDisbursementLabel}
+                </Text>
+                <Text className="text-muted-foreground text-xs tabular-nums">{disbPct}%</Text>
+              </View>
+              <View className="bg-secondary h-1.5 overflow-hidden rounded-full">
+                <View
+                  className="bg-foreground/70 h-full rounded-full"
+                  style={{ width: `${disbPct}%` }}
+                />
+              </View>
+            </>
+          ) : null}
+        </View>
+      ) : null}
 
-      <View className="flex-row flex-wrap items-center gap-2">
-        <ReceivableDueBadge state={item.dueState} label={item.dueLabel} />
-        {item.netDisbursementBalance > 0n ? (
-          <View className="bg-expense/10 rounded-full px-2.5 py-1">
-            <Text className="text-expense text-xs font-medium tabular-nums">
-              To disburse {item.netDisbursementLabel}
-            </Text>
-          </View>
-        ) : item.netDisbursementBalance < 0n ? (
-          <View className="bg-primary/15 rounded-full px-2.5 py-1">
-            <Text className="text-link text-xs font-medium tabular-nums">
-              Pre-disbursed {item.netDisbursementLabel}
-            </Text>
-          </View>
-        ) : null}
-        {isSettled ? (
-          <View className="bg-secondary flex-row items-center gap-1 rounded-full px-2.5 py-1">
-            <Icon name="check-circle-2" size={12} className="text-link" />
-            <Text className="text-link text-xs font-medium">Settled</Text>
-          </View>
-        ) : null}
-      </View>
+      {hasBadges ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <ReceivableDueBadge state={item.dueState} label={item.dueLabel} />
+          {isFullyReceived ? (
+            <View className="bg-primary/15 flex-row items-center gap-1 rounded-full px-2.5 py-1">
+              <Icon name="check-circle-2" size={12} className="text-link" />
+              <Text className="text-link text-xs font-medium">Received</Text>
+            </View>
+          ) : null}
+          {isFullyDisbursed && !isPreDisbursed && !isOverDisbursed ? (
+            <View className="bg-primary/15 flex-row items-center gap-1 rounded-full px-2.5 py-1">
+              <Icon name="check-circle-2" size={12} className="text-link" />
+              <Text className="text-link text-xs font-medium">Disbursed</Text>
+            </View>
+          ) : null}
+          {item.netDisbursementBalance > 0n ? (
+            <View className="bg-expense/10 rounded-full px-2.5 py-1">
+              <Text className="text-expense text-xs font-medium tabular-nums">
+                To disburse {item.netDisbursementLabel}
+              </Text>
+            </View>
+          ) : null}
+          {isPreDisbursed ? (
+            <View className="bg-primary/15 rounded-full px-2.5 py-1">
+              <Text className="text-link text-xs font-medium tabular-nums">
+                Pre-disbursed: {item.preDisbursedLabel}
+              </Text>
+            </View>
+          ) : null}
+          {isOverDisbursed ? (
+            <View className="bg-expense/10 rounded-full px-2.5 py-1">
+              <Text className="text-expense text-xs font-medium tabular-nums">
+                Over-disbursed: {item.overDisbursedLabel}
+              </Text>
+            </View>
+          ) : null}
+          {isSettled ? (
+            <View className="bg-secondary flex-row items-center gap-1 rounded-full px-2.5 py-1">
+              <Icon name="check-circle-2" size={12} className="text-link" />
+              <Text className="text-link text-xs font-medium">Settled</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </PressableScale>
   )
 }
@@ -784,6 +858,10 @@ export function RecordDisbursementSheet({
     () => accounts.filter((a) => !a.archived && a.asset === receivable.asset),
     [accounts, receivable.asset],
   )
+  const unpaidItems = useMemo(
+    () => receivable.itemViews.filter((i) => !i.paid),
+    [receivable.itemViews],
+  )
   const [accountId, setAccountId] = useState(matchingAccounts[0]?.id ?? '')
   const [itemId, setItemId] = useState<string | null>(preselectedItemId)
   const [amountStr, setAmountStr] = useState('')
@@ -798,17 +876,19 @@ export function RecordDisbursementSheet({
     if (!open) return
     reset()
     setAccountId(matchingAccounts[0]?.id ?? '')
-    setItemId(preselectedItemId)
-    const item = preselectedItemId
-      ? receivable.itemViews.find((i) => i.id === preselectedItemId)
-      : undefined
+    const initialItemId =
+      preselectedItemId && unpaidItems.some((i) => i.id === preselectedItemId)
+        ? preselectedItemId
+        : (unpaidItems[0]?.id ?? null)
+    setItemId(initialItemId)
+    const item = initialItemId ? unpaidItems.find((i) => i.id === initialItemId) : undefined
     const defAmt = item
-      ? item.remainingAmount > 0n
-        ? item.remainingAmount
-        : item.plannedAmount
+      ? item.remainingAmount
       : receivable.remainingToDisburse > 0n
         ? receivable.remainingToDisburse
-        : 0n
+        : receivable.netDisbursementBalance > 0n
+          ? receivable.netDisbursementBalance
+          : 0n
     setAmountStr(defAmt > 0n ? formatPlainAmount(defAmt, receivable.scale) : '')
     setFeeStr('')
     setOccurredAt(new Date())
@@ -817,10 +897,21 @@ export function RecordDisbursementSheet({
 
   const parsedAmount = parseAmount(amountStr.trim().replace(/,/g, ''), receivable.scale) ?? 0n
   const parsedFee = canFee ? (parseOptionalFee(feeStr, receivable.scale) ?? 0n) : 0n
-  const isPreDisburse = receivable.receivedGross === 0n || receivable.heldTotal <= receivable.disbursedTotal
+  const selectedItem = unpaidItems.find((i) => i.id === itemId)
+  const maxAmount = selectedItem
+    ? selectedItem.remainingAmount
+    : receivable.remainingToDisburse > receivable.netDisbursementBalance
+      ? receivable.remainingToDisburse
+      : receivable.netDisbursementBalance > 0n
+        ? receivable.netDisbursementBalance
+        : 0n
+  const exceedsMax = parsedAmount > maxAmount
+  const isPreDisburse =
+    receivable.remainingToReceive > 0n &&
+    (receivable.receivedGross === 0n || receivable.heldTotal <= receivable.disbursedTotal)
 
   async function submit() {
-    if (!accountId || parsedAmount <= 0n) return
+    if (!accountId || parsedAmount <= 0n || exceedsMax || maxAmount <= 0n) return
     await record({
       id: uuidv7(randomBytes(10)),
       receivableId: receivable.id,
@@ -852,7 +943,7 @@ export function RecordDisbursementSheet({
           ) : null}
         </View>
 
-        {receivable.itemViews.length > 0 ? (
+        {unpaidItems.length > 0 ? (
           <Field label="Recipient">
             <ScrollView
               horizontal
@@ -860,33 +951,40 @@ export function RecordDisbursementSheet({
               keyboardShouldPersistTaps="handled"
               contentContainerClassName="gap-2"
             >
-              {receivable.itemViews.map((it) => (
+              {unpaidItems.map((it) => (
                 <Chip
                   key={it.id}
-                  label={`${it.recipientName}${it.remainingAmount > 0n ? ` · ${it.remainingLabel}` : ' · Paid'}`}
+                  label={`${it.recipientName} · ${it.remainingLabel}`}
                   selected={itemId === it.id}
                   onPress={() => {
                     haptics.tap()
                     setItemId(it.id)
-                    if (it.remainingAmount > 0n) {
-                      setAmountStr(formatPlainAmount(it.remainingAmount, receivable.scale))
-                    }
+                    setAmountStr(formatPlainAmount(it.remainingAmount, receivable.scale))
                   }}
                 />
               ))}
-              <Chip
-                label="General"
-                selected={itemId === null}
-                onPress={() => {
-                  haptics.tap()
-                  setItemId(null)
-                }}
-              />
+              {receivable.itemViews.length === 0 ? (
+                <Chip
+                  label="General"
+                  selected={itemId === null}
+                  onPress={() => {
+                    haptics.tap()
+                    setItemId(null)
+                  }}
+                />
+              ) : null}
             </ScrollView>
           </Field>
         ) : null}
 
-        <Field label={`Amount (${receivable.asset})`}>
+        <Field
+          label={`Amount (${receivable.asset})`}
+          error={
+            exceedsMax
+              ? `Max remaining is ${formatMoney(maxAmount, receivable.asset, receivable.scale)}. Edit the receivable plan to increase it.`
+              : undefined
+          }
+        >
           <Input
             value={amountStr}
             onChangeText={setAmountStr}
@@ -933,7 +1031,7 @@ export function RecordDisbursementSheet({
             className="flex-1"
             onPress={() => void submit()}
             loading={isPending}
-            disabled={!accountId || parsedAmount <= 0n}
+            disabled={!accountId || parsedAmount <= 0n || exceedsMax || maxAmount <= 0n}
           >
             <Text>Record payout</Text>
           </Button>

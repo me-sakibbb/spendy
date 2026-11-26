@@ -59,3 +59,4 @@ As built: Quick Add Expense (`/add`) embeds `SplitBillSection` (`Equal | Custom`
 - 2026-11-26: Receivables are cash-based (no income/net worth while pending); `held - disbursed` adjusts Net Worth as a `To disburse` payable (`> 0`) or `Pre-disbursed` advance (`< 0`).
 - 2026-11-26: Partial receipts default to pro-rata split (exact `bigint` math) and are editable; variance on settlement reconciles automatically into net income.
 - 2026-11-26: Split expenses support Equal and Custom modes, assign indivisible remainder poisha to the payer ("You"), and default payback reminders to +7 days.
+- 2026-11-26: Disbursements are capped at each item's remaining planned amount (and the Disburse button hides once fully paid; edit the receivable plan to increase); over-disbursed variance is separated from recoverable pre-disbursement advances so it immediately reduces displayed net income and does not inflate Net Worth.

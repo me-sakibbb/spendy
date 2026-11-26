@@ -90,7 +90,9 @@ export function ReceivablesPanel() {
       {hasAny ? (
         <>
           <ReceivableSummaryStrip
-            expectedLabel={receivables.data.totalExpectedPendingLabel}
+            expectedNetLabel={receivables.data.totalExpectedNetPendingLabel}
+            expectedGrossLabel={receivables.data.totalExpectedPendingLabel}
+            hasGrossDifference={receivables.data.hasGrossDifference}
             toDisburseLabel={receivables.data.toDisburseLabel}
             preDisbursedLabel={receivables.data.preDisbursedLabel}
             hasToDisburse={receivables.data.hasToDisburse}

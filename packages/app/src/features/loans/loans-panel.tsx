@@ -7,7 +7,7 @@ import { ROUTES } from '../../lib/routes'
 import { useHaptics } from '../../provider/services'
 import { LoadingBlock, RetryBlock } from '../accounts/components'
 import { ContactRow, useContactBalances } from '../contacts'
-import { LoanCard } from './components'
+import { LoanCard, LoanSummaryStrip } from './components'
 import { useLoans, type LoanFilterKind } from './hooks'
 
 type GroupMode = 'loans' | 'people'
@@ -118,6 +118,11 @@ export function LoansPanel() {
 
       {hasAnyLoans ? (
         <>
+          <LoanSummaryStrip
+            receivablesLabel={loans.data.receivablesLabel}
+            payablesLabel={loans.data.payablesLabel}
+          />
+
           {/* Search + filter chips */}
           <View className="gap-3">
             <SearchInput

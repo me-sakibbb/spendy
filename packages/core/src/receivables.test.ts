@@ -102,6 +102,47 @@ describe('summarizeReceivable', () => {
     expect(s.hasVariance).toBe(true)
     expect(s.netDisbursementBalance).toBe(5_000_00n)
   })
+
+  it('treats over-disbursement after full receipt as overDisbursedAmount (not Net Worth advance)', () => {
+    const s = summarizeReceivable({
+      expectedAmount: 40_000_00n,
+      settledAt: null,
+      plannedDisbursements: [20_000_00n],
+      receiptIncomes: [20_000_00n],
+      receiptHolds: [20_000_00n],
+      disbursementsOut: [-20_000_00n, -1_000_00n],
+    })
+    expect(s.netDisbursementBalance).toBe(-1_000_00n)
+    expect(s.preDisbursedAdvance).toBe(0n)
+    expect(s.overDisbursedAmount).toBe(1_000_00n)
+
+    const nw = receivableNetWorthTotals(
+      [
+        {
+          asset: 'BDT',
+          netDisbursementBalance: s.netDisbursementBalance,
+          preDisbursedAdvance: s.preDisbursedAdvance,
+        },
+      ],
+      RATES,
+    )
+    expect(nw.preDisbursedAdvanceBase).toBe(0n)
+    expect(nw.unpaidDisbursementPayableBase).toBe(0n)
+  })
+
+  it('splits pre-receipt over-disbursement into recoverable advance and over-disbursed excess', () => {
+    const s = summarizeReceivable({
+      expectedAmount: 60_000_00n,
+      settledAt: null,
+      plannedDisbursements: [40_000_00n],
+      receiptIncomes: [],
+      receiptHolds: [],
+      disbursementsOut: [-41_000_00n],
+    })
+    expect(s.netDisbursementBalance).toBe(-41_000_00n)
+    expect(s.preDisbursedAdvance).toBe(40_000_00n)
+    expect(s.overDisbursedAmount).toBe(1_000_00n)
+  })
 })
 
 describe('proRataReceiptSplit', () => {
