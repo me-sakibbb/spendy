@@ -11,7 +11,6 @@ import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
 import { MonthTile } from './month-tile'
 import { useHomeScreen } from './hooks'
-import { QuickLog } from './quick-log'
 import { RecentActivity } from './recent'
 import { RemindersSection } from './reminders'
 import { SpendRhythm } from './spend-rhythm'
@@ -44,8 +43,6 @@ export function HomeScreen() {
         onOpenMoney={home.go.money}
         onReorder={home.reorderHomeBalances}
       />
-
-      <QuickLog items={home.quickLog} onLog={home.logCategory} onOther={home.logOther} />
 
       <PendingSmsSection
         items={home.sms.items}

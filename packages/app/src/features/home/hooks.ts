@@ -55,8 +55,8 @@ import { quickCategories, useQuickAddDefaults, useTransactionList } from '../tra
 export const HIDDEN_AMOUNT = '৳ ••••'
 
 const QUICK_LOG_COUNT = 6
-const REMINDERS_COUNT = 4
-const REMINDERS_WINDOW_DAYS = 30
+const REMINDERS_COUNT = 3
+const REMINDERS_WINDOW_DAYS = 7
 const RECENT_COUNT = 5
 const WATCHLIST_COUNT = 3
 const RHYTHM_DAYS = 7
@@ -237,8 +237,7 @@ export function useReminders() {
 
     if (recurring.data) {
       for (const rule of recurring.data.active) {
-        const windowDays = Math.max(rule.remindDaysBefore, 7)
-        if (rule.due.daysDelta > windowDays) continue
+        if (rule.due.daysDelta > REMINDERS_WINDOW_DAYS) continue
         const dueState =
           rule.due.state === 'overdue'
             ? 'overdue'
