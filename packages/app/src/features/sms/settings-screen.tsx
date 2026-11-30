@@ -1,7 +1,10 @@
 import {
+  normalizePackageName,
   normalizeSmsSender,
+  notificationAppFormSchema,
   SMS_PARSE_MODES,
   smsSenderFormSchema,
+  suggestNotificationAppForAccount,
   suggestSmsSenderForAccount,
   type SmsParseMode,
 } from '@spendy/core'
@@ -13,6 +16,7 @@ import {
   Choice,
   Field,
   Icon,
+  Input,
   ListRow,
   Screen,
   ScreenHeader,
@@ -21,22 +25,26 @@ import {
 } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Controller } from 'react-hook-form'
-import { Platform, ScrollView, View } from 'react-native'
+import { AppState, type AppStateStatus, Platform, ScrollView, View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
-import type { SmsSender } from '../../data/ledger'
+import type { NotificationApp, SmsSender } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
-import { useServices } from '../../provider/services'
+import { useServices, type InstalledApp } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
 import {
+  useDeleteNotificationApp,
   useDeleteSmsSender,
+  useNotificationApps,
   useSmsScanner,
   useSmsSenders,
+  useToggleNotificationApp,
   useToggleSmsSender,
+  useUpsertNotificationApp,
   useUpsertSmsSender,
 } from './hooks'
 
@@ -55,27 +63,36 @@ const SMS_MODE_COPY: Record<SmsParseMode, { title: string; description: string }
   },
 }
 
-/** Transactional SMS configuration (F51). Route /settings/sms on both apps. */
+/** Auto-read transactions configuration: SMS senders & watched Android apps (F51). Route /settings/sms. */
 export function SmsSettingsScreen() {
   const router = useAppRouter()
-  const { smsReader, readPhoneContacts } = useServices()
+  const { smsReader, notificationReader, readPhoneContacts } = useServices()
   const profile = useProfile().data
   const updateProfile = useUpdateProfile()
   const sendersQuery = useSmsSenders()
+  const appsQuery = useNotificationApps()
   const accountsQuery = useAccounts()
   const upsertSender = useUpsertSmsSender()
   const toggleSender = useToggleSmsSender()
   const deleteSender = useDeleteSmsSender()
+  const upsertApp = useUpsertNotificationApp()
+  const toggleApp = useToggleNotificationApp()
+  const deleteApp = useDeleteNotificationApp()
   const scanner = useSmsScanner()
   const toast = useToast()
 
   const smsMode = (profile?.sms_parse_mode as SmsParseMode | undefined) ?? 'off'
-  const isAndroid = Platform.OS === 'android' || Boolean(smsReader)
+  const isAndroid = Platform.OS === 'android' || Boolean(smsReader) || Boolean(notificationReader)
 
   const [hasPermission, setHasPermission] = useState<boolean | null>(null)
+  const [hasNotifPermission, setHasNotifPermission] = useState<boolean | null>(null)
   const [recentSenders, setRecentSenders] = useState<string[]>([])
+  const [installedApps, setInstalledApps] = useState<InstalledApp[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editing, setEditing] = useState<SmsSender | undefined>(undefined)
+  const [appSheetOpen, setAppSheetOpen] = useState(false)
+  const [editingApp, setEditingApp] = useState<NotificationApp | undefined>(undefined)
+  const [appQuery, setAppQuery] = useState('')
 
   const liveAccounts = useMemo(
     () =>
@@ -84,9 +101,13 @@ export function SmsSettingsScreen() {
       ),
     [accountsQuery.data],
   )
+  const nonCashAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((a) => !a.archived && a.type !== 'cash'),
+    [accountsQuery.data],
+  )
   const accountById = useMemo(
-    () => new Map<string, Account>(liveAccounts.map((a) => [a.id, a])),
-    [liveAccounts],
+    () => new Map<string, Account>((accountsQuery.data ?? []).map((a) => [a.id, a])),
+    [accountsQuery.data],
   )
 
   useEffect(() => {
@@ -98,6 +119,19 @@ export function SmsSettingsScreen() {
       }
     })
   }, [smsReader])
+
+  useEffect(() => {
+    if (!notificationReader?.isAvailable) return
+    const refreshNotif = () => {
+      void notificationReader.hasPermission().then(setHasNotifPermission).catch(() => {})
+    }
+    refreshNotif()
+    void notificationReader.listInstalledApps().then(setInstalledApps).catch(() => {})
+    const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
+      if (state === 'active') refreshNotif()
+    })
+    return () => sub.remove()
+  }, [notificationReader])
 
   const requestSmsPermission = async () => {
     if (!smsReader) return
@@ -186,14 +220,84 @@ export function SmsSettingsScreen() {
     setSheetOpen(false)
   })
 
+  const appForm = useZodForm(notificationAppFormSchema, {
+    packageName: '',
+    appName: '',
+    accountId: nonCashAccounts[0]?.id ?? '',
+    label: '',
+  })
+
+  const watchedAppAccountId = appForm.watch('accountId')
+  const selectedAppAccount = accountById.get(watchedAppAccountId)
+  const appSuggestion = useMemo(
+    () =>
+      suggestNotificationAppForAccount({
+        accountName: selectedAppAccount?.name ?? '',
+        installedApps,
+      }),
+    [selectedAppAccount?.name, installedApps],
+  )
+
+  const filteredApps = useMemo(() => {
+    const q = appQuery.trim().toLowerCase()
+    const base = appSuggestion.sortedApps
+    if (!q) return base.slice(0, 30)
+    return base
+      .filter(
+        (a) =>
+          a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q),
+      )
+      .slice(0, 30)
+  }, [appQuery, appSuggestion.sortedApps])
+
+  const openAddAppSheet = () => {
+    setEditingApp(undefined)
+    setAppQuery('')
+    const firstAcct = nonCashAccounts[0]
+    const initial = suggestNotificationAppForAccount({
+      accountName: firstAcct?.name ?? '',
+      installedApps,
+    })
+    appForm.reset({
+      packageName: initial.defaultApp?.packageName ?? '',
+      appName: initial.defaultApp?.appName ?? '',
+      accountId: firstAcct?.id ?? '',
+      label: '',
+    })
+    setAppSheetOpen(true)
+  }
+
+  const openEditAppSheet = (app: NotificationApp) => {
+    setEditingApp(app)
+    setAppQuery('')
+    appForm.reset({
+      packageName: app.packageName,
+      appName: app.appName,
+      accountId: app.accountId,
+      label: app.label ?? '',
+    })
+    setAppSheetOpen(true)
+  }
+
+  const handleSaveApp = appForm.handleSubmit(async (values) => {
+    await upsertApp.mutateAsync({
+      existing: editingApp,
+      packageName: values.packageName,
+      appName: values.appName,
+      accountId: values.accountId,
+      label: values.label || null,
+    })
+    setAppSheetOpen(false)
+  })
+
   if (!isAndroid) {
     return (
       <Screen className="gap-6">
-        <ScreenHeader title="Transactional SMS" onBack={() => router.back(ROUTES.settings)} />
+        <ScreenHeader title="Auto-read transactions" onBack={() => router.back(ROUTES.settings)} />
         <View className="bg-card border-border gap-2 rounded-lg border p-4">
           <Text className="font-medium">Android only</Text>
           <Text className="text-muted-foreground text-sm">
-            Reading bank and bKash SMS is available on the Spendy Android app.
+            Reading bank SMS and app notifications is available on the Spendy Android app.
           </Text>
         </View>
       </Screen>
@@ -201,17 +305,18 @@ export function SmsSettingsScreen() {
   }
 
   const senders = sendersQuery.data ?? []
+  const apps = appsQuery.data ?? []
 
   return (
     <Screen className="gap-6">
-      <ScreenHeader title="Transactional SMS" onBack={() => router.back(ROUTES.settings)} />
+      <ScreenHeader title="Auto-read transactions" onBack={() => router.back(ROUTES.settings)} />
 
-      {!smsReader?.isAvailable ? (
+      {!smsReader?.isAvailable && !notificationReader?.isAvailable ? (
         <View className="bg-secondary/70 border-border gap-1.5 rounded-lg border p-4">
           <Text className="font-medium">App update required</Text>
           <Text className="text-muted-foreground text-sm">
-            This Android build doesn&apos;t include the native SMS reader yet. Install the latest
-            APK build to scan SMS automatically.
+            This Android build doesn&apos;t include the native SMS or notification reader yet.
+            Install the latest APK build to scan automatically.
           </Text>
         </View>
       ) : null}
@@ -315,6 +420,70 @@ export function SmsSettingsScreen() {
                       </View>
                     }
                     onPress={() => openEditSheet(sender)}
+                  />
+                )
+              })}
+            </View>
+          )}
+        </View>
+      ) : null}
+
+      {smsMode !== 'off' ? (
+        <View className="gap-3">
+          {notificationReader?.isAvailable && hasNotifPermission === false ? (
+            <View className="bg-card border-border gap-3 rounded-lg border p-4">
+              <View className="gap-1">
+                <Text className="font-medium">Allow notification access</Text>
+                <Text className="text-muted-foreground text-sm">
+                  Spendy only captures notifications from the apps you link below. All other
+                  notifications are ignored.
+                </Text>
+              </View>
+              <Button onPress={() => void notificationReader.openPermissionSettings()}>
+                <Text>Open notification access</Text>
+              </Button>
+            </View>
+          ) : null}
+
+          <View className="flex-row items-center justify-between">
+            <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+              Watched apps ({apps.length})
+            </Text>
+            <Button size="sm" onPress={openAddAppSheet}>
+              <Text>Add app</Text>
+            </Button>
+          </View>
+
+          {apps.length === 0 ? (
+            <View className="bg-card border-border gap-2 rounded-lg border p-4">
+              <Text className="font-medium">No apps linked yet</Text>
+              <Text className="text-muted-foreground text-sm">
+                Link an app like RedotPay to a Spendy account to auto-read its push notifications.
+              </Text>
+            </View>
+          ) : (
+            <View className="gap-2.5">
+              {apps.map((app) => {
+                const account = accountById.get(app.accountId)
+                const subtitle = account
+                  ? `${account.name} (${account.asset})${app.label ? ` · ${app.label}` : ''}`
+                  : app.label ?? app.packageName
+                return (
+                  <ListRow
+                    key={app.id}
+                    title={app.appName}
+                    subtitle={subtitle}
+                    leading={
+                      <AccountMark icon={account?.icon ?? 'bell'} color={account?.color} />
+                    }
+                    trailing={
+                      <Switch
+                        checked={app.enabled}
+                        onCheckedChange={(val) => toggleApp.mutate({ app, enabled: val })}
+                        aria-label={`Toggle ${app.appName}`}
+                      />
+                    }
+                    onPress={() => openEditAppSheet(app)}
                   />
                 )
               })}
@@ -448,6 +617,144 @@ export function SmsSettingsScreen() {
               className="flex-1"
               loading={upsertSender.isPending}
               onPress={() => void handleSaveSender()}
+            >
+              <Text>Save</Text>
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        open={appSheetOpen}
+        onClose={() => {
+          if (!upsertApp.isPending) setAppSheetOpen(false)
+        }}
+        label={editingApp ? 'Edit watched app' : 'Add watched app'}
+      >
+        <View className="gap-4">
+          <Text role="heading" className="text-lg font-semibold tracking-tight">
+            {editingApp ? 'Edit watched app' : 'Add watched app'}
+          </Text>
+
+          {installedApps.length > 0 ? (
+            <Field label="Installed app" error={appForm.formState.errors.packageName?.message}>
+              <View className="gap-2">
+                <Input
+                  value={appQuery}
+                  onChangeText={setAppQuery}
+                  placeholder="Search installed apps (e.g. RedotPay)"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <View className="flex-row gap-2">
+                    {filteredApps.map((app) => (
+                      <Chip
+                        key={app.packageName}
+                        label={app.appName}
+                        selected={
+                          normalizePackageName(appForm.watch('packageName')) ===
+                          normalizePackageName(app.packageName)
+                        }
+                        onPress={() => {
+                          appForm.setValue('packageName', app.packageName, { shouldValidate: true })
+                          appForm.setValue('appName', app.appName, { shouldValidate: true })
+                        }}
+                      />
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            </Field>
+          ) : (
+            <>
+              <FormInput
+                control={appForm.control}
+                name="appName"
+                label="App name"
+                placeholder="e.g. RedotPay"
+                autoFocus={!editingApp}
+              />
+              <FormInput
+                control={appForm.control}
+                name="packageName"
+                label="Android package name"
+                placeholder="e.g. com.redotpay.app"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </>
+          )}
+
+          {appForm.watch('packageName') ? (
+            <Text className="text-muted-foreground text-xs">
+              Selected: {appForm.watch('appName')} ({appForm.watch('packageName')})
+            </Text>
+          ) : null}
+
+          <Controller
+            control={appForm.control}
+            name="accountId"
+            render={({ field, fieldState }) => (
+              <Field label="Linked Spendy account" error={fieldState.error?.message}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row gap-2">
+                    {nonCashAccounts.map((acct) => (
+                      <Chip
+                        key={acct.id}
+                        label={`${acct.name} (${acct.asset})`}
+                        selected={field.value === acct.id}
+                        onPress={() => field.onChange(acct.id)}
+                      />
+                    ))}
+                  </View>
+                </ScrollView>
+              </Field>
+            )}
+          />
+
+          <FormInput
+            control={appForm.control}
+            name="label"
+            label="Label (optional)"
+            placeholder="e.g. RedotPay Card"
+          />
+
+          <Text className="text-muted-foreground text-xs">
+            Only new notifications arriving after you save this app will be read.
+          </Text>
+
+          <View className="flex-row gap-3">
+            {editingApp ? (
+              <Button
+                variant="destructive"
+                className="flex-1"
+                disabled={upsertApp.isPending || deleteApp.isPending}
+                loading={deleteApp.isPending}
+                onPress={() => {
+                  void deleteApp.mutateAsync(editingApp.id).then(() => setAppSheetOpen(false))
+                }}
+              >
+                <Text>Remove</Text>
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={upsertApp.isPending}
+                onPress={() => setAppSheetOpen(false)}
+              >
+                <Text>Cancel</Text>
+              </Button>
+            )}
+            <Button
+              className="flex-1"
+              loading={upsertApp.isPending}
+              onPress={() => void handleSaveApp()}
             >
               <Text>Save</Text>
             </Button>

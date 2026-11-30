@@ -5,6 +5,7 @@ import {
   parseAmount,
   toTypedAmount,
   type ActivityKind,
+  type EntryKind,
   type FiatCurrency,
 } from '@spendy/core'
 import {
@@ -21,7 +22,7 @@ import { ScrollView, View } from 'react-native'
 
 import type { SmsImport } from '../../data/ledger'
 import type { Account } from '../accounts/hooks'
-import type { Categories } from '../categories/hooks'
+import { useAutoCategory, type Categories } from '../categories/hooks'
 import type { ConfirmSmsInput } from './hooks'
 
 /**
@@ -47,8 +48,13 @@ export function ReviewSmsSheet({
   onDismiss: (id: string) => void
 }) {
   const liveAccounts = useMemo(
-    () => accounts.filter((a) => !a.archived && (a.asset === 'BDT' || a.asset === 'USD')),
-    [accounts],
+    () =>
+      accounts.filter(
+        (a) =>
+          !a.archived &&
+          (a.asset === 'BDT' || a.asset === 'USD' || a.id === item?.accountId),
+      ),
+    [accounts, item?.accountId],
   )
 
   const [kind, setKind] = useState<ActivityKind>('expense')
@@ -58,6 +64,8 @@ export function ReviewSmsSheet({
   const [feeText, setFeeText] = useState('')
   const [title, setTitle] = useState('')
   const [categoryId, setCategoryId] = useState<string | null>(null)
+  const [categoryMode, setCategoryMode] = useState<'initial' | 'auto' | 'manual'>('initial')
+  const [isResolvingCategory, setIsResolvingCategory] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -71,12 +79,21 @@ export function ReviewSmsSheet({
     setFeeText(item.fee > 0n ? toTypedAmount(item.fee, scale) : '')
     setTitle(item.title ?? '')
     setCategoryId(item.categoryId)
+    setCategoryMode('initial')
+    setIsResolvingCategory(false)
     setError(null)
   }, [item, liveAccounts])
 
   const selectedAccount = liveAccounts.find((a) => a.id === accountId)
   const asset: FiatCurrency = selectedAccount?.asset === 'USD' ? 'USD' : 'BDT'
   const scale = FIAT_CURRENCIES[asset].scale
+
+  const autoKind: EntryKind = kind === 'income' ? 'income' : 'expense'
+  const auto = useAutoCategory(
+    title,
+    autoKind,
+    Boolean(item) && kind !== 'transfer' && categoryMode === 'auto',
+  )
 
   const flatCategories = useMemo(() => {
     if (!categories || kind === 'transfer') return []
@@ -85,12 +102,21 @@ export function ReviewSmsSheet({
   }, [categories, kind])
 
   useEffect(() => {
+    if (kind === 'transfer' || categoryMode !== 'auto') return
+    if (!auto.isDetecting && auto.status === 'ai' && auto.categoryId) {
+      setCategoryId(auto.categoryId)
+    }
+  }, [kind, categoryMode, auto.isDetecting, auto.status, auto.categoryId])
+
+  useEffect(() => {
     if (kind === 'transfer') return
     if (categoryId && flatCategories.some((c) => c.id === categoryId)) return
     setCategoryId(flatCategories[0]?.id ?? null)
   }, [categoryId, flatCategories, kind])
 
-  const handleConfirm = () => {
+  const busy = isConfirming || isDismissing || isResolvingCategory
+
+  const handleConfirm = async () => {
     if (!item) return
     const parsedAmount = parseAmount(amountText.trim().replace(/,/g, ''), scale)
     if (!parsedAmount || parsedAmount <= 0n) {
@@ -111,7 +137,22 @@ export function ReviewSmsSheet({
       setError('Pick a different destination/source account for the transfer')
       return
     }
-    if (kind !== 'transfer' && !categoryId) {
+
+    let resolvedCategoryId = categoryId
+    if (kind !== 'transfer' && categoryMode === 'auto' && auto.isDetecting) {
+      setIsResolvingCategory(true)
+      try {
+        const picked = await auto.resolveNow(title, autoKind)
+        if (picked && flatCategories.some((c) => c.id === picked)) {
+          resolvedCategoryId = picked
+          setCategoryId(picked)
+        }
+      } finally {
+        setIsResolvingCategory(false)
+      }
+    }
+
+    if (kind !== 'transfer' && !resolvedCategoryId) {
       setError('Pick a category')
       return
     }
@@ -124,7 +165,7 @@ export function ReviewSmsSheet({
       amount: parsedAmount,
       fee: parsedFee,
       title: title.trim() || 'SMS Transaction',
-      categoryId: kind === 'transfer' ? null : categoryId,
+      categoryId: kind === 'transfer' ? null : resolvedCategoryId,
       occurredAt: item.receivedAt,
     })
   }
@@ -133,18 +174,19 @@ export function ReviewSmsSheet({
     <BottomSheet
       open={Boolean(item)}
       onClose={() => {
-        if (!isConfirming && !isDismissing) onClose()
+        if (!busy) onClose()
       }}
-      label="Review SMS transaction"
+      label="Review transaction"
     >
       {item ? (
         <View className="gap-4">
           <View className="gap-1">
             <Text role="heading" className="text-lg font-semibold tracking-tight">
-              Review SMS transaction
+              Review transaction
             </Text>
             <Text className="text-muted-foreground text-xs">
-              From {item.senderAddress} · {item.parseMethod === 'ai' ? 'Smart AI' : 'On-device'}
+              From {item.senderAddress} ({item.sourceType === 'notification' ? 'App' : 'SMS'}) ·{' '}
+              {item.parseMethod === 'ai' ? 'Smart AI' : 'On-device'}
             </Text>
           </View>
 
@@ -157,7 +199,18 @@ export function ReviewSmsSheet({
           <SegmentedControl
             options={ACTIVITY_KINDS.map((k) => ({ value: k, label: ACTIVITY_KIND_LABELS[k] }))}
             value={kind}
-            onChange={setKind}
+            onChange={(nextKind) => {
+              setKind(nextKind)
+              if (nextKind !== 'transfer' && categories) {
+                const nextList = categories.groups[nextKind].flatMap((g) => [
+                  g.parent,
+                  ...g.children,
+                ])
+                if (!categoryId || !nextList.some((c) => c.id === categoryId)) {
+                  if (title.trim().length >= 2) setCategoryMode('auto')
+                }
+              }
+            }}
           />
 
           <View className="flex-row gap-3">
@@ -186,7 +239,10 @@ export function ReviewSmsSheet({
           <Field label="Title / Note">
             <Input
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(next) => {
+                setTitle(next)
+                if (categoryMode !== 'manual') setCategoryMode('auto')
+              }}
               placeholder="e.g. Shwapno Groceries"
               maxLength={120}
             />
@@ -225,7 +281,7 @@ export function ReviewSmsSheet({
               </ScrollView>
             </Field>
           ) : (
-            <Field label="Category">
+            <Field label={categoryMode === 'auto' && auto.isDetecting ? 'Category · Detecting…' : 'Category'}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View className="flex-row gap-2">
                   {flatCategories.map((cat) => (
@@ -233,7 +289,10 @@ export function ReviewSmsSheet({
                       key={cat.id}
                       label={cat.name}
                       selected={categoryId === cat.id}
-                      onPress={() => setCategoryId(cat.id)}
+                      onPress={() => {
+                        setCategoryId(cat.id)
+                        setCategoryMode('manual')
+                      }}
                     />
                   ))}
                 </View>
@@ -247,7 +306,7 @@ export function ReviewSmsSheet({
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={isConfirming}
+              disabled={isConfirming || isResolvingCategory}
               loading={isDismissing}
               onPress={() => onDismiss(item.id)}
             >
@@ -256,8 +315,8 @@ export function ReviewSmsSheet({
             <Button
               className="flex-[2]"
               disabled={isDismissing}
-              loading={isConfirming}
-              onPress={handleConfirm}
+              loading={isConfirming || isResolvingCategory}
+              onPress={() => void handleConfirm()}
             >
               <Text>Confirm &amp; Save</Text>
             </Button>

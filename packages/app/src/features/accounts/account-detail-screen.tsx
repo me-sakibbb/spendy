@@ -10,7 +10,7 @@ import { useTransactionDetails, useTransactionRows } from '../activity/hooks'
 import { FormError } from '../auth/components'
 import { CryptoPortfolioSection } from '../crypto/components'
 import { StockPortfolioSection } from '../crypto/stock-components'
-import { AccountSmsSection } from '../sms'
+import { AccountNotificationSection, AccountSmsSection } from '../sms'
 import { useTransactionList } from '../transactions/hooks'
 import { AccountRoute } from './components'
 import { useArchiveAccount, useDeleteAccount, type AccountView } from './hooks'
@@ -95,6 +95,8 @@ function AccountDetail({ account }: { account: AccountView }) {
           <AccountSmsSection account={account} />
         </>
       )}
+
+      <AccountNotificationSection account={account} />
 
       {/* Recent transactions / trades for this account */}
       <View className="gap-3">

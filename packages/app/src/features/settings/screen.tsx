@@ -67,7 +67,9 @@ export function SettingsScreen() {
   const profile = useProfile().data
   const name = profile?.display_name
   const smsMode = (profile?.sms_parse_mode as SmsParseMode | undefined) ?? 'off'
-  const showSmsRow = Platform.OS === 'android' || Boolean(useServices().smsReader)
+  const services = useServices()
+  const showSmsRow =
+    Platform.OS === 'android' || Boolean(services.smsReader || services.notificationReader)
   const email = useSession().session?.user.email
   const isAdmin = useIsAdmin()
   const { signOut, isPending: isSigningOut } = useSignOut()
@@ -149,7 +151,7 @@ export function SettingsScreen() {
         />
         {showSmsRow ? (
           <ListRow
-            title="Transactional SMS"
+            title="Auto-read transactions"
             subtitle={SMS_MODE_SHORT[smsMode]}
             leading={<AccountMark icon="message-square" />}
             trailing={<Icon name="chevron-right" className="text-muted-foreground" />}

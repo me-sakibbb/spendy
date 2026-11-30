@@ -77,7 +77,7 @@ export async function POST(request: Request) {
   const rawBody: unknown = await request.json().catch(() => null)
   const parsed = smsParseRequestSchema.safeParse(rawBody)
   if (!parsed.success) return json({ error: 'invalid request' }, 400)
-  const { sender, body, accountName, accountAsset } = parsed.data
+  const { sender, body, accountName, accountAsset, source } = parsed.data
 
   const profile = await supabase
     .from('profiles')
@@ -96,22 +96,10 @@ export async function POST(request: Request) {
   try {
     const ledger = createSupabaseLedger(supabase)
     const keywords = noteKeywords(body)
-    const [categories, rules, recentNotesRes] = await Promise.all([
+    const [categories, rules] = await Promise.all([
       ledger.listCategories(),
       keywords.length > 0 ? ledger.findCategoryRules(keywords) : Promise.resolve([]),
-      supabase
-        .from('transactions')
-        .select('note')
-        .is('deleted_at', null)
-        .in('kind', ['expense', 'income', 'transfer_out'])
-        .not('note', 'is', null)
-        .order('occurred_at', { ascending: false })
-        .limit(60),
     ])
-
-    const recentTitles = (recentNotesRes.data ?? [])
-      .map((r) => r.note)
-      .filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
 
     const prompt = smsParsePrompt({
       sender,
@@ -120,11 +108,11 @@ export async function POST(request: Request) {
       accountAsset,
       categories,
       rules,
-      recentTitles,
+      source,
     })
 
     const quota = await supabase.rpc('use_ai_quota', {
-      p_kind: 'sms_parse',
+      p_kind: 'parse',
       p_daily_limit: DAILY_LIMIT,
     })
     if (quota.error) throw quota.error
@@ -165,6 +153,7 @@ export async function POST(request: Request) {
     await captureServerEvent(userId, 'ai_sms_parsed', {
       is_transactional: result.isTransactional,
       transaction_kind: result.isTransactional ? result.kind : 'none',
+      source: source ?? 'sms',
     })
     logPostHogInfo('SMS parsed by AI', {
       provider: 'groq',

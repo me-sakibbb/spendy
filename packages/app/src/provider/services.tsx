@@ -50,6 +50,33 @@ export type SmsReader = {
   hashSms: (input: string) => Promise<string>
 }
 
+/** One launchable Android app installed on the device (Android only, F51). */
+export type InstalledApp = {
+  packageName: string
+  appName: string
+}
+
+/** One notification captured by SpendyNotificationListenerService (Android only, F51). */
+export type DeviceAppNotification = {
+  id: string
+  packageName: string
+  title: string
+  body: string
+  /** Epoch milliseconds when the notification was posted. */
+  postedAt: number
+}
+
+/** Android NotificationListenerService bridge (F51). Absent on web. */
+export type NotificationReader = {
+  isAvailable: boolean
+  hasPermission: () => Promise<boolean>
+  openPermissionSettings: () => Promise<boolean>
+  setWatchedPackages: (packages: string[]) => Promise<void>
+  listInstalledApps: () => Promise<InstalledApp[]>
+  readQueuedNotifications: (sinceMs: number, limit?: number) => Promise<DeviceAppNotification[]>
+  hashNotification: (input: string) => Promise<string>
+}
+
 /** Privacy-safe product analytics (PostHog). Never pass amounts, balances, or transaction notes. */
 export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>
 
@@ -76,6 +103,8 @@ export type PlatformServices = {
   readPhoneContacts?: () => Promise<PhoneContact[]>
   /** Reads transactional SMS from the Android inbox (Android only, F51). */
   smsReader?: SmsReader
+  /** Reads transactional app notifications on Android (Android only, F51). */
+  notificationReader?: NotificationReader
   /** Downloads (web) or opens the share sheet (Android) for an exported file (F30). */
   exportFile?: (filename: string, content: string, mimeType: string) => Promise<void>
   /** Product analytics (PostHog). Optional; falls back to no-ops. */

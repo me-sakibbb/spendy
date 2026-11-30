@@ -155,10 +155,13 @@ export { useAnalytics, useHaptics, useLedger, useServices, useSupabase } from '.
 export type {
   Analytics,
   AnalyticsProperties,
+  DeviceAppNotification,
   DeviceSmsMessage,
   DeviceStorage,
   GoogleSignInResult,
   Haptics,
+  InstalledApp,
+  NotificationReader,
   PhoneContact,
   PlatformServices,
   SmsReader,

@@ -52,7 +52,7 @@ export function PendingSmsSection({
   return (
     <View className="gap-1">
       <SectionHeader
-        title={`Pending SMS (${items.length})`}
+        title={`Pending transactions (${items.length})`}
         actionLabel={isScanning ? 'Scanning…' : 'Scan'}
         onAction={onScan}
       />
@@ -66,10 +66,12 @@ export function PendingSmsSection({
           const category = item.categoryId ? categoriesById.get(item.categoryId) : undefined
           const isIncome = item.kind === 'income'
           const isTransfer = item.kind === 'transfer'
+          const isNotif = item.sourceType === 'notification'
           const timeLabel = formatShortTime(item.receivedAt)
 
+          const sourceLabel = isNotif ? `${item.senderAddress} (App)` : item.senderAddress
           const subtitleParts = [
-            item.senderAddress,
+            sourceLabel,
             account?.name,
             isTransfer ? 'Transfer' : category?.name,
             timeLabel,
@@ -81,7 +83,7 @@ export function PendingSmsSection({
             <PressableScale
               key={item.id}
               role="button"
-              aria-label={`Review SMS transaction ${item.title ?? item.senderAddress}`}
+              aria-label={`Review transaction ${item.title ?? item.senderAddress}`}
               onPress={() => onReview(item)}
             >
               <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3">
@@ -89,7 +91,7 @@ export function PendingSmsSection({
                   icon={
                     isTransfer
                       ? 'arrow-left-right'
-                      : category?.icon ?? account?.icon ?? 'message-square'
+                      : category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square')
                   }
                   color={category?.color ?? account?.color}
                 />

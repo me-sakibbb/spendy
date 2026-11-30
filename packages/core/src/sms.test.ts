@@ -3,12 +3,16 @@ import { describe, expect, it } from 'vitest'
 import type { CategoryCandidate } from './categorize'
 import {
   isLikelyOtpOrNonTransactional,
+  normalizePackageName,
   normalizeSmsSender,
+  notificationDedupeInput,
   parseSmsAiOutput,
   parseSmsRegex,
   smsDedupeInput,
   smsParsePrompt,
+  smsParseRequestSchema,
   smsSenderMatches,
+  suggestNotificationAppForAccount,
   suggestSmsSenderForAccount,
 } from './sms'
 
@@ -156,6 +160,31 @@ describe('parseSmsRegex', () => {
     }
   })
 
+  it('strips dates and card tails from BD bank POS titles and ignores generic account pronouns', () => {
+    const pos = parseSmsRegex({
+      sender: 'BRAC-BANK',
+      body: 'TK 530.00 transacted at TABAQ COFFEE DHANMONDI on 27-11-26 @04:29 PM using card#***8632. Balance TK 2,17,876.39. BRAC Bank.',
+      defaultAsset: 'BDT',
+    })
+    expect(pos.isTransactional).toBe(true)
+    if (pos.isTransactional) {
+      expect(pos.kind).toBe('expense')
+      expect(pos.amount).toBe(53000n)
+      expect(pos.title).toBe('TABAQ COFFEE DHANMONDI')
+    }
+
+    const npsb = parseSmsRegex({
+      sender: 'BRAC-BANK',
+      body: 'Tk 60,010.00 (incl. charges) has been debited from your BBL A/C: 1**0001 to A/C: 1**6310 for NPSB transfer. Available balance: Tk. 219,501.39.',
+      defaultAsset: 'BDT',
+    })
+    expect(npsb.isTransactional).toBe(true)
+    if (npsb.isTransactional) {
+      expect(npsb.kind).toBe('transfer')
+      expect(npsb.title).toBe('BRAC-BANK Cash Out')
+    }
+  })
+
   it('ignores OTP and declined SMS', () => {
     expect(
       parseSmsRegex({
@@ -229,17 +258,21 @@ describe('smsParsePrompt & parseSmsAiOutput', () => {
     expect(parseSmsAiOutput('not json', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT')).toBeNull()
   })
 
-  it('includes deduplicated userTitleStyleExamples when recentTitles are provided', () => {
+  it('instructs two-step title-then-category generation without sending past transaction history', () => {
     const prompt = smsParsePrompt({
       sender: 'BRAC-BANK',
-      body: 'A/C Dr. BDT 540.00 at BEST FRIED CHICKEN.',
+      body: 'TK 530.00 transacted at TABAQ COFFEE DHANMONDI on 27-11-26 @04:29 PM using card#***8632.',
       accountName: 'BRAC Bank',
       accountAsset: 'BDT',
       categories: SAMPLE_CATEGORIES,
-      recentTitles: ['BFC', '  bfc  ', 'Cha & snacks', ''],
     })
-    const userPayload = JSON.parse(prompt.user) as { userTitleStyleExamples?: string[] }
-    expect(userPayload.userTitleStyleExamples).toEqual(['BFC', 'Cha & snacks'])
+    const payload = JSON.parse(prompt.user) as Record<string, unknown>
+    expect(payload.userTitleStyleExamples).toBeUndefined()
+    expect(payload.mealForRestaurant).toBeUndefined()
+    expect(prompt.system).toContain('"reasoning"')
+    expect(prompt.system).toContain('"title"')
+    expect(prompt.system).toContain('"categoryId"')
+    expect(prompt.system).toContain('Coffee at')
   })
 })
 
@@ -286,5 +319,80 @@ describe('suggestSmsSenderForAccount', () => {
     expect(bankEmptyInbox.defaultSender).toBeNull()
     expect(bankEmptyInbox.askFromList).toBe(true)
     expect(bankEmptyInbox.suggestions[0]).toBe('BRAC BANK')
+  })
+})
+
+describe('App notification helpers & RedotPay parsing', () => {
+  it('normalizes package names and builds deterministic notification dedupe input', () => {
+    expect(normalizePackageName('  Com.RedotPay.App  ')).toBe('com.redotpay.app')
+    expect(
+      notificationDedupeInput('Com.RedotPay.App', 1732500000123.4, '  Paid   $15.99  '),
+    ).toBe('notif|com.redotpay.app|1732500000123|Paid $15.99')
+  })
+
+  it('suggests matching installed apps for an account', () => {
+    const res = suggestNotificationAppForAccount({
+      accountName: 'RedotPay USD',
+      installedApps: [
+        { packageName: 'com.bkash.customerapp', appName: 'bKash' },
+        { packageName: 'com.redotpay.app', appName: 'RedotPay' },
+        { packageName: 'com.binance.dev', appName: 'Binance' },
+      ],
+    })
+    expect(res.defaultApp?.packageName).toBe('com.redotpay.app')
+    expect(res.sortedApps[0]?.packageName).toBe('com.redotpay.app')
+  })
+
+  it('parses RedotPay USD/USDT push notifications and ignores declined/OTP alerts', () => {
+    const res = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Payment Successful: You spent $45.00 USD at Starbucks (Card ending 8832). Deducted: 45.00 USDT.',
+      defaultAsset: 'USD',
+    })
+    expect(res.isTransactional).toBe(true)
+    if (res.isTransactional) {
+      expect(res.kind).toBe('expense')
+      expect(res.asset).toBe('USD')
+      expect(res.amount).toBe(4500n)
+    }
+
+    const usdtOnly = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Card Payment: Deducted 19.99 USDT at OpenAI.',
+      defaultAsset: 'USD',
+    })
+    expect(usdtOnly.isTransactional).toBe(true)
+    if (usdtOnly.isTransactional) {
+      expect(usdtOnly.asset).toBe('USD')
+      expect(usdtOnly.amount).toBe(1999n)
+    }
+
+    const declined = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Payment declined: $20.00 USD at Uber due to insufficient balance.',
+      defaultAsset: 'USD',
+    })
+    expect(declined).toEqual({ isTransactional: false })
+  })
+
+  it('accepts notification source in smsParseRequestSchema and smsParsePrompt', () => {
+    const parsed = smsParseRequestSchema.safeParse({
+      sender: 'RedotPay',
+      body: 'Paid $12.50 at Spotify',
+      accountName: 'RedotPay',
+      accountAsset: 'USD',
+      source: 'notification',
+    })
+    expect(parsed.success).toBe(true)
+
+    const prompt = smsParsePrompt({
+      sender: 'RedotPay',
+      body: 'Paid $12.50 at Spotify',
+      accountName: 'RedotPay',
+      accountAsset: 'USD',
+      categories: SAMPLE_CATEGORIES,
+      source: 'notification',
+    })
+    expect(JSON.parse(prompt.user).source).toBe('notification')
   })
 })

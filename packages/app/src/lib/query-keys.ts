@@ -74,7 +74,8 @@ export const queryKeys = {
     ['split-expenses', userId, 'detail', id] as const,
   /** Recurring bills & income (F10). */
   recurringRules: (userId: string | undefined) => ['recurring-rules', userId] as const,
-  /** Transactional SMS reading (F51). */
+  /** Transactional SMS & app notification reading (F51). */
   smsSenders: (userId: string | undefined) => ['sms-senders', userId] as const,
+  notificationApps: (userId: string | undefined) => ['notification-apps', userId] as const,
   smsImportsPending: (userId: string | undefined) => ['sms-imports', userId, 'pending'] as const,
 }

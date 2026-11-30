@@ -14,6 +14,7 @@ import type {
   RecurringFreq,
   RecurringIntervalUnit,
   RecurringMode,
+  SmsImportSourceType,
   SmsImportStatus,
   SmsParseMethod,
   SmsTransferDirection,
@@ -456,11 +457,15 @@ export type LedgerRepository = {
   /** Skips the current due occurrence and advances next_due_date without logging (F10). */
   skipRecurringOccurrence(ruleId: string, updatedAt: string): Promise<boolean>
 
-  // Transactional SMS reading (F51)
+  // Transactional SMS & app notification reading (F51)
   listSmsSenders(): Promise<SmsSender[]>
   upsertSmsSender(draft: SmsSenderDraft): Promise<void>
   deleteSmsSender(id: string, updatedAt: string): Promise<void>
   updateSmsSenderWatermark(id: string, watermarkMs: number, updatedAt: string): Promise<void>
+  listNotificationApps(): Promise<NotificationApp[]>
+  upsertNotificationApp(draft: NotificationAppDraft): Promise<void>
+  deleteNotificationApp(id: string, updatedAt: string): Promise<void>
+  updateNotificationAppWatermark(id: string, watermarkMs: number, updatedAt: string): Promise<void>
   listPendingSmsImports(): Promise<SmsImport[]>
   findExistingSmsHashes(hashes: string[]): Promise<string[]>
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
@@ -579,10 +584,36 @@ export type SmsSenderDraft = {
   updatedAt: string
 }
 
-/** Parsed or ignored SMS entry in the review queue / dedupe log (F51). */
+/** Configured Android app package mapped to a Spendy account for notification reading (F51). */
+export type NotificationApp = {
+  id: string
+  packageName: string
+  appName: string
+  accountId: string
+  label: string | null
+  enabled: boolean
+  watermarkMs: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type NotificationAppDraft = {
+  id: string
+  packageName: string
+  appName: string
+  accountId: string
+  label: string | null
+  enabled: boolean
+  watermarkMs: number
+  updatedAt: string
+}
+
+/** Parsed or ignored SMS / notification entry in the review queue / dedupe log (F51). */
 export type SmsImport = {
   id: string
+  sourceType: SmsImportSourceType
   senderId: string | null
+  notificationAppId: string | null
   senderAddress: string
   smsHash: string
   androidSmsId: string | null
@@ -605,7 +636,9 @@ export type SmsImport = {
 
 export type SmsImportDraft = {
   id: string
+  sourceType: SmsImportSourceType
   senderId: string | null
+  notificationAppId: string | null
   senderAddress: string
   smsHash: string
   androidSmsId: string | null

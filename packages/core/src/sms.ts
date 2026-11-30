@@ -15,7 +15,10 @@ export const SMS_OVERLAP_MS = 60_000
 export const MAX_SMS_SENDER_LENGTH = 60
 export const MAX_SMS_BODY_LENGTH = 1000
 export const MAX_SMS_TITLE_LENGTH = 120
+export const MAX_PACKAGE_NAME_LENGTH = 160
+export const MAX_APP_NAME_LENGTH = 80
 
+export type SmsImportSourceType = 'sms' | 'notification'
 export type SmsTransferDirection = 'out' | 'in'
 export type SmsImportStatus = 'pending' | 'confirmed' | 'dismissed' | 'ignored'
 export type SmsParseMethod = 'ai' | 'regex' | 'none'
@@ -54,12 +57,35 @@ export const smsSenderFormSchema = z.object({
 export type SmsSenderFormInput = z.input<typeof smsSenderFormSchema>
 export type SmsSenderFormValues = z.output<typeof smsSenderFormSchema>
 
+/** Form validation for adding/editing a watched Android app in Settings. */
+export const notificationAppFormSchema = z.object({
+  packageName: z
+    .string()
+    .trim()
+    .min(1, 'Pick an installed app')
+    .max(MAX_PACKAGE_NAME_LENGTH, `Use at most ${MAX_PACKAGE_NAME_LENGTH} characters`),
+  appName: z
+    .string()
+    .trim()
+    .min(1, 'Enter an app name')
+    .max(MAX_APP_NAME_LENGTH, `Use at most ${MAX_APP_NAME_LENGTH} characters`),
+  accountId: z.guid('Pick an account'),
+  label: z
+    .string()
+    .trim()
+    .max(MAX_SMS_SENDER_LENGTH, `Use at most ${MAX_SMS_SENDER_LENGTH} characters`),
+})
+
+export type NotificationAppFormInput = z.input<typeof notificationAppFormSchema>
+export type NotificationAppFormValues = z.output<typeof notificationAppFormSchema>
+
 /** Request payload for `POST /api/ai/parse-sms`. */
 export const smsParseRequestSchema = z.object({
   sender: z.string().trim().min(1).max(MAX_SMS_SENDER_LENGTH),
   body: z.string().trim().min(1).max(MAX_SMS_BODY_LENGTH),
   accountName: z.string().trim().min(1).max(MAX_SMS_SENDER_LENGTH),
   accountAsset: z.enum(['BDT', 'USD']),
+  source: z.enum(['sms', 'notification']).optional(),
 })
 
 export type SmsParseRequest = z.infer<typeof smsParseRequestSchema>
@@ -126,6 +152,20 @@ export function smsDedupeInput(
   body: string,
 ): string {
   return `${normalizedAddress}|${Math.trunc(receivedAtMs)}|${body.trim().replace(/\s+/g, ' ')}`
+}
+
+/** Normalizes an Android application package name (trimmed lowercase). */
+export function normalizePackageName(pkg: string): string {
+  return pkg.trim().toLowerCase()
+}
+
+/** Canonical string hashed with SHA-256 for DB-level app notification deduplication. */
+export function notificationDedupeInput(
+  packageName: string,
+  postedAtMs: number,
+  body: string,
+): string {
+  return `notif|${normalizePackageName(packageName)}|${Math.trunc(postedAtMs)}|${body.trim().replace(/\s+/g, ' ')}`
 }
 
 const KNOWN_MFS_SENDERS: { pattern: RegExp; aliases: readonly string[] }[] = [
@@ -245,10 +285,62 @@ export function suggestSmsSenderForAccount({
   return { defaultSender: null, suggestions, askFromList: true }
 }
 
+export type InstalledAppCandidate = {
+  packageName: string
+  appName: string
+}
+
+export type NotificationAppSuggestion = {
+  defaultApp: InstalledAppCandidate | null
+  sortedApps: InstalledAppCandidate[]
+}
+
+/**
+ * Ranks installed Android apps for an account by matching non-generic tokens from `accountName`
+ * against `appName` and `packageName` (e.g. a "RedotPay" account surfaces RedotPay first).
+ */
+export function suggestNotificationAppForAccount({
+  accountName,
+  installedApps,
+}: {
+  accountName: string
+  installedApps: readonly InstalledAppCandidate[]
+}): NotificationAppSuggestion {
+  const tokens = accountName
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !GENERIC_ACCOUNT_WORDS.has(t))
+
+  const scoreApp = (app: InstalledAppCandidate): number => {
+    if (tokens.length === 0) return 0
+    const nameLower = app.appName.toLowerCase()
+    const pkgLower = app.packageName.toLowerCase()
+    let score = 0
+    for (const token of tokens) {
+      if (nameLower === token) score += 10
+      else if (nameLower.includes(token)) score += 5
+      if (pkgLower.includes(token)) score += 3
+    }
+    return score
+  }
+
+  const scored = installedApps.map((app) => ({ app, score: scoreApp(app) }))
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    return a.app.appName.localeCompare(b.app.appName)
+  })
+
+  const best = scored[0]
+  return {
+    defaultApp: best && best.score > 0 ? best.app : null,
+    sortedApps: scored.map((s) => s.app),
+  }
+}
+
 const OTP_PATTERN =
   /\b(otp|one[- ]time(?:\s+password)?|verification\s+code|security\s+code|login\s+code|passcode|pin\s+is|do\s+not\s+share\s+(?:this|your)?\s*(?:otp|code|pin))\b/i
 const CURRENCY_AMOUNT_PATTERN =
-  /(?:tk\.?|bdt|৳|usd|\$)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:tk\.?|bdt|taka|usd)/i
+  /(?:tk\.?|bdt|৳|usd|usdt|usdc|\$)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:tk\.?|bdt|taka|usd|usdt|usdc)/i
 const TX_VERB_PATTERN =
   /\b(paid|payment|debited|credited|deducted|dr\.?|cr\.?|txn|transaction|received|sent|cash\s*out|cash\s*in|add\s*money|withdrawn|withdrawal|purchase|spent|transferred|transfer|trf|ibft|npsb|beftn|rtgs|pos|atm|recharge|flexiload|bill\s*pay|charged|deposited|salary|refund|cashback)\b/i
 
@@ -280,9 +372,12 @@ export function isLikelyOtpOrNonTransactional(body: string): boolean {
 function cleanMerchantTitle(raw: string): string {
   return raw
     .replace(
-      /\b(?:is\s+successful|successful|completed|fee|trxid|txnid|txn\s*id|ref|reference|available\s+limit|avl(?:\s+bal)?|current\s+balance|bal(?:ance)?|a\/c|acct?|date|time)\b.*$/i,
+      /\b(?:is\s+successful|successful|completed|fee|trxid|txnid|txn\s*id|ref|reference|available\s+limit|avl(?:\s+bal)?|current\s+balance|bal(?:ance)?|a\/c|acct?|date|time|using\s+card)\b.*$/i,
       '',
     )
+    .replace(/\bon\s+\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?.*$/i, '')
+    .trim()
+    .replace(/\bpos\b$/i, '')
     .trim()
     .replace(/[.,;:\-–]+$/g, '')
     .trim()
@@ -299,14 +394,14 @@ function extractAmountString(body: string, asset: FiatCurrency): string | null {
 
   const currencyFirst =
     asset === 'USD'
-      ? /(?:usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/i
+      ? /(?:usdt|usdc|usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/i
       : /(?:tk\.?|bdt|৳)\s*([\d,]+(?:\.\d{1,2})?)/i
   const matchFirst = withoutBalance.match(currencyFirst)
   if (matchFirst?.[1]) return matchFirst[1].replace(/,/g, '')
 
   const amountFirst =
     asset === 'USD'
-      ? /([\d,]+(?:\.\d{1,2})?)\s*(?:usd)/i
+      ? /([\d,]+(?:\.\d{1,2})?)\s*(?:usdt|usdc|usd)/i
       : /([\d,]+(?:\.\d{1,2})?)\s*(?:tk\.?|bdt|taka)/i
   const matchSecond = withoutBalance.match(amountFirst)
   if (matchSecond?.[1]) return matchSecond[1].replace(/,/g, '')
@@ -344,7 +439,8 @@ export function parseSmsRegex({
     return { isTransactional: false }
   }
 
-  const hasUsd = /\bUSD\b|\$/i.test(trimmed) && !/\bBDT\b|\bTk\.?\b|৳/i.test(trimmed)
+  const hasUsd =
+    /(?:\bUSD\b|\bUSDT\b|\bUSDC\b|\$)/i.test(trimmed) && !/\bBDT\b|\bTk\.?\b|৳/i.test(trimmed)
   const asset: FiatCurrency = hasUsd ? 'USD' : defaultAsset === 'USD' && !/\bBDT\b|\bTk\.?\b|৳/i.test(trimmed) ? 'USD' : 'BDT'
   const scale = FIAT_CURRENCIES[asset].scale
 
@@ -391,7 +487,7 @@ export function parseSmsRegex({
     trimmed.match(/\b(?:merchant|agent|biller)\s*:?\s*([A-Za-z0-9][A-Za-z0-9 &.'_-]{1,40})/i)
   if (merchantMatch?.[1]) {
     const cleaned = cleanMerchantTitle(merchantMatch[1])
-    if (cleaned.length >= 2 && !/^(your|the|a\/c|account|bank|card)$/i.test(cleaned)) {
+    if (cleaned.length >= 2 && !/^(?:your|the|my)\b|^(?:a\/c|acct?|account|bank|card)$/i.test(cleaned)) {
       title = cleaned
     }
   }
@@ -472,24 +568,7 @@ function buildIndexedCategories(
   return { entries, indexToId, labelById }
 }
 
-const MAX_RECENT_TITLES = 25
-
-function buildTitleExamples(recentTitles: readonly string[]): string[] {
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const raw of recentTitles) {
-    const clean = raw.trim().replace(/\s+/g, ' ').slice(0, MAX_SMS_TITLE_LENGTH)
-    if (!clean) continue
-    const key = clean.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(clean)
-    if (out.length >= MAX_RECENT_TITLES) break
-  }
-  return out
-}
-
-/** Builds the system + user prompt for Groq SMS transaction extraction & categorization (F51). */
+/** Builds the system + user prompt for Groq SMS/notification transaction extraction & categorization (F51). */
 export function smsParsePrompt({
   sender,
   body,
@@ -497,7 +576,7 @@ export function smsParsePrompt({
   accountAsset,
   categories,
   rules = [],
-  recentTitles = [],
+  source = 'sms',
 }: {
   sender: string
   body: string
@@ -505,7 +584,7 @@ export function smsParsePrompt({
   accountAsset: FiatCurrency
   categories: readonly CategoryCandidate[]
   rules?: readonly CategoryRule[]
-  recentTitles?: readonly string[]
+  source?: SmsImportSourceType
 }): SmsParsePrompt {
   const expense = buildIndexedCategories(categories, 'expense')
   const income = buildIndexedCategories(categories, 'income')
@@ -520,23 +599,33 @@ export function smsParsePrompt({
       times: r.hits,
     }))
 
-  const titleExamples = buildTitleExamples(recentTitles)
-
   const system = [
     'You are Spendy, a personal finance app used in Bangladesh.',
-    'Extract structured transaction data from a single bank, card, or MFS (bKash, Nagad, Rocket, Upay) SMS.',
+    'Extract structured transaction data from a single bank, card, MFS (bKash, Nagad, Rocket, Upay), or crypto-card (e.g. RedotPay) SMS or app push notification.',
     'Ignore OTPs, verification codes, promotional offers, failed/declined alerts, and balance-only inquiries by returning {"isTransactional":false}.',
-    'For real transactions, classify kind as "expense" (payment, purchase, send money, mobile recharge, bill pay), "income" (salary, received money, refund, cashback, interest), or "transfer" (ATM withdrawal, cash out to cash, add money from bank/card, inter-account bank/card transfer).',
-    'When kind is "transfer", set transferDirection to "out" (money leaving this account) or "in" (money entering this account). Otherwise omit it or set null.',
-    'Extract amount as a plain positive decimal string (e.g. "1250.50") excluding any fee if listed separately, and fee as a plain decimal string (e.g. "18.50" or "0").',
-    'Set currency to "BDT" or "USD" (defaulting to the account asset if unclear).',
-    'Write a natural, human-friendly 1-5 word title — NEVER copy rigid ALL-CAPS POS/bank codes or suffixes like "BEST FRIED CHICKEN", "POS TXN UNIMART LTD", TrxID, or remaining balance.',
-    'If userTitleStyleExamples are provided, match the user’s personal naming style (casing, brevity, wording, English/Banglish phrasing) as closely as you can infer, and reuse a matching title when the SMS clearly refers to the same merchant or purpose.',
-    'For "expense", pick the best categoryId from expenseCategories (preferring specific subcategories when clear). For "income", pick from incomeCategories. For "transfer", set categoryId to null.',
-    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer","transferDirection":"out"|"in"|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","title":"...","categoryId":number|null}.',
-  ].join(' ')
+    'For real transactions:',
+    '- Classify kind: "expense" (payment, purchase, send money, mobile recharge, bill pay), "income" (salary, received money, refund, cashback, interest), or "transfer" (ATM withdrawal, cash out to cash, add money from bank/card, inter-account bank/card transfer).',
+    '- When kind is "transfer", set transferDirection to "out" (leaving this account) or "in" (entering this account); otherwise null.',
+    '- Extract amount as a plain positive decimal string (excluding any fee if listed separately) and fee as a plain decimal string ("0" if none).',
+    '- Set currency to "BDT" or "USD" (treat USDT/USDC deductions on USD cards as "USD", defaulting to accountAsset if unclear).',
+    'Then follow these 3 steps in order in your JSON:',
+    '1. "reasoning" (1 short sentence): First identify what the merchant/place actually is (coffee shop/cafe, restaurant/fast food, supermarket, pharmacy, retail/clothing, ride-hailing, subscription, transfer, bill/recharge) using your knowledge of Bangladesh and global brands and the message text, and note the exact timestamp and which meal period it falls in if it is a restaurant.',
+    '2. "title" (2-4 words, natural sentence case; capitalize first word and proper nouns/acronyms; lowercase connectors like at, from, and, for, to):',
+    '   - Preserve exact merchant spelling (e.g. "Chillox", not "Chillax"), use well-known local short names/acronyms (e.g. "BEST FRIED CHICKEN" -> "BFC", "TABAQ COFFEE" -> "Tabaq", "STAR KABAB & RESTAURANT" -> "Star Kabab"), and NEVER copy raw ALL-CAPS POS/bank text, area/city/country names, legal/POS suffixes (POS, TXN, LTD, LIMITED, PVT, RESTAURANT, COFFEE, truncated codes like "(BF"), card/account numbers, dates, times, TrxID, or balances.',
+    '   - Coffee shops / cafes (e.g. Tabaq Coffee, North End, Gloria Jean\'s, any Coffee/Cafe): ALWAYS "Coffee at <Short Place>" (never "Snacks").',
+    '   - Restaurants / fast food (e.g. BFC, Chillox, Alfresco, Sultan\'s Dine, Star Kabab): "<Meal> at <Short Place>" using the exact message time: 7:00 AM-10:30 AM -> "Breakfast", 10:30 AM-12:00 PM -> "Brunch", 12:00 PM-4:30 PM -> "Lunch", 4:30 PM-7:00 PM -> "Snacks", 7:00 PM-11:30 PM -> "Dinner" (fallback "Food at <Short Place>" only if no time is in the message).',
+    '   - Supermarkets / grocery stores: "Groceries from <Short Store>".',
+    '   - Pharmacies: "Medicine from <Short Pharmacy>".',
+    '   - Retail / clothing stores: "Shopping from <Short Store>".',
+    '   - Digital / recurring subscriptions: "<Service> Subscription".',
+    '   - Ride-hailing: "<Service> ride".',
+    '   - Transfers, bills, recharges, income: concise plain purpose (e.g. "Bank transfer", "bKash cash out", "GP recharge", "DESCO bill", "Salary", "Cashback").',
+    '3. "categoryId": Using your reasoning, the title you just wrote, the message details, and pastUserPreferences, pick the best categoryId from expenseCategories (for "expense") or incomeCategories (for "income"), preferring specific subcategories when clear (e.g. restaurants/fast food/cafes -> Restaurants, supermarkets -> Groceries). For "transfer", set categoryId to null.',
+    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer","transferDirection":"out"|"in"|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","reasoning":"...","title":"...","categoryId":number|null}.',
+  ].join('\n')
 
   const user = JSON.stringify({
+    source,
     sender: sender.trim(),
     accountName: accountName.trim(),
     accountAsset,
@@ -544,7 +633,6 @@ export function smsParsePrompt({
     expenseCategories: expense.entries,
     incomeCategories: income.entries,
     ...(hints.length > 0 ? { pastUserPreferences: hints } : {}),
-    ...(titleExamples.length > 0 ? { userTitleStyleExamples: titleExamples } : {}),
   })
 
   return {

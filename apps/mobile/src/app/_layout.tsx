@@ -24,6 +24,7 @@ import { readPhoneContacts } from '../lib/contacts'
 import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
+import { notificationReader } from '../lib/notifications'
 import { smsReader } from '../lib/sms'
 import { supabase } from '../lib/supabase'
 
@@ -102,6 +103,7 @@ export default function RootLayout() {
       haptics={haptics}
       readPhoneContacts={readPhoneContacts}
       smsReader={smsReader}
+      notificationReader={notificationReader}
       exportFile={exportFile}
       analytics={mobileAnalytics}
       apiUrl={process.env.EXPO_PUBLIC_API_URL}

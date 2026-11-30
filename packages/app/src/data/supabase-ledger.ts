@@ -16,6 +16,7 @@ import {
   type RecurringFreq,
   type RecurringIntervalUnit,
   type RecurringMode,
+  type SmsImportSourceType,
   type SmsImportStatus,
   type SmsParseMethod,
   type SmsTransferDirection,
@@ -1081,11 +1082,67 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
     },
 
+    async listNotificationApps() {
+      const { data, error } = await supabase
+        .from('notification_apps')
+        .select(
+          'id, package_name, app_name, account_id, label, enabled, watermark_ms, created_at, updated_at',
+        )
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        packageName: row.package_name,
+        appName: row.app_name,
+        accountId: row.account_id,
+        label: row.label,
+        enabled: row.enabled,
+        watermarkMs: Number(row.watermark_ms),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async upsertNotificationApp(draft) {
+      const { error } = await supabase.from('notification_apps').upsert(
+        {
+          id: draft.id,
+          package_name: draft.packageName,
+          app_name: draft.appName,
+          account_id: draft.accountId,
+          label: draft.label,
+          enabled: draft.enabled,
+          watermark_ms: draft.watermarkMs,
+          updated_at: draft.updatedAt,
+          deleted_at: null,
+        },
+        { onConflict: 'id' },
+      )
+      if (error) throw error
+    },
+
+    async deleteNotificationApp(id, updatedAt) {
+      const { error } = await supabase
+        .from('notification_apps')
+        .update({ deleted_at: updatedAt, updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
+    async updateNotificationAppWatermark(id, watermarkMs, updatedAt) {
+      const { error } = await supabase
+        .from('notification_apps')
+        .update({ watermark_ms: watermarkMs, updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
     async listPendingSmsImports() {
       const { data, error } = await supabase
         .from('sms_imports')
         .select(
-          'id, sender_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, parse_method, transaction_id, updated_at',
+          'id, source_type, sender_id, notification_app_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, parse_method, transaction_id, updated_at',
         )
         .eq('status', 'pending')
         .is('deleted_at', null)
@@ -1094,7 +1151,9 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
       return (data ?? []).map((row) => ({
         id: row.id,
+        sourceType: (row.source_type as SmsImportSourceType) ?? 'sms',
         senderId: row.sender_id,
+        notificationAppId: row.notification_app_id,
         senderAddress: row.sender_address,
         smsHash: row.sms_hash,
         androidSmsId: row.android_sms_id,
@@ -1130,7 +1189,9 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (drafts.length === 0) return
       const rows = drafts.map((d) => ({
         id: d.id,
+        source_type: d.sourceType,
         sender_id: d.senderId,
+        notification_app_id: d.notificationAppId,
         sender_address: d.senderAddress,
         sms_hash: d.smsHash,
         android_sms_id: d.androidSmsId,

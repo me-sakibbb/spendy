@@ -1,8 +1,10 @@
 import {
   fallbackCategory,
   isLikelyOtpOrNonTransactional,
+  normalizePackageName,
   normalizeSmsSender,
   noteKeywords,
+  notificationDedupeInput,
   parseSmsRegex,
   SMS_OVERLAP_MS,
   smsDedupeInput,
@@ -12,6 +14,7 @@ import {
   type EntryKind,
   type FiatCurrency,
   type ParsedSmsTransaction,
+  type SmsImportSourceType,
   type SmsParseMode,
   type SmsParseResponse,
 } from '@spendy/core'
@@ -19,7 +22,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, type AppStateStatus } from 'react-native'
 
-import type { SmsImport, SmsImportDraft, SmsSender, SmsSenderDraft } from '../../data/ledger'
+import type {
+  NotificationApp,
+  NotificationAppDraft,
+  SmsImport,
+  SmsImportDraft,
+  SmsSender,
+  SmsSenderDraft,
+} from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
@@ -120,6 +130,97 @@ export function useDeleteSmsSender() {
   })
 }
 
+export function useNotificationApps() {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.notificationApps(userId),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listNotificationApps(),
+  })
+}
+
+export function useUpsertNotificationApp() {
+  const ledger = useLedger()
+  const { randomBytes } = useServices()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const toast = useToast()
+
+  return useMutation({
+    mutationFn: async (input: {
+      existing?: NotificationApp
+      packageName: string
+      appName: string
+      accountId: string
+      label: string | null
+      enabled?: boolean
+    }) => {
+      const nowMs = Date.now()
+      const nowIso = new Date(nowMs).toISOString()
+      const draft: NotificationAppDraft = {
+        id: input.existing?.id ?? uuidv7(randomBytes(10)),
+        packageName: normalizePackageName(input.packageName),
+        appName: input.appName.trim(),
+        accountId: input.accountId,
+        label: input.label?.trim() || null,
+        enabled: input.enabled ?? input.existing?.enabled ?? true,
+        // Initialize watermark to now on first setup so older notifications are not imported.
+        watermarkMs: input.existing?.watermarkMs ?? nowMs,
+        updatedAt: nowIso,
+      }
+      await ledger.upsertNotificationApp(draft)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
+    },
+    onError: (err) => toast.show({ message: errorMessage(err) }),
+  })
+}
+
+export function useToggleNotificationApp() {
+  const ledger = useLedger()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const toast = useToast()
+
+  return useMutation({
+    mutationFn: async ({ app, enabled }: { app: NotificationApp; enabled: boolean }) => {
+      const nowMs = Date.now()
+      await ledger.upsertNotificationApp({
+        id: app.id,
+        packageName: app.packageName,
+        appName: app.appName,
+        accountId: app.accountId,
+        label: app.label,
+        enabled,
+        watermarkMs: enabled ? Math.max(app.watermarkMs, nowMs) : app.watermarkMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      })
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
+    },
+    onError: (err) => toast.show({ message: errorMessage(err) }),
+  })
+}
+
+export function useDeleteNotificationApp() {
+  const ledger = useLedger()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const toast = useToast()
+
+  return useMutation({
+    mutationFn: (id: string) => ledger.deleteNotificationApp(id, new Date().toISOString()),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
+    },
+    onError: (err) => toast.show({ message: errorMessage(err) }),
+  })
+}
+
 export function usePendingSmsImports() {
   const ledger = useLedger()
   const userId = useSession().session?.user.id
@@ -189,7 +290,12 @@ export function useConfirmSmsImport() {
           amount: input.amount,
           receivedAmount: input.amount,
           fee: input.fee,
-          feeNote: input.fee > 0n ? 'SMS fee' : null,
+          feeNote:
+            input.fee > 0n
+              ? input.item.sourceType === 'notification'
+                ? 'App fee'
+                : 'SMS fee'
+              : null,
           occurredAt: input.occurredAt,
           note: input.title.trim(),
           source: 'sms',
@@ -213,7 +319,9 @@ export function useConfirmSmsImport() {
         feeId: input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
         categoryId: input.categoryId,
         occurredAt: input.occurredAt,
-        note: input.title.trim() || 'SMS Transaction',
+        note:
+          input.title.trim() ||
+          (input.item.sourceType === 'notification' ? 'App Transaction' : 'SMS Transaction'),
         tags: [],
         rateToBase: null,
         source: 'sms',
@@ -250,6 +358,7 @@ async function callAiParseSms({
   body,
   accountName,
   accountAsset,
+  source = 'sms',
 }: {
   apiUrl: string
   accessToken: string
@@ -257,6 +366,7 @@ async function callAiParseSms({
   body: string
   accountName: string
   accountAsset: FiatCurrency
+  source?: SmsImportSourceType
 }): Promise<ParsedSmsTransaction | null> {
   try {
     const response = await fetch(`${apiUrl}/api/ai/parse-sms`, {
@@ -265,7 +375,7 @@ async function callAiParseSms({
         'content-type': 'application/json',
         authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ sender, body, accountName, accountAsset }),
+      body: JSON.stringify({ sender, body, accountName, accountAsset, source }),
     })
     if (!response.ok) return null
     const data = (await response.json()) as SmsParseResponse
@@ -293,11 +403,11 @@ export type ScanSummary = {
 }
 
 /**
- * Scans the Android SMS inbox for new transactional SMS from configured senders.
+ * Scans the Android SMS inbox and queued app notifications for new transactions.
  * Runs automatically on app open / foreground (when enabled) and exposes `scanNow()`.
  */
 export function useSmsScanner() {
-  const { smsReader, apiUrl, randomBytes } = useServices()
+  const { smsReader, notificationReader, apiUrl, randomBytes } = useServices()
   const ledger = useLedger()
   const queryClient = useQueryClient()
   const session = useSession().session
@@ -305,6 +415,7 @@ export function useSmsScanner() {
   const accessToken = session?.access_token
   const profile = useProfile().data
   const sendersQuery = useSmsSenders()
+  const appsQuery = useNotificationApps()
   const accountsQuery = useAccounts()
   const categoriesQuery = useCategories()
   const toast = useToast()
@@ -320,106 +431,181 @@ export function useSmsScanner() {
     () => (sendersQuery.data ?? []).filter((s) => s.enabled),
     [sendersQuery.data],
   )
+  const enabledApps = useMemo(
+    () => (appsQuery.data ?? []).filter((a) => a.enabled),
+    [appsQuery.data],
+  )
+
+  // Keep the native Android NotificationListenerService allow-list synced with enabled apps.
+  useEffect(() => {
+    if (!notificationReader?.isAvailable) return
+    const packages = smsMode === 'off' ? [] : enabledApps.map((a) => a.packageName)
+    void notificationReader.setWatchedPackages(packages).catch(() => {})
+  }, [notificationReader, smsMode, enabledApps])
 
   const runScan = useCallback(
     async (interactive: boolean) => {
-      if (!smsReader?.isAvailable || !userId || scanningRef.current) return
+      const hasAnyReader = Boolean(smsReader?.isAvailable || notificationReader?.isAvailable)
+      if (!hasAnyReader || !userId || scanningRef.current) return
       if (smsMode === 'off') {
         if (interactive) toast.show({ message: 'Turn on Smart AI or Private mode first.' })
         return
       }
-      if (enabledSenders.length === 0) {
-        if (interactive) toast.show({ message: 'Add at least one enabled SMS sender first.' })
+      if (enabledSenders.length === 0 && enabledApps.length === 0) {
+        if (interactive) {
+          toast.show({ message: 'Add an enabled SMS sender or watched app first.' })
+        }
         return
       }
 
       scanningRef.current = true
       setIsScanning(true)
       try {
-        let permitted = await smsReader.hasPermission()
-        if (!permitted && interactive) {
-          permitted = await smsReader.requestPermission()
-        }
-        if (!permitted) {
-          if (interactive) toast.show({ message: 'SMS permission is required to scan.' })
-          return
-        }
-
         const accounts = accountsQuery.data ?? []
         const categories = categoriesQuery.data?.all ?? []
         const accountById = new Map<string, Account>(accounts.map((a) => [a.id, a]))
         const defaultCashAccount = accounts.find((a) => !a.archived && a.type === 'cash') ?? null
+        const canUseAi =
+          smsMode === 'ai' && cloudAiEnabled && Boolean(accessToken) && apiUrl !== undefined
 
-        // 60-second overlap guards against delayed/out-of-order SMS timestamps.
-        const minSinceMs = Math.min(
-          ...enabledSenders.map((s) => {
-            const createdMs = Date.parse(s.createdAt) || s.watermarkMs
-            return Math.max(createdMs, s.watermarkMs - SMS_OVERLAP_MS)
-          }),
-        )
-
-        const rawMessages = await smsReader.readInboxSince(minSinceMs, 200)
-        if (rawMessages.length === 0) {
-          setLastSummary({ found: 0, ignored: 0, scannedAt: Date.now() })
-          if (interactive) toast.show({ message: 'No new SMS messages since setup.' })
-          return
-        }
-
-        // Match each SMS to its configured sender and enforce strictly new (>= sender.createdAt).
-        const matched: {
-          msg: (typeof rawMessages)[number]
-          sender: SmsSender
+        type CandidateMessage = {
+          sourceType: SmsImportSourceType
+          senderId: string | null
+          notificationAppId: string | null
+          senderAddress: string
+          accountId: string
+          androidId: string
+          receivedAtMs: number
+          body: string
           hash: string
-        }[] = []
-
-        for (const msg of rawMessages) {
-          const sender = enabledSenders.find((s) =>
-            smsSenderMatches(msg.address, s.normalizedAddress),
-          )
-          if (!sender) continue
-          const createdMs = Date.parse(sender.createdAt) || sender.watermarkMs
-          if (msg.date < createdMs) continue
-          const hash = await smsReader.hashSms(
-            smsDedupeInput(sender.normalizedAddress, msg.date, msg.body),
-          )
-          matched.push({ msg, sender, hash })
         }
 
-        if (matched.length === 0) {
+        const candidates: CandidateMessage[] = []
+        const maxDateBySender = new Map<string, number>()
+        const maxDateByApp = new Map<string, number>()
+
+        // 1. Scan SMS inbox if configured & permitted
+        if (smsReader?.isAvailable && enabledSenders.length > 0) {
+          let smsPermitted = await smsReader.hasPermission()
+          if (!smsPermitted && interactive) {
+            smsPermitted = await smsReader.requestPermission()
+          }
+          if (smsPermitted) {
+            const minSinceMs = Math.min(
+              ...enabledSenders.map((s) => {
+                const createdMs = Date.parse(s.createdAt) || s.watermarkMs
+                return Math.max(createdMs, s.watermarkMs - SMS_OVERLAP_MS)
+              }),
+            )
+            const rawMessages = await smsReader.readInboxSince(minSinceMs, 200)
+            for (const msg of rawMessages) {
+              const sender = enabledSenders.find((s) =>
+                smsSenderMatches(msg.address, s.normalizedAddress),
+              )
+              if (!sender) continue
+              const createdMs = Date.parse(sender.createdAt) || sender.watermarkMs
+              if (msg.date < createdMs) continue
+              const hash = await smsReader.hashSms(
+                smsDedupeInput(sender.normalizedAddress, msg.date, msg.body),
+              )
+              candidates.push({
+                sourceType: 'sms',
+                senderId: sender.id,
+                notificationAppId: null,
+                senderAddress: msg.address,
+                accountId: sender.accountId,
+                androidId: msg.id,
+                receivedAtMs: msg.date,
+                body: msg.body,
+                hash,
+              })
+            }
+          } else if (interactive && enabledApps.length === 0) {
+            toast.show({ message: 'SMS permission is required to scan.' })
+          }
+        }
+
+        // 2. Scan queued Android app notifications if configured & permitted
+        if (notificationReader?.isAvailable && enabledApps.length > 0) {
+          const notifPermitted = await notificationReader.hasPermission()
+          if (notifPermitted) {
+            const minSinceMs = Math.min(
+              ...enabledApps.map((a) => {
+                const createdMs = Date.parse(a.createdAt) || a.watermarkMs
+                return Math.max(createdMs, a.watermarkMs - SMS_OVERLAP_MS)
+              }),
+            )
+            const rawNotifs = await notificationReader.readQueuedNotifications(minSinceMs, 200)
+            const appByPkg = new Map<string, NotificationApp>(
+              enabledApps.map((a) => [normalizePackageName(a.packageName), a]),
+            )
+            for (const notif of rawNotifs) {
+              const app = appByPkg.get(normalizePackageName(notif.packageName))
+              if (!app) continue
+              const createdMs = Date.parse(app.createdAt) || app.watermarkMs
+              if (notif.postedAt < createdMs) continue
+              const hash = await notificationReader.hashNotification(
+                notificationDedupeInput(app.packageName, notif.postedAt, notif.body),
+              )
+              candidates.push({
+                sourceType: 'notification',
+                senderId: null,
+                notificationAppId: app.id,
+                senderAddress: app.appName,
+                accountId: app.accountId,
+                androidId: notif.id,
+                receivedAtMs: notif.postedAt,
+                body: notif.body,
+                hash,
+              })
+            }
+          } else if (interactive && enabledSenders.length === 0) {
+            toast.show({ message: 'Enable Notification Access in Settings to scan app alerts.' })
+          }
+        }
+
+        if (candidates.length === 0) {
           setLastSummary({ found: 0, ignored: 0, scannedAt: Date.now() })
-          if (interactive) toast.show({ message: 'No new SMS from your trusted senders.' })
+          if (interactive) toast.show({ message: 'No new transactions found' })
           return
         }
 
         const existingHashes = new Set(
-          await ledger.findExistingSmsHashes(matched.map((m) => m.hash)),
+          await ledger.findExistingSmsHashes(candidates.map((c) => c.hash)),
         )
-        const fresh = matched.filter((m) => !existingHashes.has(m.hash))
+        const fresh = candidates.filter((c) => !existingHashes.has(c.hash))
 
         const drafts: SmsImportDraft[] = []
-        const maxDateBySender = new Map<string, number>()
         let foundCount = 0
         let ignoredCount = 0
         const nowIso = new Date().toISOString()
 
-        for (const { msg, sender, hash } of fresh) {
-          const prevMax = maxDateBySender.get(sender.id) ?? sender.watermarkMs
-          if (msg.date > prevMax) maxDateBySender.set(sender.id, msg.date)
+        for (const item of fresh) {
+          if (item.sourceType === 'sms' && item.senderId) {
+            const prevMax = maxDateBySender.get(item.senderId) ?? 0
+            if (item.receivedAtMs > prevMax) maxDateBySender.set(item.senderId, item.receivedAtMs)
+          } else if (item.sourceType === 'notification' && item.notificationAppId) {
+            const prevMax = maxDateByApp.get(item.notificationAppId) ?? 0
+            if (item.receivedAtMs > prevMax) {
+              maxDateByApp.set(item.notificationAppId, item.receivedAtMs)
+            }
+          }
 
-          const account = accountById.get(sender.accountId)
-          const defaultAsset: FiatCurrency = account?.asset === 'USD' ? 'USD' : 'BDT'
-          const canUseAi =
-            smsMode === 'ai' && cloudAiEnabled && Boolean(accessToken) && apiUrl !== undefined
+          const account = accountById.get(item.accountId)
+          const defaultAsset: FiatCurrency =
+            account?.asset === 'USD' || account?.type === 'crypto_exchange' ? 'USD' : 'BDT'
 
-          if (!canUseAi && isLikelyOtpOrNonTransactional(msg.body)) {
+          if (!canUseAi && isLikelyOtpOrNonTransactional(item.body)) {
             ignoredCount++
             drafts.push({
               id: uuidv7(randomBytes(10)),
-              senderId: sender.id,
-              senderAddress: msg.address,
-              smsHash: hash,
-              androidSmsId: msg.id,
-              receivedAt: new Date(msg.date).toISOString(),
+              sourceType: item.sourceType,
+              senderId: item.senderId,
+              notificationAppId: item.notificationAppId,
+              senderAddress: item.senderAddress,
+              smsHash: item.hash,
+              androidSmsId: item.androidId,
+              receivedAt: new Date(item.receivedAtMs).toISOString(),
               rawBody: null, // Never store OTPs or non-transactional bodies.
               status: 'ignored',
               kind: null,
@@ -444,18 +630,19 @@ export function useSmsScanner() {
             parsed = await callAiParseSms({
               apiUrl,
               accessToken: accessToken!,
-              sender: msg.address,
-              body: msg.body,
-              accountName: account?.name ?? sender.senderAddress,
+              sender: item.senderAddress,
+              body: item.body,
+              accountName: account?.name ?? item.senderAddress,
               accountAsset: defaultAsset,
+              source: item.sourceType,
             })
             if (parsed) parseMethod = 'ai'
           }
 
           if (!parsed) {
             parsed = parseSmsRegex({
-              sender: msg.address,
-              body: msg.body,
+              sender: item.senderAddress,
+              body: item.body,
               defaultAsset,
             })
             parseMethod = 'regex'
@@ -465,11 +652,13 @@ export function useSmsScanner() {
             ignoredCount++
             drafts.push({
               id: uuidv7(randomBytes(10)),
-              senderId: sender.id,
-              senderAddress: msg.address,
-              smsHash: hash,
-              androidSmsId: msg.id,
-              receivedAt: new Date(msg.date).toISOString(),
+              sourceType: item.sourceType,
+              senderId: item.senderId,
+              notificationAppId: item.notificationAppId,
+              senderAddress: item.senderAddress,
+              smsHash: item.hash,
+              androidSmsId: item.androidId,
+              receivedAt: new Date(item.receivedAtMs).toISOString(),
               rawBody: null,
               status: 'ignored',
               kind: null,
@@ -498,23 +687,25 @@ export function useSmsScanner() {
           const defaultPeerId =
             parsed.kind === 'transfer' &&
             defaultCashAccount &&
-            defaultCashAccount.id !== sender.accountId &&
+            defaultCashAccount.id !== item.accountId &&
             defaultCashAccount.asset === parsed.asset
               ? defaultCashAccount.id
               : null
 
           drafts.push({
             id: uuidv7(randomBytes(10)),
-            senderId: sender.id,
-            senderAddress: msg.address,
-            smsHash: hash,
-            androidSmsId: msg.id,
-            receivedAt: new Date(msg.date).toISOString(),
-            rawBody: msg.body,
+            sourceType: item.sourceType,
+            senderId: item.senderId,
+            notificationAppId: item.notificationAppId,
+            senderAddress: item.senderAddress,
+            smsHash: item.hash,
+            androidSmsId: item.androidId,
+            receivedAt: new Date(item.receivedAtMs).toISOString(),
+            rawBody: item.body,
             status: 'pending',
             kind: parsed.kind,
             transferDirection: parsed.transferDirection,
-            accountId: sender.accountId,
+            accountId: item.accountId,
             peerAccountId: defaultPeerId,
             asset: parsed.asset,
             amount: parsed.amount,
@@ -533,11 +724,15 @@ export function useSmsScanner() {
         for (const [senderId, maxDate] of maxDateBySender) {
           await ledger.updateSmsSenderWatermark(senderId, maxDate, nowIso)
         }
+        for (const [appId, maxDate] of maxDateByApp) {
+          await ledger.updateNotificationAppWatermark(appId, maxDate, nowIso)
+        }
 
         setLastSummary({ found: foundCount, ignored: ignoredCount, scannedAt: Date.now() })
-        if (foundCount > 0 || maxDateBySender.size > 0) {
+        if (foundCount > 0 || maxDateBySender.size > 0 || maxDateByApp.size > 0) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
           void queryClient.invalidateQueries({ queryKey: queryKeys.smsSenders(userId) })
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
         }
         if (interactive) {
           toast.show({
@@ -558,8 +753,10 @@ export function useSmsScanner() {
       apiUrl,
       categoriesQuery.data?.all,
       cloudAiEnabled,
+      enabledApps,
       enabledSenders,
       ledger,
+      notificationReader,
       queryClient,
       randomBytes,
       smsMode,
@@ -579,7 +776,7 @@ export function useSmsScanner() {
   }, [runScan])
 
   return {
-    isAvailable: Boolean(smsReader?.isAvailable),
+    isAvailable: Boolean(smsReader?.isAvailable || notificationReader?.isAvailable),
     isScanning,
     lastSummary,
     scanNow: () => runScan(true),

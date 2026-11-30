@@ -911,6 +911,59 @@ export type Database = {
           },
         ]
       }
+      notification_apps: {
+        Row: {
+          account_id: string
+          app_name: string
+          created_at: string
+          deleted_at: string | null
+          enabled: boolean
+          id: string
+          label: string | null
+          package_name: string
+          server_seq: number
+          updated_at: string
+          user_id: string
+          watermark_ms: number
+        }
+        Insert: {
+          account_id: string
+          app_name: string
+          created_at?: string
+          deleted_at?: string | null
+          enabled?: boolean
+          id: string
+          label?: string | null
+          package_name: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms: number
+        }
+        Update: {
+          account_id?: string
+          app_name?: string
+          created_at?: string
+          deleted_at?: string | null
+          enabled?: boolean
+          id?: string
+          label?: string | null
+          package_name?: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_apps_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           cloud_ai_enabled: boolean
@@ -1306,6 +1359,7 @@ export type Database = {
           fee: number
           id: string
           kind: string | null
+          notification_app_id: string | null
           parse_method: string
           peer_account_id: string | null
           raw_body: string | null
@@ -1314,6 +1368,7 @@ export type Database = {
           sender_id: string | null
           server_seq: number
           sms_hash: string
+          source_type: string
           status: string
           title: string | null
           transaction_id: string | null
@@ -1332,6 +1387,7 @@ export type Database = {
           fee?: number
           id: string
           kind?: string | null
+          notification_app_id?: string | null
           parse_method?: string
           peer_account_id?: string | null
           raw_body?: string | null
@@ -1340,6 +1396,7 @@ export type Database = {
           sender_id?: string | null
           server_seq?: number
           sms_hash: string
+          source_type?: string
           status: string
           title?: string | null
           transaction_id?: string | null
@@ -1358,6 +1415,7 @@ export type Database = {
           fee?: number
           id?: string
           kind?: string | null
+          notification_app_id?: string | null
           parse_method?: string
           peer_account_id?: string | null
           raw_body?: string | null
@@ -1366,6 +1424,7 @@ export type Database = {
           sender_id?: string | null
           server_seq?: number
           sms_hash?: string
+          source_type?: string
           status?: string
           title?: string | null
           transaction_id?: string | null
@@ -1386,6 +1445,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_notification_app_id_fkey"
+            columns: ["notification_app_id"]
+            isOneToOne: false
+            referencedRelation: "notification_apps"
             referencedColumns: ["id"]
           },
           {

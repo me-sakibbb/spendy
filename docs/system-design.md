@@ -337,13 +337,18 @@ and each friend's share as a linked `loans` row (`direction = 'lent'`, `split_ex
   watermark_ms)` (F51, Android-only): user-configured transactional SMS senders mapped to a Spendy
   account. `watermark_ms` is initialized to setup time so only new SMS arriving after setup are
   scanned, using a 60-second safety overlap window on inbox queries.
-- **sms_imports** `(id, user_id, sender_id?, sender_address, sms_hash, android_sms_id?,
-  received_at, raw_body?, status ('pending'|'confirmed'|'dismissed'|'ignored'), kind?,
-  transfer_direction?, account_id?, peer_account_id?, asset?, amount?, fee, title?, category_id?,
-  parse_method ('ai'|'regex'|'none'), transaction_id?)` (F51): parsed SMS review queue and
-  deduplication log. Unique index on `(user_id, sms_hash)` prevents duplicates across scans. OTPs
-  and non-transactional SMS are stored as `ignored` with `raw_body = null` so codes are never
-  persisted or re-scanned.
+- **notification_apps** `(id, user_id, package_name, app_name, account_id, label?, enabled,
+  watermark_ms)` (F51, Android-only): user-configured Android app packages mapped to any non-cash
+  Spendy account. `watermark_ms` is initialized to setup time and synced to the native
+  `NotificationListenerService` allow-list so only notifications from enabled apps are buffered.
+- **sms_imports** `(id, user_id, source_type ('sms'|'notification'), sender_id?,
+  notification_app_id?, sender_address, sms_hash, android_sms_id?, received_at, raw_body?, status
+  ('pending'|'confirmed'|'dismissed'|'ignored'), kind?, transfer_direction?, account_id?,
+  peer_account_id?, asset?, amount?, fee, title?, category_id?, parse_method ('ai'|'regex'|'none'),
+  transaction_id?)` (F51): parsed SMS and app-notification review queue and deduplication log.
+  Unique index on `(user_id, sms_hash)` prevents duplicates across scans. OTPs and non-transactional
+  messages are stored as `ignored` with `raw_body = null` so codes are never persisted or
+  re-scanned.
 
 ### 4.8 Aggregates (for fast reads)
 
@@ -546,3 +551,4 @@ Jobs are idempotent (safe to run twice) and process users in batches.
 | 2026-11-26 | F53-F54 Receivables & Disbursements use cash-based income (`income` leg for your share + `disburse_hold` pass-through for others' share, `disburse_out` for payouts); Money tab upgrades to `Accounts \| Receivables \| Loans`; Net Worth counts `held - disbursed` (`> 0` as payable, `< 0` as pre-disbursed advance); variance settlement reconciles `held ≠ disbursed` into net income |
 | 2026-11-26 | F55 Split Costs in Quick Add Expense (`Equal \| Custom`, Contacts + inline quick-add, default +7d payback reminder) writes `my_share` as `expense` (counts in budgets/safe-to-spend) and each friend's share as a linked `loans` row (`direction = 'lent'`, `split_expense_id`), collapsing Activity legs into one clean row |
 | 2026-11-26 | Account balances cannot go negative: enforced via a `DEFERRABLE INITIALLY DEFERRED` constraint trigger (`account_balances_non_negative`) on `account_balances` raising `22023` (`Insufficient balance`) at commit time so multi-leg RPCs and edits check only the final balance |
+| 2026-11-30 | F51 Android app notification listener (`SpendyNotificationListenerService` + `SpendyNotificationModule` + `notification_apps`, `sms_imports.source_type` `'sms' \| 'notification'`) shares `profiles.sms_parse_mode`, `/api/ai/parse-sms` / regex parser, and the Home pending review queue; eligible on all non-cash accounts (including `crypto_exchange` e.g. RedotPay) and combined into `/settings/sms` ("Auto-read transactions") |
