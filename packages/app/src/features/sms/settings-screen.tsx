@@ -359,7 +359,7 @@ export function SmsSettingsScreen() {
               Trusted senders ({senders.length})
             </Text>
             <View className="flex-row gap-2">
-              {smsReader?.isAvailable ? (
+              {smsReader?.isAvailable || notificationReader?.isAvailable ? (
                 <Button
                   size="sm"
                   variant="secondary"

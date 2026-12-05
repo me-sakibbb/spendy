@@ -19,3 +19,10 @@ Monorepo: Next.js (mobile-first PWA) + Expo (Android) + Supabase, with shared sc
 - **Production URLs:** add your deployed `https://<domain>/auth/callback` to Auth > URL Configuration.
 
 See [docs/architecture.md](docs/architecture.md) for decisions and [docs/features/](docs/features/README.md) for the feature spec and status (one file per section). Agent setup for Claude Code and Antigravity: [AGENTS.md](AGENTS.md).
+
+## License
+
+Spendy is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). You may use, modify, and share this code for noncommercial purposes only. Commercial use requires a separate license from the author.
+
+Required Notice: Copyright (c) 2026 Sakib UL Hasan
+

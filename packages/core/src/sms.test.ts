@@ -373,6 +373,57 @@ describe('App notification helpers & RedotPay parsing', () => {
       defaultAsset: 'USD',
     })
     expect(declined).toEqual({ isTransactional: false })
+
+    const fourDecimals = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Card ****1234 transaction successful. Amount: 10.0000 USDT',
+      defaultAsset: 'USD',
+    })
+    expect(fourDecimals.isTransactional).toBe(true)
+    if (fourDecimals.isTransactional) {
+      expect(fourDecimals.kind).toBe('expense')
+      expect(fourDecimals.asset).toBe('USD')
+      expect(fourDecimals.amount).toBe(1000n)
+    }
+
+    const roundedUsdt = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Card Payment: 4.1256 USDT at OpenAI',
+      defaultAsset: 'USD',
+    })
+    expect(roundedUsdt.isTransactional).toBe(true)
+    if (roundedUsdt.isTransactional) {
+      expect(roundedUsdt.kind).toBe('expense')
+      expect(roundedUsdt.asset).toBe('USD')
+      expect(roundedUsdt.amount).toBe(413n)
+    }
+  })
+
+  it('rounds AI output amounts and fees with >2 decimal places to USD cents', () => {
+    const prompt = smsParsePrompt({
+      sender: 'RedotPay',
+      body: 'Card ****1234 transaction successful. Amount: 10.0000 USDT',
+      accountName: 'RedotPay',
+      accountAsset: 'USD',
+      categories: SAMPLE_CATEGORIES,
+      source: 'notification',
+    })
+    const parsed = parseSmsAiOutput(
+      '{"isTransactional":true,"kind":"expense","transferDirection":null,"amount":"10.0000","fee":"0.015","currency":"USD","title":"OpenAI","categoryId":null}',
+      prompt.expenseIndexToId,
+      prompt.incomeIndexToId,
+      'USD',
+    )
+    expect(parsed).toEqual({
+      isTransactional: true,
+      kind: 'expense',
+      transferDirection: null,
+      amount: 1000n,
+      fee: 2n,
+      asset: 'USD',
+      title: 'OpenAI',
+      categoryId: null,
+    })
   })
 
   it('accepts notification source in smsParseRequestSchema and smsParsePrompt', () => {

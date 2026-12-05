@@ -141,11 +141,36 @@ export function useNotificationApps() {
   })
 }
 
+function syncWatchedPackagesCache(
+  notificationReader: ReturnType<typeof useServices>['notificationReader'],
+  smsMode: string | undefined,
+  cachedApps: readonly NotificationApp[],
+  override?: { id: string; packageName: string; enabled: boolean; deleted?: boolean },
+) {
+  if (!notificationReader?.isAvailable || smsMode === 'off') return
+  const byId = new Map<string, { packageName: string; enabled: boolean }>()
+  for (const app of cachedApps) {
+    byId.set(app.id, { packageName: app.packageName, enabled: app.enabled })
+  }
+  if (override) {
+    if (override.deleted) {
+      byId.delete(override.id)
+    } else {
+      byId.set(override.id, { packageName: override.packageName, enabled: override.enabled })
+    }
+  }
+  const packages = Array.from(byId.values())
+    .filter((a) => a.enabled)
+    .map((a) => a.packageName)
+  void notificationReader.setWatchedPackages(packages).catch(() => {})
+}
+
 export function useUpsertNotificationApp() {
   const ledger = useLedger()
-  const { randomBytes } = useServices()
+  const { randomBytes, notificationReader } = useServices()
   const queryClient = useQueryClient()
   const userId = useSession().session?.user.id
+  const profile = useProfile().data
   const toast = useToast()
 
   return useMutation({
@@ -171,8 +196,16 @@ export function useUpsertNotificationApp() {
         updatedAt: nowIso,
       }
       await ledger.upsertNotificationApp(draft)
+      return draft
     },
-    onSuccess: () => {
+    onSuccess: (draft) => {
+      const cached =
+        queryClient.getQueryData<NotificationApp[]>(queryKeys.notificationApps(userId)) ?? []
+      syncWatchedPackagesCache(notificationReader, profile?.sms_parse_mode, cached, {
+        id: draft.id,
+        packageName: draft.packageName,
+        enabled: draft.enabled,
+      })
       void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
     },
     onError: (err) => toast.show({ message: errorMessage(err) }),
@@ -181,8 +214,10 @@ export function useUpsertNotificationApp() {
 
 export function useToggleNotificationApp() {
   const ledger = useLedger()
+  const { notificationReader } = useServices()
   const queryClient = useQueryClient()
   const userId = useSession().session?.user.id
+  const profile = useProfile().data
   const toast = useToast()
 
   return useMutation({
@@ -198,8 +233,12 @@ export function useToggleNotificationApp() {
         watermarkMs: enabled ? Math.max(app.watermarkMs, nowMs) : app.watermarkMs,
         updatedAt: new Date(nowMs).toISOString(),
       })
+      return { id: app.id, packageName: app.packageName, enabled }
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      const cached =
+        queryClient.getQueryData<NotificationApp[]>(queryKeys.notificationApps(userId)) ?? []
+      syncWatchedPackagesCache(notificationReader, profile?.sms_parse_mode, cached, updated)
       void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
     },
     onError: (err) => toast.show({ message: errorMessage(err) }),
@@ -208,13 +247,26 @@ export function useToggleNotificationApp() {
 
 export function useDeleteNotificationApp() {
   const ledger = useLedger()
+  const { notificationReader } = useServices()
   const queryClient = useQueryClient()
   const userId = useSession().session?.user.id
+  const profile = useProfile().data
   const toast = useToast()
 
   return useMutation({
-    mutationFn: (id: string) => ledger.deleteNotificationApp(id, new Date().toISOString()),
-    onSuccess: () => {
+    mutationFn: async (id: string) => {
+      await ledger.deleteNotificationApp(id, new Date().toISOString())
+      return id
+    },
+    onSuccess: (id) => {
+      const cached =
+        queryClient.getQueryData<NotificationApp[]>(queryKeys.notificationApps(userId)) ?? []
+      syncWatchedPackagesCache(notificationReader, profile?.sms_parse_mode, cached, {
+        id,
+        packageName: '',
+        enabled: false,
+        deleted: true,
+      })
       void queryClient.invalidateQueries({ queryKey: queryKeys.notificationApps(userId) })
     },
     onError: (err) => toast.show({ message: errorMessage(err) }),
@@ -413,7 +465,8 @@ export function useSmsScanner() {
   const session = useSession().session
   const userId = session?.user.id
   const accessToken = session?.access_token
-  const profile = useProfile().data
+  const profileQuery = useProfile()
+  const profile = profileQuery.data
   const sendersQuery = useSmsSenders()
   const appsQuery = useNotificationApps()
   const accountsQuery = useAccounts()
@@ -436,12 +489,12 @@ export function useSmsScanner() {
     [appsQuery.data],
   )
 
-  // Keep the native Android NotificationListenerService allow-list synced with enabled apps.
+  // Keep the native Android NotificationListenerService allow-list synced once profile & apps load.
   useEffect(() => {
-    if (!notificationReader?.isAvailable) return
+    if (!notificationReader?.isAvailable || !profileQuery.isSuccess || !appsQuery.isSuccess) return
     const packages = smsMode === 'off' ? [] : enabledApps.map((a) => a.packageName)
     void notificationReader.setWatchedPackages(packages).catch(() => {})
-  }, [notificationReader, smsMode, enabledApps])
+  }, [notificationReader, profileQuery.isSuccess, appsQuery.isSuccess, smsMode, enabledApps])
 
   const runScan = useCallback(
     async (interactive: boolean) => {
@@ -483,6 +536,7 @@ export function useSmsScanner() {
         const candidates: CandidateMessage[] = []
         const maxDateBySender = new Map<string, number>()
         const maxDateByApp = new Map<string, number>()
+        let notifPermissionMissing = false
 
         // 1. Scan SMS inbox if configured & permitted
         if (smsReader?.isAvailable && enabledSenders.length > 0) {
@@ -529,9 +583,12 @@ export function useSmsScanner() {
         if (notificationReader?.isAvailable && enabledApps.length > 0) {
           const notifPermitted = await notificationReader.hasPermission()
           if (notifPermitted) {
+            await notificationReader
+              .setWatchedPackages(enabledApps.map((a) => a.packageName))
+              .catch(() => {})
             const minSinceMs = Math.min(
               ...enabledApps.map((a) => {
-                const createdMs = Date.parse(a.createdAt) || a.watermarkMs
+                const createdMs = Math.min(Date.parse(a.createdAt) || a.watermarkMs, a.watermarkMs) - 5_000
                 return Math.max(createdMs, a.watermarkMs - SMS_OVERLAP_MS)
               }),
             )
@@ -542,7 +599,8 @@ export function useSmsScanner() {
             for (const notif of rawNotifs) {
               const app = appByPkg.get(normalizePackageName(notif.packageName))
               if (!app) continue
-              const createdMs = Date.parse(app.createdAt) || app.watermarkMs
+              const createdMs =
+                Math.min(Date.parse(app.createdAt) || app.watermarkMs, app.watermarkMs) - 5_000
               if (notif.postedAt < createdMs) continue
               const hash = await notificationReader.hashNotification(
                 notificationDedupeInput(app.packageName, notif.postedAt, notif.body),
@@ -559,14 +617,20 @@ export function useSmsScanner() {
                 hash,
               })
             }
-          } else if (interactive && enabledSenders.length === 0) {
-            toast.show({ message: 'Enable Notification Access in Settings to scan app alerts.' })
+          } else {
+            notifPermissionMissing = true
           }
         }
 
         if (candidates.length === 0) {
           setLastSummary({ found: 0, ignored: 0, scannedAt: Date.now() })
-          if (interactive) toast.show({ message: 'No new transactions found' })
+          if (interactive) {
+            toast.show({
+              message: notifPermissionMissing
+                ? 'Enable Notification Access in Settings to scan app alerts.'
+                : 'No new transactions found',
+            })
+          }
           return
         }
 
@@ -739,9 +803,15 @@ export function useSmsScanner() {
             message:
               foundCount > 0
                 ? `Found ${foundCount} new transaction${foundCount === 1 ? '' : 's'}`
-                : 'No new transactions found',
+                : notifPermissionMissing
+                  ? 'Enable Notification Access in Settings to scan app alerts.'
+                  : ignoredCount > 0
+                    ? `No new transactions (${ignoredCount} alert${ignoredCount === 1 ? '' : 's'} ignored)`
+                    : 'No new transactions found',
           })
         }
+      } catch (err) {
+        if (interactive) toast.show({ message: errorMessage(err) })
       } finally {
         scanningRef.current = false
         setIsScanning(false)

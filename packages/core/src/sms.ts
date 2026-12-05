@@ -340,9 +340,9 @@ export function suggestNotificationAppForAccount({
 const OTP_PATTERN =
   /\b(otp|one[- ]time(?:\s+password)?|verification\s+code|security\s+code|login\s+code|passcode|pin\s+is|do\s+not\s+share\s+(?:this|your)?\s*(?:otp|code|pin))\b/i
 const CURRENCY_AMOUNT_PATTERN =
-  /(?:tk\.?|bdt|৳|usd|usdt|usdc|\$)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+(?:\.\d{1,2})?\s*(?:tk\.?|bdt|taka|usd|usdt|usdc)/i
+  /(?:tk\.?|bdt|৳|usd|usdt|usdc|\$)\s*[\d,]+(?:\.\d{1,6})?|(?:^|[^\d.])[\d,]+(?:\.\d{1,6})?\s*(?:tk\.?|bdt|taka|usd|usdt|usdc)/i
 const TX_VERB_PATTERN =
-  /\b(paid|payment|debited|credited|deducted|dr\.?|cr\.?|txn|transaction|received|sent|cash\s*out|cash\s*in|add\s*money|withdrawn|withdrawal|purchase|spent|transferred|transfer|trf|ibft|npsb|beftn|rtgs|pos|atm|recharge|flexiload|bill\s*pay|charged|deposited|salary|refund|cashback)\b/i
+  /\b(paid|payment|debited|credited|deducted|dr\.?|cr\.?|txn|transaction|received|sent|cash\s*out|cash\s*in|add\s*money|withdrawn|withdrawal|purchase|spent|transferred|transfer|trf|ibft|npsb|beftn|rtgs|pos|atm|recharge|flexiload|bill\s*pay|charged|deposited|salary|refund|cashback|approved|authorized|authorization|top[- ]?up)\b/i
 
 /**
  * Fast on-device pre-filter so OTPs and promotional/balance SMS are ignored without calling AI
@@ -385,24 +385,41 @@ function cleanMerchantTitle(raw: string): string {
     .slice(0, MAX_SMS_TITLE_LENGTH)
 }
 
+/**
+ * Parses a decimal string into minor units at `scale`, rounding half away from zero
+ * when the input has more than `scale` decimal places (e.g. `10.0000` or `4.1256` USDT).
+ */
+function parseSmsDecimalToMinor(input: string, scale: number): bigint | null {
+  const cleaned = input.trim().replace(/,/g, '')
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(cleaned)
+  if (!match) return null
+  const [, whole = '', fraction = ''] = match
+  if (fraction.length <= scale) {
+    return parseAmount(cleaned, scale)
+  }
+  const base = BigInt(whole + fraction.slice(0, scale))
+  const nextDigit = fraction[scale]
+  return nextDigit !== undefined && nextDigit >= '5' ? base + 1n : base
+}
+
 function extractAmountString(body: string, asset: FiatCurrency): string | null {
   // Strip balance/limit tails so we don't accidentally grab the remaining balance as the tx amount.
   const withoutBalance = body.replace(
-    /(?:current\s+|available\s+|new\s+|total\s+)?(?:bal(?:ance)?|limit)\s*(?:is|:)?\s*(?:tk\.?|bdt|৳|usd|\$)?\s*[\d,]+(?:\.\d{1,2})?/gi,
+    /(?:current\s+|available\s+|new\s+|total\s+)?(?:bal(?:ance)?|limit)\s*(?:is|:)?\s*(?:tk\.?|bdt|৳|usd|usdt|usdc|\$)?\s*[\d,]+(?:\.\d{1,6})?/gi,
     ' ',
   )
 
   const currencyFirst =
     asset === 'USD'
-      ? /(?:usdt|usdc|usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/i
-      : /(?:tk\.?|bdt|৳)\s*([\d,]+(?:\.\d{1,2})?)/i
+      ? /(?:usdt|usdc|usd|\$)\s*([\d,]+(?:\.\d{1,6})?)/i
+      : /(?:tk\.?|bdt|৳)\s*([\d,]+(?:\.\d{1,6})?)/i
   const matchFirst = withoutBalance.match(currencyFirst)
   if (matchFirst?.[1]) return matchFirst[1].replace(/,/g, '')
 
   const amountFirst =
     asset === 'USD'
-      ? /([\d,]+(?:\.\d{1,2})?)\s*(?:usdt|usdc|usd)/i
-      : /([\d,]+(?:\.\d{1,2})?)\s*(?:tk\.?|bdt|taka)/i
+      ? /(?:^|[^\d.])([\d,]+(?:\.\d{1,6})?)\s*(?:usdt|usdc|usd)/i
+      : /(?:^|[^\d.])([\d,]+(?:\.\d{1,6})?)\s*(?:tk\.?|bdt|taka)/i
   const matchSecond = withoutBalance.match(amountFirst)
   if (matchSecond?.[1]) return matchSecond[1].replace(/,/g, '')
 
@@ -411,7 +428,7 @@ function extractAmountString(body: string, asset: FiatCurrency): string | null {
 
 function extractFeeString(body: string): string | null {
   const match = body.match(
-    /(?:fee|charge|comm(?:ission)?|vat)\s*(?:is|:)?\s*(?:tk\.?|bdt|৳|usd|\$)?\s*([\d,]+(?:\.\d{1,2})?)/i,
+    /(?:fee|charge|comm(?:ission)?|vat)\s*(?:is|:)?\s*(?:tk\.?|bdt|৳|usd|usdt|usdc|\$)?\s*([\d,]+(?:\.\d{1,6})?)/i,
   )
   return match?.[1] ? match[1].replace(/,/g, '') : null
 }
@@ -446,11 +463,11 @@ export function parseSmsRegex({
 
   const amountStr = extractAmountString(trimmed, asset)
   if (!amountStr) return { isTransactional: false }
-  const amount = parseAmount(amountStr, scale)
+  const amount = parseSmsDecimalToMinor(amountStr, scale)
   if (!amount || amount <= 0n) return { isTransactional: false }
 
   const feeStr = extractFeeString(trimmed)
-  const feeParsed = feeStr ? parseAmount(feeStr, scale) : 0n
+  const feeParsed = feeStr ? parseSmsDecimalToMinor(feeStr, scale) : 0n
   const fee = feeParsed && feeParsed > 0n && feeParsed < amount ? feeParsed : 0n
 
   // Classify kind + transferDirection
@@ -691,7 +708,7 @@ export function parseSmsAiOutput(
       : typeof obj.amount === 'string'
         ? obj.amount.replace(/,/g, '').trim()
         : ''
-  const amount = parseAmount(amountInput, scale)
+  const amount = parseSmsDecimalToMinor(amountInput, scale)
   if (!amount || amount <= 0n) return null
 
   const feeInput =
@@ -700,7 +717,7 @@ export function parseSmsAiOutput(
       : typeof obj.fee === 'string'
         ? obj.fee.replace(/,/g, '').trim()
         : '0'
-  const feeParsed = feeInput ? parseAmount(feeInput, scale) : 0n
+  const feeParsed = feeInput ? parseSmsDecimalToMinor(feeInput, scale) : 0n
   const fee = feeParsed && feeParsed > 0n ? feeParsed : 0n
 
   let transferDirection: SmsTransferDirection | null = null
