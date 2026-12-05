@@ -33,7 +33,13 @@ import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
-import { useAccounts, useRates, type Account } from '../accounts/hooks'
+import {
+  defaultNonPortfolioAccountId,
+  resolveAccountSelection,
+  useAccounts,
+  useRates,
+  type Account,
+} from '../accounts/hooks'
 import { errorMessage, UserError } from '../auth/errors'
 import { useSession } from '../auth/session'
 import {
@@ -79,6 +85,7 @@ function initialValues(
       amount: '',
       fee: '0',
       accountId: '',
+      asset: '',
       categoryId: '',
       occurredAt: new Date(),
       note: '',
@@ -95,6 +102,7 @@ function initialValues(
     amount: toTypedAmount(existing.amount, scale),
     fee: feeMinor > 0n ? toTypedAmount(feeMinor, scale) : '0',
     accountId: existing.accountId,
+    asset: existing.asset,
     categoryId: existing.categoryId ?? '',
     occurredAt: new Date(existing.occurredAt),
     note: existing.note ?? '',
@@ -155,11 +163,18 @@ export function useTransactionEditor(
   })
 
   const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
+  const existingScale =
+    (existing
+      ? existingAccount?.holdings.find((h) => h.asset === existing.asset)?.scale
+      : undefined) ??
+    existingAccount?.scale ??
+    2
   const form = useZodForm(
     transactionFormSchema,
-    initialValues(existing, existingAccount?.scale ?? 2, options?.existingFee ?? null),
+    initialValues(existing, existingScale, options?.existingFee ?? null),
   )
-  const { kind, amount, accountId, categoryId, occurredAt, note, tags } = form.watch()
+  const { kind, amount, accountId, asset: pickedAsset, categoryId, occurredAt, note, tags } =
+    form.watch()
   const auto = useAutoCategory(note, kind, categoryMode === 'auto')
 
   // In auto mode the form's category follows AI detection (and the type).
@@ -177,7 +192,9 @@ export function useTransactionEditor(
     [accounts.data, existing?.accountId],
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
-  const asset = account?.asset ?? 'BDT'
+  const accountSel = resolveAccountSelection(account, pickedAsset)
+  const asset = accountSel.asset
+  const accountScale = accountSel.scale
   const canHaveFee = canHaveTransactionFee(account?.type, kind === 'expense')
 
   // Switching to Cash or Income hides the fee field and resets it to 0.
@@ -195,15 +212,17 @@ export function useTransactionEditor(
     liveRate,
     initialRate: existing && existing.asset === asset ? existing.rateToBase : null,
   })
-  const parsedAmountMinor = parseAmount(amount, account?.scale ?? 2)
+  const parsedAmountMinor = parseAmount(amount, accountScale)
 
-  // New entries start on the last used account, else the first one.
+  // New entries start on the last used non-portfolio account, else the first one.
   useEffect(() => {
     if (existing || form.getValues('accountId') || !accounts.data || defaults.isPending) return
-    const active = accounts.data.filter((a) => !a.archived)
-    const fallback =
-      active.find((a) => a.id === defaults.data?.accountId)?.id ?? active[0]?.id ?? ''
-    if (fallback) form.setValue('accountId', fallback)
+    const fallback = defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
+    if (fallback) {
+      const acc = accounts.data.find((a) => a.id === fallback)
+      form.setValue('accountId', fallback)
+      form.setValue('asset', acc?.asset ?? '')
+    }
   }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
 
   const categoryOptions = useMemo(
@@ -363,6 +382,7 @@ export function useTransactionEditor(
             id: uuidv7(randomBytes(10)),
             kind: draft.kind,
             accountId: draft.accountId,
+            asset: draft.asset,
             amount: draft.amount,
             categoryId: resolvedCategoryId,
             note: draft.note.trim(),
@@ -416,7 +436,11 @@ export function useTransactionEditor(
 
   const submit = () =>
     void form.handleSubmit((values) => {
-      const scale = account?.scale ?? 2
+      if (!account || !accountSel.isValid) {
+        form.setError('accountId', { message: 'Pick a holding' })
+        return
+      }
+      const scale = accountScale
       const minor = parseAmount(values.amount, scale)
       if (minor === null) {
         form.setError('amount', { message: `Use at most ${scale} decimal places` })
@@ -440,6 +464,7 @@ export function useTransactionEditor(
           id: existing?.id ?? uuidv7(randomBytes(10)),
           kind: values.kind,
           accountId: values.accountId,
+          asset,
           amount: minor,
           fee: feeMinor,
           feeId: options?.existingFee?.id ?? uuidv7(randomBytes(10)),
@@ -486,20 +511,23 @@ export function useTransactionEditor(
         form.setValue('categoryId', '')
       }
     },
-    amountLabel: formatTypedAmount(amount, account?.asset ?? 'BDT'),
+    amountLabel: formatTypedAmount(amount, asset),
     parsedAmountMinor,
-    accountScale: account?.scale ?? 2,
+    accountScale,
     fx,
     pressKey: (key: AmountKey) =>
-      form.setValue('amount', applyAmountKey(amount, key, account?.scale ?? 2), {
+      form.setValue('amount', applyAmountKey(amount, key, accountScale), {
         shouldValidate: form.formState.isSubmitted,
       }),
-    decimalDisabled: account?.scale === 0,
+    decimalDisabled: accountScale === 0,
     accountOptions,
     accountId,
-    asset,
+    asset: accountSel.isValid ? asset : '',
     canHaveFee,
-    pickAccount: (id: string) => form.setValue('accountId', id, { shouldValidate: true }),
+    pickAccount: (id: string, nextAsset?: string) => {
+      form.setValue('accountId', id, { shouldValidate: true })
+      form.setValue('asset', nextAsset ?? '')
+    },
     categoryOptions,
     categoryId,
     category,

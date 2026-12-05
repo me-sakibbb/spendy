@@ -5,11 +5,14 @@ import {
   assetMarket,
   convertMinor,
   convertMinorInverse,
+  convertOneToOneMinor,
   displayAssetCode,
   formatMinorUnits,
   formatMoney,
+  formatOneToOneTransferAmount,
   formatTypedAmount,
   impliedRate,
+  isUsdStablecoinPair,
   multiplyRates,
   parseAmount,
   toTypedAmount,
@@ -187,5 +190,31 @@ describe('impliedRate', () => {
   it('is null without two positive amounts', () => {
     expect(impliedRate(0n, 2, 100n, 2)).toBeNull()
     expect(impliedRate(100n, 2, 0n, 2)).toBeNull()
+  })
+})
+
+describe('1:1 USD/stablecoin helpers', () => {
+  it('detects distinct USD, USDT, and USDC pairs', () => {
+    expect(isUsdStablecoinPair('USDT', 'USD')).toBe(true)
+    expect(isUsdStablecoinPair('USD', 'USDT')).toBe(true)
+    expect(isUsdStablecoinPair('USDC', 'USD')).toBe(true)
+    expect(isUsdStablecoinPair('USDT', 'USDC')).toBe(true)
+    expect(isUsdStablecoinPair('USD', 'USD')).toBe(false)
+    expect(isUsdStablecoinPair('BDT', 'USD')).toBe(false)
+    expect(isUsdStablecoinPair('BTC', 'USD')).toBe(false)
+  })
+
+  it('converts minor units 1:1 across scales', () => {
+    expect(convertOneToOneMinor(10_125600n, 6, 2)).toBe(1013n)
+    expect(convertOneToOneMinor(2500n, 2, 6)).toBe(25_000000n)
+    expect(convertOneToOneMinor(100n, 2, 2)).toBe(100n)
+  })
+
+  it('formats typed 1:1 transfer amounts', () => {
+    expect(formatOneToOneTransferAmount('10.1256', 2)).toBe('10.13')
+    expect(formatOneToOneTransferAmount('25', 6)).toBe('25')
+    expect(formatOneToOneTransferAmount('25.50', 6)).toBe('25.5')
+    expect(formatOneToOneTransferAmount('0', 2)).toBe('')
+    expect(formatOneToOneTransferAmount('', 2)).toBe('')
   })
 })

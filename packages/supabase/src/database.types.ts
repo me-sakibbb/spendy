@@ -48,6 +48,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           asset: string
@@ -101,6 +102,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           asset: string
@@ -163,6 +165,7 @@ export type Database = {
           kind: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -184,6 +187,7 @@ export type Database = {
           email: string
           note: string | null
         }
+        ComputedFields: never
         Insert: {
           added_by?: string | null
           created_at?: string
@@ -205,6 +209,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           allowlist_enabled?: boolean
           id?: number
@@ -230,6 +235,7 @@ export type Database = {
           sort_order: number
           type: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           color: string
@@ -270,6 +276,7 @@ export type Database = {
           quote_currency: string | null
           scale: number
         }
+        ComputedFields: never
         Insert: {
           binance_symbol?: string | null
           code: string
@@ -299,6 +306,7 @@ export type Database = {
           threshold: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           budget_id: string
           created_at?: string
@@ -339,6 +347,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_base: number
           category_id?: string | null
@@ -392,6 +401,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived_at?: string | null
           color: string
@@ -447,6 +457,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           created_at?: string
@@ -493,6 +504,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -523,6 +535,7 @@ export type Database = {
           price_usdt: number
           symbol: string
         }
+        ComputedFields: never
         Insert: {
           fetched_at?: string
           price_usdt: number
@@ -544,6 +557,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           day: string
@@ -581,6 +595,7 @@ export type Database = {
           sort_order: number
           system_key: string | null
         }
+        ComputedFields: never
         Insert: {
           color: string
           icon: string
@@ -627,6 +642,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_id?: string | null
           created_at?: string
@@ -682,11 +698,12 @@ export type Database = {
           id: string
           kind: string
           name: string
-          params: Json
+          params: NonNullable<Json>
           sort_order: number
           template_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           asset: string
@@ -694,7 +711,7 @@ export type Database = {
           id?: string
           kind: string
           name: string
-          params: Json
+          params: NonNullable<Json>
           sort_order?: number
           template_id?: string | null
           updated_at?: string
@@ -706,7 +723,7 @@ export type Database = {
           id?: string
           kind?: string
           name?: string
-          params?: Json
+          params?: NonNullable<Json>
           sort_order?: number
           template_id?: string | null
           updated_at?: string
@@ -736,6 +753,7 @@ export type Database = {
           rate: number
           source: string
         }
+        ComputedFields: never
         Insert: {
           base: string
           fetched_at?: string
@@ -762,6 +780,7 @@ export type Database = {
           sent_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           due_date: string
@@ -809,6 +828,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id?: string | null
           asset: string
@@ -885,6 +905,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_id: string
           kind: string
@@ -926,6 +947,7 @@ export type Database = {
           user_id: string
           watermark_ms: number
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           app_name: string
@@ -977,6 +999,7 @@ export type Database = {
           theme: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           cloud_ai_enabled?: boolean
           created_at?: string
@@ -1013,6 +1036,7 @@ export type Database = {
           sent_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           due_date: string
@@ -1060,6 +1084,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           asset: string
           category_id: string
@@ -1130,6 +1155,7 @@ export type Database = {
           sent_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           due_date: string
@@ -1188,6 +1214,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           amount: number
@@ -1280,6 +1307,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           context_hash: string
           created_at?: string
@@ -1313,6 +1341,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           accepted: boolean
           amount_base: number
@@ -1376,6 +1405,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id?: string | null
           amount?: number | null
@@ -1485,6 +1515,7 @@ export type Database = {
           user_id: string
           watermark_ms: number
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           created_at?: string
@@ -1542,6 +1573,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           asset: string
@@ -1609,6 +1641,7 @@ export type Database = {
           price: number
           symbol: string
         }
+        ComputedFields: never
         Insert: {
           currency: string
           fetched_at?: string
@@ -1633,6 +1666,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -1663,6 +1697,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -1725,6 +1760,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_id: string
           amount: number
@@ -1842,6 +1878,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           role: string
@@ -1927,6 +1964,7 @@ export type Database = {
         Args: {
           p_account_id: string
           p_amount: string
+          p_asset?: string
           p_note: string
           p_occurred_at: string
           p_rate_to_base?: string
@@ -2039,7 +2077,7 @@ export type Database = {
         Returns: number
       }
       invoke_refresh_rates: { Args: { p_only: string }; Returns: undefined }
-      is_admin: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       learn_category_rules: {
         Args: { p_category_id: string; p_patterns: string[]; p_used_at: string }
         Returns: undefined
@@ -2086,13 +2124,16 @@ export type Database = {
           updated_at: string
         }[]
       }
-      process_due_recurring_rules: { Args: never; Returns: number }
+      process_due_recurring_rules: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       queue_budget_alerts: {
         Args: { p_category_id: string; p_user_id: string }
         Returns: undefined
       }
       quick_add_defaults: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           id: string
           kind: string
@@ -2152,7 +2193,17 @@ export type Database = {
         Returns: undefined
       }
       reorder_fee_presets: { Args: { p_ids: string[] }; Returns: undefined }
-      reset_user_data: { Args: never; Returns: undefined }
+      reset_user_data: { Args: Record<PropertyKey, never>; Returns: undefined }
+      resolve_account_asset: {
+        Args: {
+          p_account: Omit<
+            Database["public"]["Tables"]["accounts"]["Row"],
+            Database["public"]["Tables"]["accounts"]["ComputedFields"]
+          >
+          p_asset?: string
+        }
+        Returns: string
+      }
       resolve_rate_to_base: {
         Args: { p_asset: string; p_rate: string }
         Returns: number
@@ -2294,6 +2345,7 @@ export type Database = {
         Args: {
           p_account_id: string
           p_amount: string
+          p_asset?: string
           p_by_monthday: number
           p_by_weekday: number[]
           p_category_id: string
@@ -2377,6 +2429,7 @@ export type Database = {
         Args: {
           p_account_id: string
           p_amount: string
+          p_asset?: string
           p_category_id: string
           p_fee_amount?: string
           p_fee_id?: string
@@ -2398,6 +2451,7 @@ export type Database = {
           p_fee_id: string
           p_fee_note?: string
           p_from_account_id: string
+          p_from_asset?: string
           p_from_rate?: string
           p_group_id: string
           p_in_id: string
@@ -2407,6 +2461,7 @@ export type Database = {
           p_received_amount: string
           p_source?: string
           p_to_account_id: string
+          p_to_asset?: string
           p_to_rate?: string
           p_updated_at: string
         }

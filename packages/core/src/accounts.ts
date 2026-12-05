@@ -37,6 +37,11 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   custom: 'Other',
 }
 
+/** True for multi-holding portfolio accounts whose balance lives under sub-assets. */
+export function isPortfolioAccount(type: AccountType): boolean {
+  return type === 'crypto_exchange' || type === 'stock_broker'
+}
+
 /** Lucide icon names users can pick; includes every catalog template icon. */
 export const ACCOUNT_ICONS = [
   'wallet',

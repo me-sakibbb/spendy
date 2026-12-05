@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { accountFormSchema, nextAccountName, reconcileSchema } from './accounts'
+import { accountFormSchema, isPortfolioAccount, nextAccountName, reconcileSchema } from './accounts'
 
 describe('nextAccountName', () => {
   it('replaces an empty name or the previous default', () => {
@@ -50,5 +50,15 @@ describe('reconcileSchema', () => {
   it('requires an amount', () => {
     expect(reconcileSchema.safeParse({ actualBalance: '', note: '' }).success).toBe(false)
     expect(reconcileSchema.safeParse({ actualBalance: '0', note: '' }).success).toBe(true)
+  })
+})
+
+describe('isPortfolioAccount', () => {
+  it('identifies crypto_exchange and stock_broker as portfolio accounts', () => {
+    expect(isPortfolioAccount('crypto_exchange')).toBe(true)
+    expect(isPortfolioAccount('stock_broker')).toBe(true)
+    expect(isPortfolioAccount('bank')).toBe(false)
+    expect(isPortfolioAccount('virtual_card')).toBe(false)
+    expect(isPortfolioAccount('cash')).toBe(false)
   })
 })

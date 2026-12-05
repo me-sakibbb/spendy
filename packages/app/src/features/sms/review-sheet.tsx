@@ -1,7 +1,9 @@
 import {
   ACTIVITY_KINDS,
   ACTIVITY_KIND_LABELS,
+  displayAssetCode,
   FIAT_CURRENCIES,
+  isPortfolioAccount,
   parseAmount,
   toTypedAmount,
   type ActivityKind,
@@ -21,8 +23,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
 import type { SmsImport } from '../../data/ledger'
-import type { Account } from '../accounts/hooks'
+import {
+  defaultNonPortfolioAccountId,
+  resolveAccountSelection,
+  type Account,
+} from '../accounts/hooks'
 import { useAutoCategory, type Categories } from '../categories/hooks'
+import { AccountChips } from '../transactions/components'
 import type { ConfirmSmsInput } from './hooks'
 
 /**
@@ -52,14 +59,19 @@ export function ReviewSmsSheet({
       accounts.filter(
         (a) =>
           !a.archived &&
-          (a.asset === 'BDT' || a.asset === 'USD' || a.id === item?.accountId),
+          (a.asset === 'BDT' ||
+            a.asset === 'USD' ||
+            isPortfolioAccount(a.type) ||
+            a.id === item?.accountId),
       ),
     [accounts, item?.accountId],
   )
 
   const [kind, setKind] = useState<ActivityKind>('expense')
   const [accountId, setAccountId] = useState<string>('')
+  const [accountAsset, setAccountAsset] = useState<string>('')
   const [peerAccountId, setPeerAccountId] = useState<string>('')
+  const [peerAsset, setPeerAsset] = useState<string>('')
   const [amountText, setAmountText] = useState('')
   const [feeText, setFeeText] = useState('')
   const [title, setTitle] = useState('')
@@ -70,13 +82,19 @@ export function ReviewSmsSheet({
 
   useEffect(() => {
     if (!item) return
-    const asset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
-    const scale = FIAT_CURRENCIES[asset].scale
+    const itemAsset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
+    const itemScale = FIAT_CURRENCIES[itemAsset].scale
+    const initialAccountId =
+      item.accountId ?? defaultNonPortfolioAccountId(liveAccounts) ?? liveAccounts[0]?.id ?? ''
+    const initialAccount = liveAccounts.find((a) => a.id === initialAccountId)
+    const initialPeerAccount = liveAccounts.find((a) => a.id === item.peerAccountId)
     setKind(item.kind ?? 'expense')
-    setAccountId(item.accountId ?? liveAccounts[0]?.id ?? '')
+    setAccountId(initialAccountId)
+    setAccountAsset(initialAccount?.asset ?? '')
     setPeerAccountId(item.peerAccountId ?? '')
-    setAmountText(item.amount !== null ? toTypedAmount(item.amount, scale) : '')
-    setFeeText(item.fee > 0n ? toTypedAmount(item.fee, scale) : '')
+    setPeerAsset(initialPeerAccount?.asset ?? '')
+    setAmountText(item.amount !== null ? toTypedAmount(item.amount, itemScale) : '')
+    setFeeText(item.fee > 0n ? toTypedAmount(item.fee, itemScale) : '')
     setTitle(item.title ?? '')
     setCategoryId(item.categoryId)
     setCategoryMode('initial')
@@ -85,8 +103,11 @@ export function ReviewSmsSheet({
   }, [item, liveAccounts])
 
   const selectedAccount = liveAccounts.find((a) => a.id === accountId)
-  const asset: FiatCurrency = selectedAccount?.asset === 'USD' ? 'USD' : 'BDT'
-  const scale = FIAT_CURRENCIES[asset].scale
+  const accountSel = resolveAccountSelection(selectedAccount, accountAsset)
+  const selectedPeer = liveAccounts.find((a) => a.id === peerAccountId)
+  const peerSel = resolveAccountSelection(selectedPeer, peerAsset)
+  const asset = accountSel.asset
+  const scale = accountSel.scale
 
   const autoKind: EntryKind = kind === 'income' ? 'income' : 'expense'
   const auto = useAutoCategory(
@@ -129,12 +150,15 @@ export function ReviewSmsSheet({
       setError('Enter a valid fee')
       return
     }
-    if (!accountId) {
-      setError('Pick an account')
+    if (!accountId || !accountSel.isValid) {
+      setError('Pick an account holding')
       return
     }
-    if (kind === 'transfer' && (!peerAccountId || peerAccountId === accountId)) {
-      setError('Pick a different destination/source account for the transfer')
+    if (
+      kind === 'transfer' &&
+      (!peerAccountId || !peerSel.isValid || peerAccountId === accountId)
+    ) {
+      setError('Pick a different destination/source account holding for the transfer')
       return
     }
 
@@ -161,7 +185,11 @@ export function ReviewSmsSheet({
       item,
       kind,
       accountId,
+      accountAsset: accountSel.asset,
+      accountScale: accountSel.scale,
       peerAccountId: kind === 'transfer' ? peerAccountId : null,
+      peerAsset: kind === 'transfer' ? peerSel.asset : undefined,
+      peerScale: kind === 'transfer' ? peerSel.scale : undefined,
       amount: parsedAmount,
       fee: parsedFee,
       title: title.trim() || 'SMS Transaction',
@@ -215,7 +243,7 @@ export function ReviewSmsSheet({
 
           <View className="flex-row gap-3">
             <View className="flex-1">
-              <Field label={`Amount (${asset})`}>
+              <Field label={`Amount (${displayAssetCode(asset)})`}>
                 <Input
                   value={amountText}
                   onChangeText={setAmountText}
@@ -249,36 +277,32 @@ export function ReviewSmsSheet({
           </Field>
 
           <Field label={kind === 'transfer' ? 'Primary account' : 'Account'}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className="flex-row gap-2">
-                {liveAccounts.map((acct) => (
-                  <Chip
-                    key={acct.id}
-                    label={`${acct.name} (${acct.asset})`}
-                    selected={accountId === acct.id}
-                    onPress={() => setAccountId(acct.id)}
-                  />
-                ))}
-              </View>
-            </ScrollView>
+            <AccountChips
+              accounts={liveAccounts}
+              selectedId={accountId}
+              selectedAsset={accountSel.isValid ? accountAsset : ''}
+              onPick={(id, nextAsset) => {
+                setAccountId(id)
+                setAccountAsset(nextAsset ?? '')
+                if (id === peerAccountId) {
+                  setPeerAccountId('')
+                  setPeerAsset('')
+                }
+              }}
+            />
           </Field>
 
           {kind === 'transfer' ? (
             <Field label={item.transferDirection === 'in' ? 'From account' : 'To account'}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View className="flex-row gap-2">
-                  {liveAccounts
-                    .filter((a) => a.id !== accountId)
-                    .map((acct) => (
-                      <Chip
-                        key={acct.id}
-                        label={`${acct.name} (${acct.asset})`}
-                        selected={peerAccountId === acct.id}
-                        onPress={() => setPeerAccountId(acct.id)}
-                      />
-                    ))}
-                </View>
-              </ScrollView>
+              <AccountChips
+                accounts={liveAccounts.filter((a) => a.id !== accountId)}
+                selectedId={peerAccountId}
+                selectedAsset={peerSel.isValid ? peerAsset : ''}
+                onPick={(id, nextAsset) => {
+                  setPeerAccountId(id)
+                  setPeerAsset(nextAsset ?? '')
+                }}
+              />
             </Field>
           ) : (
             <Field label={categoryMode === 'auto' && auto.isDetecting ? 'Category · Detecting…' : 'Category'}>

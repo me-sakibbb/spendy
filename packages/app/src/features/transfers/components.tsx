@@ -1,4 +1,4 @@
-import type { EntryKind } from '@spendy/core'
+import { displayAssetCode, type EntryKind } from '@spendy/core'
 import { AmountKeypad, Button, Chip, cn, Field, Screen, ScreenHeader, Text } from '@spendy/ui'
 import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
@@ -58,7 +58,7 @@ export function TransferForm({
   editor: TransferEditor
 }) {
   const { errors } = editor.form.formState
-  const receivedLabel = `Received${editor.to ? ` in ${editor.to.asset}` : ''}`
+  const receivedLabel = `Received${editor.toAsset ? ` in ${displayAssetCode(editor.toAsset)}` : ''}`
   const heading: Record<AmountTarget, { label: string; value: string }> = {
     amount: { label: 'Amount', value: editor.amountLabel },
     received: { label: receivedLabel, value: editor.receivedLabel },
@@ -118,7 +118,7 @@ export function TransferForm({
                   <FxRatePill
                     fx={editor.fromFx}
                     amountMinor={editor.sentMinor}
-                    scale={editor.from?.scale}
+                    scale={editor.fromScale}
                     labelPrefix={
                       !editor.sameForeignAsset && editor.toFx.isForeign ? 'From' : undefined
                     }
@@ -128,7 +128,7 @@ export function TransferForm({
                   <FxRatePill
                     fx={editor.toFx}
                     amountMinor={editor.receivedMinor}
-                    scale={editor.to?.scale}
+                    scale={editor.toScale}
                     labelPrefix={editor.fromFx.isForeign ? 'To' : undefined}
                   />
                 ) : null}
@@ -165,6 +165,7 @@ export function TransferForm({
             <AccountChips
               accounts={editor.accountOptions}
               selectedId={editor.fromAccountId}
+              selectedAsset={editor.fromAsset}
               onPick={editor.pickFrom}
             />
           </Field>
@@ -173,6 +174,7 @@ export function TransferForm({
             <AccountChips
               accounts={editor.accountOptions.filter((a) => a.id !== editor.fromAccountId)}
               selectedId={editor.toAccountId}
+              selectedAsset={editor.toAsset}
               onPick={editor.pickTo}
             />
           </Field>

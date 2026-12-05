@@ -163,6 +163,7 @@ export const transactionFormSchema = z.object({
   // guid, not uuid: default categories get md5-derived ids (seed_user_categories), which are
   // valid Postgres uuids but not RFC version 4/7, and z.uuid() checks the version.
   accountId: z.guid('Pick an account'),
+  asset: z.string().optional(),
   categoryId: z.guid('Pick a category'),
   occurredAt: occurredAtSchema,
   note: z
@@ -191,7 +192,9 @@ export type TransactionFormValues = z.output<typeof transactionFormSchema>
 export const transferFormSchema = z
   .object({
     fromAccountId: z.guid('Pick an account'),
+    fromAsset: z.string().optional(),
     toAccountId: z.guid('Pick an account'),
+    toAsset: z.string().optional(),
     amount: typedAmountSchema,
     receivedAmount: amountInputSchema,
     fee: amountInputSchema,

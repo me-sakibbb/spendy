@@ -15,10 +15,12 @@ import {
 import {
   ACTIVITY_KIND_LABELS,
   ACTIVITY_KINDS,
+  displayAssetCode,
+  isPortfolioAccount,
   RECURRING_FREQ_LABELS,
   type ActivityKind,
 } from '@spendy/core'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
@@ -60,46 +62,152 @@ export function TypeControl({
   )
 }
 
-/** A horizontal row of account chips for picking one account. */
+/**
+ * A horizontal row of account chips for picking one account.
+ * Portfolio accounts (crypto exchanges, stock brokers) are parent-only: tapping one
+ * expands its sub-account (holding) chips below rather than selecting the parent wallet.
+ */
 export function AccountChips({
   accounts,
   selectedId,
+  selectedAsset,
   onPick,
   leading,
 }: {
   accounts: Account[]
   selectedId: string
-  onPick: (id: string) => void
+  selectedAsset?: string
+  onPick: (id: string, asset?: string) => void
   /** Optional chip placed at the start of the row (e.g. "None" on loans). */
   leading?: ReactNode
 }) {
+  const [expandedParentId, setExpandedParentId] = useState<string | null>(() => {
+    const selected = accounts.find((a) => a.id === selectedId)
+    return selected && isPortfolioAccount(selected.type) ? selected.id : null
+  })
+
+  useEffect(() => {
+    if (!selectedId) return
+    const selected = accounts.find((a) => a.id === selectedId)
+    if (selected && isPortfolioAccount(selected.type)) {
+      setExpandedParentId(selected.id)
+    }
+  }, [accounts, selectedId])
+
   if (accounts.length === 0 && !leading) {
     return <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
   }
+
+  const expandedAccount = expandedParentId
+    ? accounts.find((a) => a.id === expandedParentId && isPortfolioAccount(a.type))
+    : undefined
+
+  const sortedHoldings = expandedAccount
+    ? [...expandedAccount.holdings].sort((a, b) => {
+        const aNonZero = a.balance !== 0n ? 0 : 1
+        const bNonZero = b.balance !== 0n ? 0 : 1
+        if (aNonZero !== bNonZero) return aNonZero - bNonZero
+        if (a.asset === expandedAccount.asset) return -1
+        if (b.asset === expandedAccount.asset) return 1
+        return a.asset.localeCompare(b.asset)
+      })
+    : []
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      contentContainerClassName="gap-2"
-    >
-      {leading}
-      {accounts.map((account) => (
-        <Chip
-          key={account.id}
-          label={account.name}
-          selected={account.id === selectedId}
-          onPress={() => onPick(account.id)}
-          leading={
-            <AccountMark
-              icon={account.icon}
-              color={account.color}
-              className="h-6 w-6 rounded-full"
-            />
+    <View className="gap-2">
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-2"
+      >
+        {leading}
+        {accounts.map((account) => {
+          const isPortfolio = isPortfolioAccount(account.type)
+          if (!isPortfolio) {
+            return (
+              <Chip
+                key={account.id}
+                label={account.name}
+                selected={account.id === selectedId}
+                onPress={() => {
+                  setExpandedParentId(null)
+                  onPick(account.id, account.asset)
+                }}
+                leading={
+                  <AccountMark
+                    icon={account.icon}
+                    color={account.color}
+                    className="h-6 w-6 rounded-full"
+                  />
+                }
+              />
+            )
           }
-        />
-      ))}
-    </ScrollView>
+
+          const hasSelectedChild = account.id === selectedId && Boolean(selectedAsset)
+          const isExpanded = expandedAccount?.id === account.id
+          const baseLabel = hasSelectedChild
+            ? `${account.name} · ${displayAssetCode(selectedAsset!)}`
+            : account.name
+          const label = `${baseLabel} ${isExpanded ? '▾' : '▸'}`
+
+          return (
+            <Chip
+              key={account.id}
+              label={label}
+              selected={hasSelectedChild}
+              onPress={() => {
+                setExpandedParentId((prev) =>
+                  prev === account.id && !hasSelectedChild ? null : account.id,
+                )
+              }}
+              leading={
+                <AccountMark
+                  icon={account.icon}
+                  color={account.color}
+                  className="h-6 w-6 rounded-full"
+                />
+              }
+            />
+          )
+        })}
+      </ScrollView>
+
+      {expandedAccount ? (
+        <View className="bg-secondary/50 border-border gap-2 rounded-lg border p-2.5">
+          <Text className="text-muted-foreground text-xs font-medium">
+            {expandedAccount.type === 'crypto_exchange'
+              ? `Coins in ${expandedAccount.name}`
+              : `Holdings in ${expandedAccount.name}`}
+          </Text>
+          {sortedHoldings.length === 0 ? (
+            <Text className="text-muted-foreground text-xs">
+              No holdings yet in this account.
+            </Text>
+          ) : (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="gap-2"
+            >
+              {sortedHoldings.map((h) => {
+                const isSelected = selectedId === expandedAccount.id && selectedAsset === h.asset
+                return (
+                  <Chip
+                    key={h.asset}
+                    label={displayAssetCode(h.asset)}
+                    selected={isSelected}
+                    onPress={() => onPick(expandedAccount.id, h.asset)}
+                  />
+                )
+              })}
+            </ScrollView>
+          )}
+        </View>
+      ) : null}
+    </View>
   )
 }
 
@@ -190,6 +298,7 @@ export function TransactionForm({
             <AccountChips
               accounts={editor.accountOptions}
               selectedId={editor.accountId}
+              selectedAsset={editor.asset}
               onPick={editor.pickAccount}
             />
           </Field>
@@ -349,7 +458,8 @@ export function TransactionForm({
                       <AccountChips
                         accounts={editor.accountOptions.filter((a) => a.asset === editor.asset)}
                         selectedId={editor.disbursePayAccountId || editor.accountId}
-                        onPick={editor.setDisbursePayAccountId}
+                        selectedAsset={editor.asset}
+                        onPick={(id) => editor.setDisbursePayAccountId(id)}
                       />
                     </Field>
                   ) : null}

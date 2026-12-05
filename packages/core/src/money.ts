@@ -188,3 +188,37 @@ export function toTypedAmount(amount: bigint, scale: number): string {
   const plain = formatMinorUnits(amount < 0n ? -amount : amount, scale)
   return plain.includes('.') ? plain.replace(/\.?0+$/, '') : plain
 }
+
+const USD_PEGGED_ASSETS = new Set(['USD', 'USDT', 'USDC'])
+
+/** True when two distinct assets are pegged 1:1 to USD (e.g. USDT <-> USD, USDC <-> USD). */
+export function isUsdStablecoinPair(assetA: string, assetB: string): boolean {
+  return assetA !== assetB && USD_PEGGED_ASSETS.has(assetA) && USD_PEGGED_ASSETS.has(assetB)
+}
+
+/** Converts minor units at `fromScale` to `toScale` at 1:1 (rounding half away from zero). */
+export function convertOneToOneMinor(
+  amountMinor: bigint,
+  fromScale: number,
+  toScale: number,
+): bigint {
+  if (fromScale === toScale) return amountMinor
+  if (toScale > fromScale) return amountMinor * pow10(toScale - fromScale)
+  return divRound(amountMinor, pow10(fromScale - toScale))
+}
+
+/**
+ * Converts a typed decimal string (e.g. "10.1256" USDT) at 1:1 to an editable typed string
+ * rounded half away from zero to `toScale` decimal places. Returns "" for empty/zero/invalid.
+ */
+export function formatOneToOneTransferAmount(typedAmount: string, toScale: number): string {
+  const cleaned = typedAmount.trim().replace(/,/g, '')
+  const match = AMOUNT_PATTERN.exec(cleaned)
+  if (!match) return ''
+  const [, whole = '', fraction = ''] = match
+  const fromScale = fraction.length
+  const rawMinor = BigInt(whole + fraction)
+  if (rawMinor === 0n) return ''
+  const converted = convertOneToOneMinor(rawMinor, fromScale, toScale)
+  return converted > 0n ? toTypedAmount(converted, toScale) : ''
+}

@@ -117,6 +117,8 @@ export type TransactionDraft = {
   id: string
   kind: EntryKind
   accountId: string
+  /** Optional holding asset for portfolio accounts (defaults to the account's primary asset). */
+  asset?: string
   /** Unsigned minor units; the sign comes from `kind`. */
   amount: bigint
   /** Unsigned minor units of the account's asset; 0 for no fee (non-cash expenses only). */
@@ -151,7 +153,11 @@ export type TransferDraft = {
   inId: string
   feeId: string
   fromAccountId: string
+  /** Optional holding asset for portfolio From accounts. */
+  fromAsset?: string
   toAccountId: string
+  /** Optional holding asset for portfolio To accounts. */
+  toAsset?: string
   /** Unsigned minor units of the From account's asset. */
   amount: bigint
   /** Unsigned minor units of the To account's asset; equals `amount` for the same asset. */
@@ -530,6 +536,8 @@ export type RecurringRuleDraft = {
   id: string
   kind: EntryKind
   accountId: string
+  /** Optional holding asset for portfolio accounts. */
+  asset?: string
   /** Unsigned minor units of the account's asset. */
   amount: bigint
   categoryId: string
@@ -554,6 +562,8 @@ export type ConfirmRecurringDraft = {
   /** Unsigned minor units of the selected account's asset (editable for variable bills). */
   amount: bigint
   accountId: string
+  /** Optional holding asset for portfolio accounts. */
+  asset?: string
   occurredAt: string
   note: string
   rateToBase: string | null

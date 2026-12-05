@@ -4,6 +4,7 @@ import {
   convertMinorInverse,
   FIAT_CURRENCIES,
   formatMoney,
+  isPortfolioAccount,
   loanNetWorthTotals,
   moveId,
   netWorth,
@@ -139,6 +140,49 @@ function useAccountsQuery<T>(select: (rows: AccountRow[]) => T) {
 
 export function useAccounts() {
   return useAccountsQuery(toAccounts)
+}
+
+/** Resolves the effective asset & scale for an account (requiring a sub-asset on portfolio accounts). */
+export function resolveAccountSelection(
+  account: Account | undefined,
+  selectedAsset?: string | null,
+): {
+  asset: string
+  scale: number
+  holding: AccountHolding | undefined
+  isValid: boolean
+} {
+  if (!account) {
+    return { asset: 'BDT', scale: 2, holding: undefined, isValid: false }
+  }
+  if (!isPortfolioAccount(account.type)) {
+    const holding = account.holdings.find((h) => h.asset === account.asset)
+    return { asset: account.asset, scale: account.scale, holding, isValid: true }
+  }
+  const cleanAsset = selectedAsset?.trim() || ''
+  if (!cleanAsset) {
+    return { asset: account.asset, scale: account.scale, holding: undefined, isValid: false }
+  }
+  const holding = account.holdings.find((h) => h.asset === cleanAsset)
+  return {
+    asset: cleanAsset,
+    scale: holding?.scale ?? account.scale,
+    holding,
+    isValid: true,
+  }
+}
+
+/** Picks an active non-portfolio account id (preferring `preferredId` if eligible). */
+export function defaultNonPortfolioAccountId(
+  accounts: readonly Account[],
+  preferredId?: string | null,
+): string {
+  const active = accounts.filter((a) => !a.archived && !isPortfolioAccount(a.type))
+  if (preferredId) {
+    const match = active.find((a) => a.id === preferredId)
+    if (match) return match.id
+  }
+  return active[0]?.id ?? ''
 }
 
 /** The account named by the `id` route segment. */

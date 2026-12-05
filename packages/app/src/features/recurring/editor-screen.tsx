@@ -103,6 +103,7 @@ function RecurringFormBody({
             <AccountChips
               accounts={editor.accountOptions}
               selectedId={editor.values.accountId}
+              selectedAsset={editor.asset}
               onPick={editor.pickAccount}
             />
           </Field>

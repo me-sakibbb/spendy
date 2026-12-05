@@ -4,9 +4,11 @@ import {
   dayKey,
   formatDayHeading,
   formatMoney,
+  formatOneToOneTransferAmount,
   formatTime,
   formatTypedAmount,
   impliedRate,
+  isUsdStablecoinPair,
   parseAmount,
   toTypedAmount,
   transferFee,
@@ -17,7 +19,7 @@ import {
   type TransferFormInput,
 } from '@spendy/core'
 import { useMutation } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { Transfer, TransferDraft } from '../../data/ledger'
@@ -25,7 +27,13 @@ import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
-import { useAccounts, useRates, type Account } from '../accounts/hooks'
+import {
+  defaultNonPortfolioAccountId,
+  resolveAccountSelection,
+  useAccounts,
+  useRates,
+  type Account,
+} from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useInvalidateLedger, useQuickAddDefaults } from '../transactions/hooks'
 import { useDeleteTransfer, useFeePresets } from './hooks'
@@ -42,7 +50,9 @@ function initialValues(existing: Transfer | null, accounts: Account[]): Transfer
   if (!existing) {
     return {
       fromAccountId: '',
+      fromAsset: '',
       toAccountId: '',
+      toAsset: '',
       amount: '',
       receivedAmount: '',
       fee: '',
@@ -50,16 +60,21 @@ function initialValues(existing: Transfer | null, accounts: Account[]): Transfer
       note: '',
     }
   }
-  const scaleOf = (id: string) => accounts.find((a) => a.id === id)?.scale ?? 2
-  const fromScale = scaleOf(existing.out.accountId)
+  const scaleOf = (id: string, asset: string) => {
+    const acc = accounts.find((a) => a.id === id)
+    return acc?.holdings.find((h) => h.asset === asset)?.scale ?? acc?.scale ?? 2
+  }
+  const fromScale = scaleOf(existing.out.accountId, existing.out.asset)
   return {
     fromAccountId: existing.out.accountId,
+    fromAsset: existing.out.asset,
     toAccountId: existing.in.accountId,
+    toAsset: existing.in.asset,
     amount: toTypedAmount(abs(existing.out.amount), fromScale),
     receivedAmount:
       existing.in.asset === existing.out.asset
         ? ''
-        : toTypedAmount(existing.in.amount, scaleOf(existing.in.accountId)),
+        : toTypedAmount(existing.in.amount, scaleOf(existing.in.accountId, existing.in.asset)),
     fee: existing.fee ? toTypedAmount(abs(existing.fee.amount), fromScale) : '',
     occurredAt: new Date(existing.out.occurredAt),
     note: existing.out.note ?? '',
@@ -97,7 +112,9 @@ export function useTransferEditor(existing: Transfer | null) {
   )
 
   const form = useZodForm(transferFormSchema, initialValues(existing, accounts.data ?? []))
-  const { fromAccountId, toAccountId, amount, receivedAmount, fee, occurredAt } = form.watch()
+  const { fromAccountId, fromAsset, toAccountId, toAsset, amount, receivedAmount, fee, occurredAt } =
+    form.watch()
+  const receivedTouchedRef = useRef(Boolean(existing))
 
   // Active accounts, plus an edited transfer's archived accounts so they still show as picked.
   const accountOptions = useMemo(
@@ -109,70 +126,102 @@ export function useTransferEditor(existing: Transfer | null) {
   )
   const from = accountOptions.find((a) => a.id === fromAccountId)
   const to = accountOptions.find((a) => a.id === toAccountId)
-  const fromScale = from?.scale ?? 2
-  const fromAsset = from?.asset ?? 'BDT'
-  const toAsset = to?.asset ?? 'BDT'
-  const crossCurrency = Boolean(from && to && from.asset !== to.asset)
+  const fromSel = resolveAccountSelection(from, fromAsset)
+  const toSel = resolveAccountSelection(to, toAsset)
+  const fromScale = fromSel.scale
+  const effectiveFromAsset = fromSel.asset
+  const effectiveToAsset = toSel.asset
+  const crossCurrency = Boolean(
+    fromSel.isValid && toSel.isValid && effectiveFromAsset !== effectiveToAsset,
+  )
+  const isOneToOnePair = Boolean(
+    fromSel.isValid && toSel.isValid && isUsdStablecoinPair(effectiveFromAsset, effectiveToAsset),
+  )
   const activeTarget: AmountTarget = target === 'received' && !crossCurrency ? 'amount' : target
 
-  const fromLiveRate = rates.data ? baseRate(fromAsset, rates.data) : null
-  const toLiveRate = rates.data ? baseRate(toAsset, rates.data) : null
+  const fromLiveRate = rates.data ? baseRate(effectiveFromAsset, rates.data) : null
+  const toLiveRate = rates.data ? baseRate(effectiveToAsset, rates.data) : null
   const fromFx = useFxRateOverride({
-    asset: fromAsset,
+    asset: effectiveFromAsset,
     liveRate: fromLiveRate,
-    initialRate: existing && existing.out.asset === fromAsset ? existing.out.rateToBase : null,
+    initialRate: existing && existing.out.asset === effectiveFromAsset ? existing.out.rateToBase : null,
   })
   const toFx = useFxRateOverride({
-    asset: toAsset,
+    asset: effectiveToAsset,
     liveRate: toLiveRate,
-    initialRate: existing && existing.in.asset === toAsset ? existing.in.rateToBase : null,
+    initialRate: existing && existing.in.asset === effectiveToAsset ? existing.in.rateToBase : null,
   })
-  const sameForeignAsset = Boolean(from && to && fromAsset === toAsset && fromFx.isForeign)
+  const sameForeignAsset = Boolean(
+    fromSel.isValid && toSel.isValid && effectiveFromAsset === effectiveToAsset && fromFx.isForeign,
+  )
 
-  // New transfers start from the last used account.
+  // New transfers start from the last used non-portfolio account.
   useEffect(() => {
     if (existing || form.getValues('fromAccountId') || !accounts.data || defaults.isPending) return
-    const active = accounts.data.filter((a) => !a.archived)
-    const fallback =
-      active.find((a) => a.id === defaults.data?.accountId)?.id ?? active[0]?.id ?? ''
-    if (fallback) form.setValue('fromAccountId', fallback)
+    const fallback = defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
+    if (fallback) {
+      const acc = accounts.data.find((a) => a.id === fallback)
+      form.setValue('fromAccountId', fallback)
+      form.setValue('fromAsset', acc?.asset ?? '')
+    }
   }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
+
+  // Auto-fill Received at 1:1 for USDT/USDC <-> USD transfers until the user edits Received.
+  useEffect(() => {
+    if (!isOneToOnePair || receivedTouchedRef.current) return
+    const next = formatOneToOneTransferAmount(amount, toSel.scale)
+    if (form.getValues('receivedAmount') !== next) {
+      form.setValue('receivedAmount', next)
+    }
+  }, [isOneToOnePair, amount, toSel.scale, form])
 
   // Presets for the From account's provider and currency (e.g. bKash cash-out on a bKash wallet).
   const presetOptions = useMemo(
     () =>
       from?.templateId
         ? (presets.data ?? []).filter(
-            (p) => p.templateId === from.templateId && p.asset === from.asset,
+            (p) => p.templateId === from.templateId && p.asset === effectiveFromAsset,
           )
         : [],
-    [presets.data, from?.templateId, from?.asset],
+    [presets.data, from?.templateId, effectiveFromAsset],
   )
   const preset =
     feeChoice.type === 'preset' ? presetOptions.find((p) => p.id === feeChoice.presetId) : undefined
 
   const sentMinor = parseAmount(amount, fromScale)
-  const receivedMinor = to ? parseAmount(receivedAmount, to.scale) : null
+  const receivedMinor = toSel.isValid ? parseAmount(receivedAmount, toSel.scale) : null
   const presetFee = preset ? transferFee(sentMinor ?? 0n, preset) : null
 
   const feeLabel =
     feeChoice.type === 'none'
       ? 'No fee'
       : presetFee !== null
-        ? formatMoney(presetFee, fromAsset, fromScale)
-        : formatTypedAmount(fee, fromAsset)
+        ? formatMoney(presetFee, effectiveFromAsset, fromScale)
+        : formatTypedAmount(fee, effectiveFromAsset)
 
   const rateLabel = useMemo(() => {
-    if (!crossCurrency || !from || !to || sentMinor === null || receivedMinor === null) return null
-    const rate = impliedRate(sentMinor, from.scale, receivedMinor, to.scale)
+    if (!crossCurrency || !fromSel.isValid || !toSel.isValid || sentMinor === null || receivedMinor === null) {
+      return null
+    }
+    const rate = impliedRate(sentMinor, fromScale, receivedMinor, toSel.scale)
     if (rate === null) return null
     // Read the rate from the stronger currency: "1 USD = 122.45 BDT", never "1 BDT = 0.0082 USD".
     if (rate.startsWith('0.')) {
-      const inverse = impliedRate(receivedMinor, to.scale, sentMinor, from.scale)
-      return inverse ? `1 ${to.asset} = ${inverse} ${from.asset}` : null
+      const inverse = impliedRate(receivedMinor, toSel.scale, sentMinor, fromScale)
+      return inverse ? `1 ${effectiveToAsset} = ${inverse} ${effectiveFromAsset}` : null
     }
-    return `1 ${from.asset} = ${rate} ${to.asset}`
-  }, [crossCurrency, from, to, sentMinor, receivedMinor])
+    return `1 ${effectiveFromAsset} = ${rate} ${effectiveToAsset}`
+  }, [
+    crossCurrency,
+    fromSel.isValid,
+    toSel.isValid,
+    fromScale,
+    toSel.scale,
+    effectiveFromAsset,
+    effectiveToAsset,
+    sentMinor,
+    receivedMinor,
+  ])
 
   const save = useMutation({
     mutationFn: (draft: TransferDraft) => ledger.saveTransfer(draft),
@@ -188,10 +237,17 @@ export function useTransferEditor(existing: Transfer | null) {
 
   const submit = () =>
     void form.handleSubmit((values) => {
-      if (!from || !to) return
-      const minor = parseAmount(values.amount, from.scale)
+      if (!from || !fromSel.isValid) {
+        form.setError('fromAccountId', { message: 'Pick a holding' })
+        return
+      }
+      if (!to || !toSel.isValid) {
+        form.setError('toAccountId', { message: 'Pick a holding' })
+        return
+      }
+      const minor = parseAmount(values.amount, fromScale)
       if (minor === null) {
-        form.setError('amount', { message: `Use at most ${from.scale} decimal places` })
+        form.setError('amount', { message: `Use at most ${fromScale} decimal places` })
         return
       }
       if (minor === 0n) {
@@ -200,13 +256,13 @@ export function useTransferEditor(existing: Transfer | null) {
       }
       let received = minor
       if (crossCurrency) {
-        const parsed = parseAmount(values.receivedAmount, to.scale)
+        const parsed = parseAmount(values.receivedAmount, toSel.scale)
         if (parsed === null || parsed === 0n) {
           form.setError('receivedAmount', {
             message:
               parsed === null && values.receivedAmount.trim()
-                ? `Use at most ${to.scale} decimal places`
-                : `Enter the amount received in ${to.asset}`,
+                ? `Use at most ${toSel.scale} decimal places`
+                : `Enter the amount received in ${effectiveToAsset}`,
           })
           return
         }
@@ -216,9 +272,9 @@ export function useTransferEditor(existing: Transfer | null) {
       if (feeChoice.type === 'preset' && preset) {
         feeMinor = transferFee(minor, preset)
       } else if (feeChoice.type === 'custom') {
-        const parsed = values.fee.trim() ? parseAmount(values.fee, from.scale) : 0n
+        const parsed = values.fee.trim() ? parseAmount(values.fee, fromScale) : 0n
         if (parsed === null) {
-          form.setError('fee', { message: `Use at most ${from.scale} decimal places` })
+          form.setError('fee', { message: `Use at most ${fromScale} decimal places` })
           return
         }
         feeMinor = parsed
@@ -232,7 +288,9 @@ export function useTransferEditor(existing: Transfer | null) {
         inId: existing?.in.id ?? newId(),
         feeId: existing?.fee?.id ?? newId(),
         fromAccountId: from.id,
+        fromAsset: effectiveFromAsset,
         toAccountId: to.id,
+        toAsset: effectiveToAsset,
         amount: minor,
         receivedAmount: received,
         fee: feeMinor,
@@ -247,9 +305,14 @@ export function useTransferEditor(existing: Transfer | null) {
       })
     })()
 
-  const pickFrom = (id: string) => {
+  const pickFrom = (id: string, asset?: string) => {
     form.setValue('fromAccountId', id, { shouldValidate: form.formState.isSubmitted })
-    if (id === form.getValues('toAccountId')) form.setValue('toAccountId', '')
+    form.setValue('fromAsset', asset ?? '')
+    if (id === form.getValues('toAccountId')) {
+      form.setValue('toAccountId', '')
+      form.setValue('toAsset', '')
+    }
+    receivedTouchedRef.current = false
     const next = accountOptions.find((a) => a.id === id)
     // A preset belongs to one provider; switching accounts drops it.
     if (feeChoice.type === 'preset' && next?.templateId !== from?.templateId) {
@@ -262,17 +325,25 @@ export function useTransferEditor(existing: Transfer | null) {
     isLoading: accounts.isPending || presets.isPending,
     accountOptions,
     fromAccountId,
+    fromAsset: fromSel.isValid ? effectiveFromAsset : '',
     toAccountId,
+    toAsset: toSel.isValid ? effectiveToAsset : '',
     from,
     to,
+    fromScale,
+    toScale: toSel.scale,
     pickFrom,
-    pickTo: (id: string) =>
-      form.setValue('toAccountId', id, { shouldValidate: form.formState.isSubmitted }),
+    pickTo: (id: string, asset?: string) => {
+      form.setValue('toAccountId', id, { shouldValidate: form.formState.isSubmitted })
+      form.setValue('toAsset', asset ?? '')
+      receivedTouchedRef.current = false
+    },
     crossCurrency,
+    isOneToOnePair,
     target: activeTarget,
     setTarget,
-    amountLabel: formatTypedAmount(amount, fromAsset),
-    receivedLabel: formatTypedAmount(receivedAmount, to?.asset ?? 'BDT'),
+    amountLabel: formatTypedAmount(amount, effectiveFromAsset),
+    receivedLabel: formatTypedAmount(receivedAmount, toSel.isValid ? effectiveToAsset : 'BDT'),
     feeLabel,
     rateLabel,
     fromFx,
@@ -283,11 +354,9 @@ export function useTransferEditor(existing: Transfer | null) {
     pressKey: (key: AmountKey) => {
       const validate = { shouldValidate: form.formState.isSubmitted }
       if (activeTarget === 'received') {
-        form.setValue(
-          'receivedAmount',
-          applyAmountKey(receivedAmount, key, to?.scale ?? 2),
-          validate,
-        )
+        const nextReceived = applyAmountKey(receivedAmount, key, toSel.scale)
+        receivedTouchedRef.current = nextReceived.length > 0
+        form.setValue('receivedAmount', nextReceived, validate)
         return
       }
       if (activeTarget === 'fee') {
@@ -304,7 +373,7 @@ export function useTransferEditor(existing: Transfer | null) {
       }
       form.setValue('amount', applyAmountKey(amount, key, fromScale), validate)
     },
-    decimalDisabled: (activeTarget === 'received' ? to?.scale : fromScale) === 0,
+    decimalDisabled: (activeTarget === 'received' ? toSel.scale : fromScale) === 0,
     presetOptions,
     feeChoice,
     pickNoFee: () => {

@@ -1,6 +1,8 @@
 import {
+  convertOneToOneMinor,
   fallbackCategory,
   isLikelyOtpOrNonTransactional,
+  isUsdStablecoinPair,
   normalizePackageName,
   normalizeSmsSender,
   noteKeywords,
@@ -303,7 +305,11 @@ export type ConfirmSmsInput = {
   item: SmsImport
   kind: ActivityKind
   accountId: string
+  accountAsset?: string
+  accountScale?: number
   peerAccountId: string | null
+  peerAsset?: string
+  peerScale?: number
   amount: bigint
   fee: bigint
   title: string
@@ -330,6 +336,14 @@ export function useConfirmSmsImport() {
         const isOut = input.item.transferDirection !== 'in'
         const fromAccountId = isOut ? input.accountId : input.peerAccountId
         const toAccountId = isOut ? input.peerAccountId : input.accountId
+        const fromAsset = isOut ? input.accountAsset : input.peerAsset
+        const toAsset = isOut ? input.peerAsset : input.accountAsset
+        const fromScale = (isOut ? input.accountScale : input.peerScale) ?? 2
+        const toScale = (isOut ? input.peerScale : input.accountScale) ?? 2
+        const receivedAmount =
+          fromAsset && toAsset && isUsdStablecoinPair(fromAsset, toAsset)
+            ? convertOneToOneMinor(input.amount, fromScale, toScale)
+            : input.amount
         const groupId = uuidv7(randomBytes(10))
 
         await ledger.saveTransfer({
@@ -338,9 +352,11 @@ export function useConfirmSmsImport() {
           inId: uuidv7(randomBytes(10)),
           feeId: uuidv7(randomBytes(10)),
           fromAccountId,
+          fromAsset,
           toAccountId,
+          toAsset,
           amount: input.amount,
-          receivedAmount: input.amount,
+          receivedAmount,
           fee: input.fee,
           feeNote:
             input.fee > 0n
@@ -366,6 +382,7 @@ export function useConfirmSmsImport() {
         id: txId,
         kind: entryKind,
         accountId: input.accountId,
+        asset: input.accountAsset,
         amount: input.amount,
         fee: input.fee,
         feeId: input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,

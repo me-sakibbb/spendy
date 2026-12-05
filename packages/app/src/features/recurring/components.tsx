@@ -230,7 +230,8 @@ export function ConfirmBillSheet({ sheet }: { sheet: ConfirmBillSheetModel }) {
             <AccountChips
               accounts={sheet.accountOptions}
               selectedId={sheet.accountId}
-              onPick={sheet.setAccountId}
+              selectedAsset={sheet.selectedAsset}
+              onPick={sheet.pickAccount}
             />
           </Field>
 

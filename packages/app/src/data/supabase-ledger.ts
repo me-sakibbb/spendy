@@ -277,6 +277,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_source: draft.source,
         p_fee_amount: (draft.fee ?? 0n).toString(),
         p_fee_id: draft.feeId,
+        p_asset: draft.asset ?? undefined,
       })
       if (error) throw error
       return data
@@ -337,6 +338,8 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_from_rate: draft.fromRate ?? undefined,
         p_to_rate: draft.toRate ?? undefined,
         p_source: draft.source,
+        p_from_asset: draft.fromAsset ?? undefined,
+        p_to_asset: draft.toAsset ?? undefined,
       })
       if (error) throw error
       return data
@@ -969,6 +972,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_ends_at: draft.endsAt as string,
         p_remaining_occurrences: draft.remainingOccurrences as number,
         p_updated_at: draft.updatedAt,
+        p_asset: draft.asset ?? undefined,
       })
       if (error) throw error
       return data
@@ -1012,6 +1016,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_note: draft.note,
         p_updated_at: draft.updatedAt,
         p_rate_to_base: draft.rateToBase ?? undefined,
+        p_asset: draft.asset ?? undefined,
       })
       if (error) throw error
       return data

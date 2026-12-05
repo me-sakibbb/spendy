@@ -27,7 +27,12 @@ import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
-import { useAccounts, type Account } from '../accounts/hooks'
+import {
+  defaultNonPortfolioAccountId,
+  resolveAccountSelection,
+  useAccounts,
+  type Account,
+} from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useAutoCategory, useCategories, useExpandedCategories } from '../categories/hooks'
 import { useTagInput } from '../tags/hooks'
@@ -182,11 +187,18 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
 
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [categoryMode, setCategoryMode] = useState<CategoryMode>(existing ? 'manual' : 'auto')
+  const [selectedAsset, setSelectedAsset] = useState<string>(existing?.asset ?? '')
 
   const existingAccount = accounts.data?.find((a) => a.id === existing?.accountId)
+  const existingScale =
+    (existing
+      ? existingAccount?.holdings.find((h) => h.asset === existing.asset)?.scale
+      : undefined) ??
+    existingAccount?.scale ??
+    2
   const form = useZodForm(
     recurringRuleFormSchema,
-    initialValues(existing, existingAccount?.scale ?? 2, options?.preset),
+    initialValues(existing, existingScale, options?.preset),
   )
 
   const values = form.watch()
@@ -205,21 +217,22 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
     [accounts.data, existing?.accountId],
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === values.accountId)
-  const asset = account?.asset ?? 'BDT'
-  const scale = account?.scale ?? 2
+  const accountSel = resolveAccountSelection(account, selectedAsset)
+  const asset = accountSel.asset
+  const scale = accountSel.scale
 
-  // Default to last used account when creating.
+  // Default to last used non-portfolio account when creating.
   const pickedDefaultAccount = useRef(false)
   useEffect(() => {
     if (existing || pickedDefaultAccount.current || form.getValues('accountId') || !accounts.data) {
       return
     }
-    const active = accounts.data.filter((a) => !a.archived)
-    const fallback =
-      active.find((a) => a.id === defaults.data?.accountId)?.id ?? active[0]?.id ?? ''
+    const fallback = defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
     if (fallback) {
       pickedDefaultAccount.current = true
+      const acc = accounts.data.find((a) => a.id === fallback)
       form.setValue('accountId', fallback)
+      setSelectedAsset(acc?.asset ?? '')
     }
   }, [existing, form, accounts.data, defaults.data?.accountId])
 
@@ -306,6 +319,10 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
 
   const submit = () =>
     void form.handleSubmit((v) => {
+      if (!account || !accountSel.isValid) {
+        form.setError('accountId', { message: 'Pick a holding' })
+        return
+      }
       const minor = parseAmount(v.amount, scale)
       if (minor === null) {
         form.setError('amount', { message: `Use at most ${scale} decimal places` })
@@ -320,6 +337,7 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
         id: existing?.id ?? uuidv7(randomBytes(10)),
         kind: v.kind,
         accountId: v.accountId,
+        asset,
         amount: minor,
         categoryId: v.categoryId,
         note: v.note.trim(),
@@ -366,8 +384,9 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
     setCategoryMode('auto')
   }
 
-  function pickAccount(id: string) {
+  function pickAccount(id: string, nextAsset?: string) {
     form.setValue('accountId', id, { shouldValidate: form.formState.isSubmitted })
+    setSelectedAsset(nextAsset ?? '')
   }
 
   function pickCategory(id: string) {
@@ -441,7 +460,7 @@ export function useRecurringEditor(existing: RecurringRule | null, options?: { p
     error: save.error ? errorMessage(save.error) : null,
     amountLabel: formatTypedAmount(values.amount, asset),
     decimalDisabled: scale === 0,
-    asset,
+    asset: accountSel.isValid ? asset : '',
     accountOptions,
     categoryOptions,
     category,
@@ -489,6 +508,7 @@ export function useConfirmBillSheet() {
   const [rule, setRule] = useState<RecurringRuleItem | null>(null)
   const [amountText, setAmountText] = useState('')
   const [accountId, setAccountId] = useState('')
+  const [selectedAsset, setSelectedAsset] = useState('')
   const [note, setNote] = useState('')
   const [occurredAt, setOccurredAt] = useState<Date>(() => new Date())
   const [error, setError] = useState<string | null>(null)
@@ -498,13 +518,15 @@ export function useConfirmBillSheet() {
     [accounts.data, rule?.accountId],
   )
   const selectedAccount = accountOptions.find((a) => a.id === accountId)
-  const scale = selectedAccount?.scale ?? rule?.accountScale ?? 2
-  const asset = selectedAccount?.asset ?? rule?.asset ?? 'BDT'
+  const sel = resolveAccountSelection(selectedAccount, selectedAsset)
+  const scale = selectedAccount ? sel.scale : (rule?.accountScale ?? 2)
+  const asset = selectedAccount ? sel.asset : (rule?.asset ?? 'BDT')
 
   function open(item: RecurringRuleItem) {
     setRule(item)
     setAmountText(toTypedAmount(item.amount, item.accountScale))
     setAccountId(item.accountId)
+    setSelectedAsset(item.asset)
     setNote(item.note)
     setOccurredAt(new Date())
     setError(null)
@@ -523,8 +545,8 @@ export function useConfirmBillSheet() {
       setError('Enter a valid amount')
       return
     }
-    if (!accountId) {
-      setError('Pick an account')
+    if (!accountId || !sel.isValid) {
+      setError('Pick an account holding')
       return
     }
     const cleanNote = note.trim()
@@ -538,6 +560,7 @@ export function useConfirmBillSheet() {
         ruleId: rule.id,
         amount: minor,
         accountId,
+        asset,
         occurredAt: occurredAt.toISOString(),
         note: cleanNote,
         rateToBase: null,
@@ -558,7 +581,11 @@ export function useConfirmBillSheet() {
     amountText,
     setAmountText,
     accountId,
-    setAccountId,
+    selectedAsset: sel.isValid ? asset : '',
+    pickAccount: (id: string, nextAsset?: string) => {
+      setAccountId(id)
+      setSelectedAsset(nextAsset ?? '')
+    },
     accountOptions,
     asset,
     note,
