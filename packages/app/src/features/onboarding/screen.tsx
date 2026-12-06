@@ -1,12 +1,14 @@
 import {
+  ACCOUNT_TYPE_LABELS,
   DISPLAY_CURRENCIES,
   SMS_PARSE_MODES,
   THEMES,
+  type AccountType,
   type OnboardingInput,
   type OnboardingValues,
   type SmsParseMode,
 } from '@spendy/core'
-import { AccountMark, Button, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
+import { AccountMark, Button, Chip, Choice, cn, Field, Screen, Switch, Text } from '@spendy/ui'
 import { ActivityIndicator, Platform, View } from 'react-native'
 import { Controller, type Control } from 'react-hook-form'
 
@@ -102,6 +104,9 @@ function OnboardingFlow({
         <AccountStep
           control={form.control}
           templates={onboarding.templates}
+          groupedTemplates={onboarding.groupedTemplates}
+          expandedGroupType={onboarding.expandedGroupType}
+          onExpandGroup={onboarding.setExpandedGroupType}
           selected={onboarding.template}
           onSelect={onboarding.selectTemplate}
           onSubmit={next}
@@ -256,12 +261,24 @@ function PreferencesStep({ control }: { control: FormControl }) {
 type AccountStepProps = {
   control: FormControl
   templates: ReturnType<typeof useOnboarding>['templates']
+  groupedTemplates: ReturnType<typeof useOnboarding>['groupedTemplates']
+  expandedGroupType: AccountType | null
+  onExpandGroup: (type: AccountType | null) => void
   selected: AssetTemplate | undefined
   onSelect: (template: AssetTemplate) => void
   onSubmit: () => void
 }
 
-function AccountStep({ control, templates, selected, onSelect, onSubmit }: AccountStepProps) {
+function AccountStep({
+  control,
+  templates,
+  groupedTemplates,
+  expandedGroupType,
+  onExpandGroup,
+  selected,
+  onSelect,
+  onSubmit,
+}: AccountStepProps) {
   return (
     <>
       <StepHeader
@@ -284,16 +301,63 @@ function AccountStep({ control, templates, selected, onSelect, onSubmit }: Accou
               </View>
             ) : (
               <View role="radiogroup" className="gap-2.5">
-                {templates.data.map((template) => (
-                  <Choice
-                    key={template.id}
-                    selected={selected?.id === template.id}
-                    onPress={() => onSelect(template)}
-                    title={template.name}
-                    description={template.asset.code}
-                    leading={<AccountMark icon={template.icon} color={template.color} />}
-                  />
-                ))}
+                {groupedTemplates.topLevelEntries.map((entry) => {
+                  if (entry.kind === 'single') {
+                    return (
+                      <Choice
+                        key={entry.template.id}
+                        selected={selected?.id === entry.template.id}
+                        onPress={() => {
+                          onExpandGroup(null)
+                          onSelect(entry.template)
+                        }}
+                        title={entry.template.name}
+                        description={entry.template.asset.code}
+                        leading={
+                          <AccountMark icon={entry.template.icon} color={entry.template.color} />
+                        }
+                      />
+                    )
+                  }
+
+                  const isExpanded = expandedGroupType === entry.type
+                  const isGroupSelected = selected?.type === entry.type
+                  const named = groupedTemplates.namedTemplatesForType(entry.type)
+                  const generic = groupedTemplates.genericTemplateForType(entry.type)
+
+                  return (
+                    <View key={`group-${entry.type}`} className="gap-2">
+                      <Choice
+                        selected={isExpanded || isGroupSelected}
+                        onPress={() => onExpandGroup(isExpanded && !isGroupSelected ? null : entry.type)}
+                        title={entry.title}
+                        description={
+                          isGroupSelected && selected ? `Selected: ${selected.name}` : entry.subtitle
+                        }
+                        leading={<AccountMark icon={entry.icon} color={entry.color} />}
+                      />
+                      {isExpanded ? (
+                        <View className="bg-secondary/50 border-border flex-row flex-wrap gap-2 rounded-lg border p-3">
+                          {named.map((preset) => (
+                            <Chip
+                              key={preset.id}
+                              label={preset.name}
+                              selected={selected?.id === preset.id}
+                              onPress={() => onSelect(preset)}
+                            />
+                          ))}
+                          {generic ? (
+                            <Chip
+                              label={`Custom ${ACCOUNT_TYPE_LABELS[entry.type].toLowerCase()}`}
+                              selected={selected?.id === generic.id}
+                              onPress={() => onSelect(generic)}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </View>
+                  )
+                })}
               </View>
             )}
           </Field>

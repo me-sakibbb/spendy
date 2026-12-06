@@ -1,5 +1,8 @@
 import {
   ACCOUNT_COLORS,
+  ACCOUNT_GROUP_META,
+  ACCOUNT_TYPES,
+  CUSTOM_ACCOUNT_TYPES,
   accountEditSchema,
   accountFormSchema,
   FIAT_CURRENCIES,
@@ -9,25 +12,38 @@ import {
   reconcileSchema,
   type AccountEditValues,
   type AccountFormValues,
+  type AccountType,
 } from '@spendy/core'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { useAppRouter } from '../../lib/navigation'
+import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useSupabase } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
-import { useAssetTemplates, type AssetTemplate } from '../catalog/hooks'
+import {
+  GENERIC_TEMPLATE_NAMES,
+  groupAssetTemplates,
+  useAssetTemplates,
+  type AssetTemplate,
+} from '../catalog/hooks'
 import { useAssets, useInvalidateAccounts, type Account } from './hooks'
 
-/** Add account (F4, F7): pick a catalog template or Custom, then fill in the details. */
+/** Add account (F4, F7): pick a catalog template (grouped by type when 2+ exist) or Custom. */
 export function useAddAccount() {
   const supabase = useSupabase()
   const router = useAppRouter()
+  const requestedTypeRaw = useSearchParam('type')
+  const requestedType: AccountType | null = (ACCOUNT_TYPES as readonly string[]).includes(
+    requestedTypeRaw ?? '',
+  )
+    ? (requestedTypeRaw as AccountType)
+    : null
   const invalidate = useInvalidateAccounts()
   const templates = useAssetTemplates()
-  const [step, setStep] = useState<'pick' | 'details'>('pick')
+  const [step, setStep] = useState<'pick' | 'pick-group' | 'details'>('pick')
+  const [pickedGroupType, setPickedGroupType] = useState<AccountType | null>(null)
 
   const form = useZodForm(accountFormSchema, {
     templateId: null,
@@ -39,32 +55,77 @@ export function useAddAccount() {
     openingBalance: '',
   })
 
+  const allTemplates = useMemo(() => templates.data ?? [], [templates.data])
+  const { templatesByType, topLevelEntries, namedTemplatesForType, genericTemplateForType } =
+    useMemo(() => groupAssetTemplates(allTemplates), [allTemplates])
+
+  const groupTemplates = useMemo(
+    () => (pickedGroupType ? namedTemplatesForType(pickedGroupType) : []),
+    [pickedGroupType, namedTemplatesForType],
+  )
+  const genericGroupTemplate = useMemo(
+    () => (pickedGroupType ? genericTemplateForType(pickedGroupType) : undefined),
+    [pickedGroupType, genericTemplateForType],
+  )
+
   const templateId = form.watch('templateId')
-  const template = templates.data?.find((t) => t.id === templateId)
+  const template = allTemplates.find((t) => t.id === templateId)
   const canPickCurrency = Boolean(
-    template && (template.type === 'virtual_card' || template.type === 'stock_broker'),
+    template &&
+      ((template.type === 'virtual_card' &&
+        GENERIC_TEMPLATE_NAMES.has(template.name.toLowerCase())) ||
+        template.type === 'stock_broker'),
   )
   const customAsset = form.watch('asset')
-  // Most templates fix the currency; Virtual card, Stocks and Custom accounts let you pick BDT or USD.
+  // Most templates fix the currency; generic Virtual card, Stocks and Custom accounts let you pick BDT or USD.
   const currency =
     template && !canPickCurrency
       ? template.asset
       : { code: customAsset, scale: FIAT_CURRENCIES[customAsset].scale }
 
-  /** `null` picks Custom. */
-  function pick(next: AssetTemplate | null) {
-    const name = nextAccountName(form.getValues('name'), template?.name ?? '', next?.name ?? '')
-    const defaultFiat = next?.default_asset === 'USD' ? 'USD' : 'BDT'
-    form.reset({
-      ...form.getValues(),
-      templateId: next?.id ?? null,
-      name,
-      asset: next ? defaultFiat : form.getValues('asset'),
-      icon: next?.icon ?? 'wallet',
-      color: next?.color ?? ACCOUNT_COLORS[0],
-    })
-    setStep('details')
-  }
+  /** `null` picks Custom (optionally pre-filled with `customType`). */
+  const pick = useCallback(
+    (next: AssetTemplate | null, customType?: AccountType) => {
+      const currentTemplate = allTemplates.find((t) => t.id === form.getValues('templateId'))
+      const name = nextAccountName(
+        form.getValues('name'),
+        currentTemplate?.name ?? '',
+        next?.name ?? '',
+      )
+      const defaultFiat = next?.default_asset === 'USD' ? 'USD' : 'BDT'
+      const meta = customType ? ACCOUNT_GROUP_META[customType] : undefined
+      const resolvedCustomType =
+        customType && (CUSTOM_ACCOUNT_TYPES as readonly string[]).includes(customType)
+          ? (customType as (typeof CUSTOM_ACCOUNT_TYPES)[number])
+          : 'cash'
+      form.reset({
+        ...form.getValues(),
+        templateId: next?.id ?? null,
+        type: next ? form.getValues('type') : resolvedCustomType,
+        name,
+        asset: next ? defaultFiat : form.getValues('asset'),
+        icon: next?.icon ?? meta?.icon ?? 'wallet',
+        color: next?.color ?? meta?.color ?? ACCOUNT_COLORS[0],
+      })
+      setStep('details')
+    },
+    [allTemplates, form],
+  )
+
+  const appliedRequestedType = useRef(false)
+  useEffect(() => {
+    if (!requestedType || appliedRequestedType.current || allTemplates.length === 0) return
+    appliedRequestedType.current = true
+    const group = templatesByType.get(requestedType) ?? []
+    if (group.length > 1) {
+      setPickedGroupType(requestedType)
+      setStep('pick-group')
+    } else if (group.length === 1) {
+      pick(group[0]!)
+    } else {
+      pick(null, requestedType)
+    }
+  }, [requestedType, allTemplates.length, templatesByType, pick])
 
   const create = useMutation({
     mutationFn: async ({
@@ -108,8 +169,35 @@ export function useAddAccount() {
 
   return {
     step,
-    back: () => (step === 'details' ? setStep('pick') : router.back(ROUTES.money)),
+    back: () => {
+      if (step === 'details') {
+        if (pickedGroupType) {
+          setStep('pick-group')
+        } else if (requestedType) {
+          router.back(ROUTES.accountGroup(requestedType))
+        } else {
+          setStep('pick')
+        }
+      } else if (step === 'pick-group') {
+        if (requestedType) {
+          router.back(ROUTES.accountGroup(requestedType))
+        } else {
+          setPickedGroupType(null)
+          setStep('pick')
+        }
+      } else {
+        router.back(ROUTES.money)
+      }
+    },
     templates,
+    topLevelEntries,
+    pickedGroupType,
+    groupTemplates,
+    genericGroupTemplate,
+    openGroup: (type: AccountType) => {
+      setPickedGroupType(type)
+      setStep('pick-group')
+    },
     template,
     isCustom: step === 'details' && !template,
     canPickCurrency: step === 'details' && canPickCurrency,
@@ -122,11 +210,13 @@ export function useAddAccount() {
   }
 }
 
-/** Edit name, icon, color and net worth inclusion; type, currency and opening are fixed (F5). */
+/** Edit name, icon, color, provider preset, and net worth inclusion; type, currency and opening are fixed (F5). */
 export function useEditAccount(account: Account) {
   const supabase = useSupabase()
   const router = useAppRouter()
   const invalidate = useInvalidateAccounts()
+  const templates = useAssetTemplates()
+  const [templateId, setTemplateId] = useState<string | null>(account.templateId)
 
   const form = useZodForm(accountEditSchema, {
     name: account.name,
@@ -136,6 +226,32 @@ export function useEditAccount(account: Account) {
     showOnHome: account.showOnHome,
   })
 
+  const compatibleAll = useMemo(
+    () =>
+      (templates.data ?? []).filter(
+        (t) =>
+          t.type === account.type &&
+          (t.default_asset === account.asset || GENERIC_TEMPLATE_NAMES.has(t.name.toLowerCase())),
+      ),
+    [templates.data, account.type, account.asset],
+  )
+  const compatibleTemplates = useMemo(
+    () => compatibleAll.filter((t) => !GENERIC_TEMPLATE_NAMES.has(t.name.toLowerCase())),
+    [compatibleAll],
+  )
+  const genericTemplate = useMemo(
+    () => compatibleAll.find((t) => GENERIC_TEMPLATE_NAMES.has(t.name.toLowerCase())) ?? null,
+    [compatibleAll],
+  )
+
+  function pickTemplate(next: AssetTemplate | null) {
+    setTemplateId(next?.id ?? null)
+    if (next) {
+      form.setValue('icon', next.icon, { shouldDirty: true })
+      form.setValue('color', next.color, { shouldDirty: true })
+    }
+  }
+
   const save = useMutation({
     mutationFn: async (values: AccountEditValues) => {
       const { error } = await supabase
@@ -144,6 +260,7 @@ export function useEditAccount(account: Account) {
           name: values.name,
           icon: values.icon,
           color: values.color,
+          template_id: templateId,
           include_in_net_worth: values.includeInNetWorth,
           show_on_home: values.showOnHome,
           updated_at: new Date().toISOString(),
@@ -159,6 +276,10 @@ export function useEditAccount(account: Account) {
 
   return {
     form,
+    compatibleTemplates,
+    genericTemplate,
+    templateId,
+    pickTemplate,
     submit: () => void form.handleSubmit((values) => save.mutate(values))(),
     isSubmitting: save.isPending,
     error: save.error ? errorMessage(save.error) : null,

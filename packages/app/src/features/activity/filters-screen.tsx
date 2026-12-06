@@ -1,3 +1,4 @@
+import { ACCOUNT_GROUP_META, type AccountType } from '@spendy/core'
 import {
   AccountMark,
   Button,
@@ -85,22 +86,41 @@ export function ActivityFiltersScreen() {
       </Field>
 
       <Field label="Accounts">
-        <View className="flex-row flex-wrap gap-2">
-          {editor.accounts.map((account) => (
-            <Chip
-              key={account.id}
-              label={account.archived ? `${account.name} (archived)` : account.name}
-              selected={editor.state.accountIds.includes(account.id)}
-              onPress={() => editor.toggleAccount(account.id)}
-              leading={
-                <AccountMark
-                  icon={account.icon}
-                  color={account.color}
-                  className="h-6 w-6 rounded-full"
-                />
-              }
-            />
-          ))}
+        <View className="gap-3">
+          {(() => {
+            const byType = new Map<AccountType, typeof editor.accounts>()
+            const order: AccountType[] = []
+            for (const account of editor.accounts) {
+              const list = byType.get(account.type) ?? []
+              if (list.length === 0) order.push(account.type)
+              list.push(account)
+              byType.set(account.type, list)
+            }
+            return order.map((type) => (
+              <View key={type} className="gap-1.5">
+                <Text className="text-muted-foreground text-xs font-medium">
+                  {ACCOUNT_GROUP_META[type].label}
+                </Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {byType.get(type)!.map((account) => (
+                    <Chip
+                      key={account.id}
+                      label={account.archived ? `${account.name} (archived)` : account.name}
+                      selected={editor.state.accountIds.includes(account.id)}
+                      onPress={() => editor.toggleAccount(account.id)}
+                      leading={
+                        <AccountMark
+                          icon={account.icon}
+                          color={account.color}
+                          className="h-6 w-6 rounded-full"
+                        />
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+            ))
+          })()}
         </View>
       </Field>
 

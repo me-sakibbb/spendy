@@ -1,4 +1,4 @@
-import { Button, Icon, Screen, SegmentedControl, Text } from '@spendy/ui'
+import { AccountMark, Button, Icon, ListRow, Screen, SegmentedControl, Text } from '@spendy/ui'
 import { View } from 'react-native'
 
 import { AppTopBar } from '../../components/app-top-bar'
@@ -84,35 +84,56 @@ export function AccountsScreen() {
             <>
               <View className="gap-2.5">
                 <FormError message={reorder.error} />
-                {active.map((account, i) => (
-                  <AccountRow
-                    key={account.id}
-                    account={account}
-                    onPress={
-                      reorder.isReordering
-                        ? undefined
-                        : () => router.push(ROUTES.account(account.id))
-                    }
-                    trailing={
-                      reorder.isReordering ? (
-                        <View className="flex-row gap-2">
-                          <IconButton
-                            icon="chevron-up"
-                            label={`Move ${account.name} up`}
-                            disabled={i === 0}
-                            onPress={() => reorder.moveUp(account.id)}
-                          />
-                          <IconButton
-                            icon="chevron-down"
-                            label={`Move ${account.name} down`}
-                            disabled={i === active.length - 1}
-                            onPress={() => reorder.moveDown(account.id)}
-                          />
-                        </View>
-                      ) : undefined
-                    }
-                  />
-                ))}
+                {reorder.isReordering
+                  ? active.map((account, i) => (
+                      <AccountRow
+                        key={account.id}
+                        account={account}
+                        trailing={
+                          <View className="flex-row gap-2">
+                            <IconButton
+                              icon="chevron-up"
+                              label={`Move ${account.name} up`}
+                              disabled={i === 0}
+                              onPress={() => reorder.moveUp(account.id)}
+                            />
+                            <IconButton
+                              icon="chevron-down"
+                              label={`Move ${account.name} down`}
+                              disabled={i === active.length - 1}
+                              onPress={() => reorder.moveDown(account.id)}
+                            />
+                          </View>
+                        }
+                      />
+                    ))
+                  : data.groupedActive.map((entry) =>
+                      entry.kind === 'single' ? (
+                        <AccountRow
+                          key={entry.account.id}
+                          account={entry.account}
+                          onPress={() => router.push(ROUTES.account(entry.account.id))}
+                        />
+                      ) : (
+                        <ListRow
+                          key={`group-${entry.group.type}`}
+                          title={entry.group.title}
+                          subtitle={`${entry.group.accounts.length} ${entry.group.accounts.length === 1 ? 'account' : 'accounts'}`}
+                          leading={
+                            <AccountMark icon={entry.group.icon} color={entry.group.color} />
+                          }
+                          onPress={() => router.push(ROUTES.accountGroup(entry.group.type))}
+                          trailing={
+                            <View className="flex-row items-center gap-2">
+                              <Text className="font-semibold tabular-nums">
+                                {entry.group.balanceLabel}
+                              </Text>
+                              <Icon name="chevron-right" size={16} className="text-muted-foreground" />
+                            </View>
+                          }
+                        />
+                      ),
+                    )}
                 {active.length === 0 ? (
                   <Text className="text-muted-foreground">
                     No active accounts. Add one to get started.

@@ -1,6 +1,6 @@
 import { ACCOUNT_COLORS, ACCOUNT_ICONS } from '@spendy/core'
-import { Button, Screen, ScreenHeader, Switch, Text } from '@spendy/ui'
-import { View } from 'react-native'
+import { Button, Chip, Field, Screen, ScreenHeader, Switch, Text } from '@spendy/ui'
+import { ScrollView, View } from 'react-native'
 import { Controller } from 'react-hook-form'
 
 import { AppearanceFields } from '../../components/appearance-fields'
@@ -39,6 +39,36 @@ function EditAccount({ account }: { account: AccountView }) {
     >
       <ScreenHeader title="Edit account" onBack={() => router.back(ROUTES.account(account.id))} />
       <FormInput control={edit.form.control} name="name" label="Account name" />
+      {edit.compatibleTemplates.length > 0 ? (
+        <Field
+          label="Provider preset"
+          hint="Links fee presets and branding without changing your balance or history."
+        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-2"
+          >
+            {edit.compatibleTemplates.map((preset) => (
+              <Chip
+                key={preset.id}
+                label={preset.name}
+                selected={edit.templateId === preset.id}
+                onPress={() => edit.pickTemplate(preset)}
+              />
+            ))}
+            <Chip
+              label="Custom"
+              selected={
+                edit.templateId === null ||
+                (edit.genericTemplate !== null && edit.templateId === edit.genericTemplate.id)
+              }
+              onPress={() => edit.pickTemplate(edit.genericTemplate)}
+            />
+          </ScrollView>
+        </Field>
+      ) : null}
       <AppearanceFields control={edit.form.control} icons={ACCOUNT_ICONS} colors={ACCOUNT_COLORS} />
       <Controller
         control={edit.form.control}

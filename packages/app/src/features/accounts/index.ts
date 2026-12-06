@@ -1,4 +1,5 @@
 export { AccountDetailScreen } from './account-detail-screen'
+export { AccountGroupScreen } from './account-group-screen'
 export { AccountsScreen } from './accounts-screen'
 export { AddAccountScreen } from './add-account-screen'
 export { ArchivedAccountsScreen } from './archived-accounts-screen'

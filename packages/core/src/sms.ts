@@ -456,9 +456,9 @@ export function parseSmsRegex({
     return { isTransactional: false }
   }
 
-  const hasUsd =
-    /(?:\bUSD\b|\bUSDT\b|\bUSDC\b|\$)/i.test(trimmed) && !/\bBDT\b|\bTk\.?\b|৳/i.test(trimmed)
-  const asset: FiatCurrency = hasUsd ? 'USD' : defaultAsset === 'USD' && !/\bBDT\b|\bTk\.?\b|৳/i.test(trimmed) ? 'USD' : 'BDT'
+  const hasBdt = /(?:^|[^a-zA-Z])(?:BDT|Tk\.?|Taka)\b|৳/i.test(trimmed)
+  const hasUsd = /(?:^|[^a-zA-Z])(?:USD|USDT|USDC)\b|\$/i.test(trimmed) && !hasBdt
+  const asset: FiatCurrency = hasUsd ? 'USD' : defaultAsset === 'USD' && !hasBdt ? 'USD' : 'BDT'
   const scale = FIAT_CURRENCIES[asset].scale
 
   const amountStr = extractAmountString(trimmed, asset)

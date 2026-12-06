@@ -32,10 +32,15 @@ import type { NotificationApp, SmsSender } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
-import { useServices, type InstalledApp } from '../../provider/services'
+import {
+  useServices,
+  type DeviceAppNotification,
+  type InstalledApp,
+} from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
+import { AccountChips } from '../transactions/components'
 import {
   useDeleteNotificationApp,
   useDeleteSmsSender,
@@ -88,6 +93,7 @@ export function SmsSettingsScreen() {
   const [hasNotifPermission, setHasNotifPermission] = useState<boolean | null>(null)
   const [recentSenders, setRecentSenders] = useState<string[]>([])
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([])
+  const [bufferedNotifs, setBufferedNotifs] = useState<DeviceAppNotification[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editing, setEditing] = useState<SmsSender | undefined>(undefined)
   const [appSheetOpen, setAppSheetOpen] = useState(false)
@@ -124,6 +130,10 @@ export function SmsSettingsScreen() {
     if (!notificationReader?.isAvailable) return
     const refreshNotif = () => {
       void notificationReader.hasPermission().then(setHasNotifPermission).catch(() => {})
+      void notificationReader
+        .readQueuedNotifications(0, 20)
+        .then((items) => setBufferedNotifs([...items].reverse()))
+        .catch(() => {})
     }
     refreshNotif()
     void notificationReader.listInstalledApps().then(setInstalledApps).catch(() => {})
@@ -131,7 +141,7 @@ export function SmsSettingsScreen() {
       if (state === 'active') refreshNotif()
     })
     return () => sub.remove()
-  }, [notificationReader])
+  }, [notificationReader, scanner.lastSummary?.scannedAt])
 
   const requestSmsPermission = async () => {
     if (!smsReader) return
@@ -489,6 +499,61 @@ export function SmsSettingsScreen() {
               })}
             </View>
           )}
+
+          {notificationReader?.isAvailable ? (
+            <View className="bg-card border-border gap-2 rounded-lg border p-3.5">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Captured on this phone ({bufferedNotifs.length})
+                </Text>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => void notificationReader.openPermissionSettings()}
+                >
+                  <Text className="text-link text-xs font-semibold">Open access</Text>
+                </Button>
+              </View>
+              {bufferedNotifs.length === 0 ? (
+                <Text className="text-muted-foreground text-xs leading-4">
+                  No alerts buffered from watched apps yet. If you just enabled Notification access,
+                  toggle Spendy off and back on in Android Notification access so Android binds the
+                  listener.
+                </Text>
+              ) : (
+                <View className="gap-2">
+                  {bufferedNotifs.slice(0, 5).map((n) => (
+                    <View
+                      key={n.id}
+                      className="border-border flex-row items-center justify-between gap-2 border-t pt-2"
+                    >
+                      <View className="min-w-0 flex-1">
+                        <Text className="text-muted-foreground text-[11px]">
+                          {n.packageName} ·{' '}
+                          {new Date(n.postedAt).toLocaleString('en-US', {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                        </Text>
+                        <Text className="text-xs" numberOfLines={3}>
+                          {n.body}
+                        </Text>
+                      </View>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => void scanner.importNotification(n)}
+                      >
+                        <Text>Import</Text>
+                      </Button>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -551,30 +616,25 @@ export function SmsSettingsScreen() {
             name="accountId"
             render={({ field, fieldState }) => (
               <Field label="Linked Spendy account" error={fieldState.error?.message}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View className="flex-row gap-2">
-                    {liveAccounts.map((acct) => (
-                      <Chip
-                        key={acct.id}
-                        label={`${acct.name} (${acct.asset})`}
-                        selected={field.value === acct.id}
-                        onPress={() => {
-                          field.onChange(acct.id)
-                          if (!editing) {
-                            const next = suggestSmsSenderForAccount({
-                              accountName: acct.name,
-                              accountType: acct.type,
-                              recentSenders,
-                            })
-                            form.setValue('senderAddress', next.defaultSender ?? '', {
-                              shouldValidate: form.formState.isSubmitted,
-                            })
-                          }
-                        }}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
+                <AccountChips
+                  accounts={liveAccounts}
+                  selectedId={field.value}
+                  selectedAsset={accountById.get(field.value)?.asset}
+                  onPick={(id) => {
+                    field.onChange(id)
+                    const acct = accountById.get(id)
+                    if (!editing && acct) {
+                      const next = suggestSmsSenderForAccount({
+                        accountName: acct.name,
+                        accountType: acct.type,
+                        recentSenders,
+                      })
+                      form.setValue('senderAddress', next.defaultSender ?? '', {
+                        shouldValidate: form.formState.isSubmitted,
+                      })
+                    }
+                  }}
+                />
               </Field>
             )}
           />
@@ -701,18 +761,12 @@ export function SmsSettingsScreen() {
             name="accountId"
             render={({ field, fieldState }) => (
               <Field label="Linked Spendy account" error={fieldState.error?.message}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View className="flex-row gap-2">
-                    {nonCashAccounts.map((acct) => (
-                      <Chip
-                        key={acct.id}
-                        label={`${acct.name} (${acct.asset})`}
-                        selected={field.value === acct.id}
-                        onPress={() => field.onChange(acct.id)}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
+                <AccountChips
+                  accounts={nonCashAccounts}
+                  selectedId={field.value}
+                  selectedAsset={accountById.get(field.value)?.asset}
+                  onPick={(id) => field.onChange(id)}
+                />
               </Field>
             )}
           />

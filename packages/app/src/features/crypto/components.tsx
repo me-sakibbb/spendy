@@ -1,10 +1,12 @@
 import {
+  ACCOUNT_GROUP_META,
   assetMarket,
   COST_CURRENCIES,
   formatMoney,
   formatRate,
   isStablecoin,
   usdtUnitPrice,
+  type AccountType,
   type CostCurrency,
 } from '@spendy/core'
 import {
@@ -816,35 +818,52 @@ function AccountPickerSheet({
         <Text role="heading" className="text-xl font-semibold tracking-tight">
           {title}
         </Text>
-        <ScrollView className="max-h-80" contentContainerClassName="gap-2">
-          {accounts.map((acc) => {
-            const active = acc.id === selectedId
-            return (
-              <PressableScale
-                key={acc.id}
-                onPress={() => {
-                  haptics.tap()
-                  onPick(acc.id)
-                  onClose()
-                }}
-                className={cn(
-                  'bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3',
-                  active && 'border-primary border',
-                )}
-              >
-                <AccountMark icon={acc.icon} color={acc.color} className="h-9 w-9" />
-                <View className="min-w-0 flex-1">
-                  <Text className="font-semibold" numberOfLines={1}>
-                    {acc.name}
-                  </Text>
-                  <Text className="text-muted-foreground text-xs">
-                    {acc.typeLabel} · {acc.asset}
-                  </Text>
-                </View>
-                {active ? <Icon name="check" size={18} className="text-link" /> : null}
-              </PressableScale>
-            )
-          })}
+        <ScrollView className="max-h-80" contentContainerClassName="gap-3">
+          {(() => {
+            const byType = new Map<AccountType, Account[]>()
+            const order: AccountType[] = []
+            for (const acc of accounts) {
+              const list = byType.get(acc.type) ?? []
+              if (list.length === 0) order.push(acc.type)
+              list.push(acc)
+              byType.set(acc.type, list)
+            }
+            return order.map((type) => (
+              <View key={type} className="gap-2">
+                <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+                  {ACCOUNT_GROUP_META[type].label}
+                </Text>
+                {byType.get(type)!.map((acc) => {
+                  const active = acc.id === selectedId
+                  return (
+                    <PressableScale
+                      key={acc.id}
+                      onPress={() => {
+                        haptics.tap()
+                        onPick(acc.id)
+                        onClose()
+                      }}
+                      className={cn(
+                        'bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3',
+                        active && 'border-primary border',
+                      )}
+                    >
+                      <AccountMark icon={acc.icon} color={acc.color} className="h-9 w-9" />
+                      <View className="min-w-0 flex-1">
+                        <Text className="font-semibold" numberOfLines={1}>
+                          {acc.name}
+                        </Text>
+                        <Text className="text-muted-foreground text-xs">
+                          {acc.typeLabel} · {acc.asset}
+                        </Text>
+                      </View>
+                      {active ? <Icon name="check" size={18} className="text-link" /> : null}
+                    </PressableScale>
+                  )
+                })}
+              </View>
+            ))
+          })()}
         </ScrollView>
       </View>
     </BottomSheet>

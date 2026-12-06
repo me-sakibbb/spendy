@@ -397,6 +397,54 @@ describe('App notification helpers & RedotPay parsing', () => {
       expect(roundedUsdt.asset).toBe('USD')
       expect(roundedUsdt.amount).toBe(413n)
     }
+
+    const foodpandaBdt = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Transaction successful: Card 4665 trabnsaction successful Foodpanda Bangladesh Limi 309.00 BDT',
+      defaultAsset: 'USD',
+    })
+    expect(foodpandaBdt.isTransactional).toBe(true)
+    if (foodpandaBdt.isTransactional) {
+      expect(foodpandaBdt.kind).toBe('expense')
+      expect(foodpandaBdt.asset).toBe('BDT')
+      expect(foodpandaBdt.amount).toBe(30900n)
+    }
+
+    const attachedBdt = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Transaction successful: Card 4665 transaction successful\nFoodpanda Bangladesh Limi 309.00BDT',
+      defaultAsset: 'USD',
+    })
+    expect(attachedBdt.isTransactional).toBe(true)
+    if (attachedBdt.isTransactional) {
+      expect(attachedBdt.kind).toBe('expense')
+      expect(attachedBdt.asset).toBe('BDT')
+      expect(attachedBdt.amount).toBe(30900n)
+    }
+
+    const attachedIntBdt = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Transaction successful: Card 4665 transaction successful\nFoodpanda Bangladesh Limi 309BDT',
+      defaultAsset: 'USD',
+    })
+    expect(attachedIntBdt.isTransactional).toBe(true)
+    if (attachedIntBdt.isTransactional) {
+      expect(attachedIntBdt.kind).toBe('expense')
+      expect(attachedIntBdt.asset).toBe('BDT')
+      expect(attachedIntBdt.amount).toBe(30900n)
+    }
+
+    const attachedUsdt = parseSmsRegex({
+      sender: 'RedotPay',
+      body: 'Paid 15.50USDT at OpenAI',
+      defaultAsset: 'BDT',
+    })
+    expect(attachedUsdt.isTransactional).toBe(true)
+    if (attachedUsdt.isTransactional) {
+      expect(attachedUsdt.kind).toBe('expense')
+      expect(attachedUsdt.asset).toBe('USD')
+      expect(attachedUsdt.amount).toBe(1550n)
+    }
   })
 
   it('rounds AI output amounts and fees with >2 decimal places to USD cents', () => {

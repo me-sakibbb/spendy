@@ -22,7 +22,10 @@ import { supabaseEnv } from '@/lib/supabase/env'
  */
 
 const DAILY_LIMIT = 200
-const GROQ_TIMEOUT_MS = 10_000
+const GROQ_TIMEOUT_MS = 15_000
+const GROQ_MAX_TOKENS = 640
+const GROQ_RETRY_DELAY_MS = 800
+const GROQ_MAX_RETRY_DELAY_MS = 3_000
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b'
 
@@ -30,36 +33,68 @@ function json(body: SmsParseResponse | { error: string }, status = 200) {
   return Response.json(body, { status })
 }
 
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+function retryDelayMs(response: Response): number {
+  const raw = response.headers.get('retry-after')
+  const seconds = raw ? Number(raw) : NaN
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(Math.round(seconds * 1000), GROQ_MAX_RETRY_DELAY_MS)
+  }
+  return GROQ_RETRY_DELAY_MS
+}
+
 async function extract(model: string, apiKey: string, system: string, user: string) {
-  const response = await fetch(GROQ_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-      temperature: 0.1,
-      max_completion_tokens: 320,
-      response_format: { type: 'json_object' },
-    }),
-    signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`Groq responded ${response.status}`)
-  const body = (await response.json()) as {
-    choices?: { finish_reason?: string | null; message?: { content?: string | null } }[]
-    usage?: { completion_tokens?: number; prompt_tokens?: number }
+  let lastError: unknown
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(GROQ_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: 0.1,
+          max_completion_tokens: GROQ_MAX_TOKENS,
+          response_format: { type: 'json_object' },
+        }),
+        signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+      })
+      if (!response.ok) {
+        const retryable = response.status === 429 || response.status >= 500
+        if (retryable && attempt === 0) {
+          await sleep(retryDelayMs(response))
+          continue
+        }
+        throw new Error(`Groq responded ${response.status}`)
+      }
+      const body = (await response.json()) as {
+        choices?: { finish_reason?: string | null; message?: { content?: string | null } }[]
+        usage?: { completion_tokens?: number; prompt_tokens?: number }
+      }
+      return {
+        text: body.choices?.[0]?.message?.content ?? '',
+        inputTokens: body.usage?.prompt_tokens,
+        outputTokens: body.usage?.completion_tokens,
+        stopReason: body.choices?.[0]?.finish_reason ?? undefined,
+      }
+    } catch (err) {
+      lastError = err
+      if (attempt === 0) {
+        await sleep(GROQ_RETRY_DELAY_MS)
+        continue
+      }
+    }
   }
-  return {
-    text: body.choices?.[0]?.message?.content ?? '',
-    inputTokens: body.usage?.prompt_tokens,
-    outputTokens: body.usage?.completion_tokens,
-    stopReason: body.choices?.[0]?.finish_reason ?? undefined,
-  }
+  throw lastError instanceof Error ? lastError : new Error('Groq request failed')
 }
 
 export async function POST(request: Request) {
@@ -139,7 +174,7 @@ export async function POST(request: Request) {
       $ai_http_status: 200,
       $ai_stop_reason: generation.stopReason,
       $ai_temperature: 0.1,
-      $ai_max_tokens: 320,
+      $ai_max_tokens: GROQ_MAX_TOKENS,
     })
 
     const result = parseSmsAiOutput(

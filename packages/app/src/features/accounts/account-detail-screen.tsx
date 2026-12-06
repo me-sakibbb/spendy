@@ -1,3 +1,4 @@
+import { isPortfolioAccount } from '@spendy/core'
 import { AccountMark, Button, ConfirmDialog, Icon, Screen, ScreenHeader, Text } from '@spendy/ui'
 import { useMemo } from 'react'
 import { View } from 'react-native'
@@ -44,7 +45,15 @@ function AccountDetail({ account }: { account: AccountView }) {
     <Screen className="gap-6">
       <ScreenHeader
         title={account.name}
-        onBack={() => router.back(account.archived ? ROUTES.accountsArchived : ROUTES.money)}
+        onBack={() =>
+          router.back(
+            account.archived
+              ? ROUTES.accountsArchived
+              : !isPortfolioAccount(account.type)
+                ? ROUTES.accountGroup(account.type)
+                : ROUTES.money,
+          )
+        }
         action={
           <Button
             variant="ghost"

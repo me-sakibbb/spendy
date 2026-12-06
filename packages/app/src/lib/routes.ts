@@ -47,7 +47,9 @@ export const ROUTES = {
   resetPassword: '/reset-password',
   onboarding: '/onboarding',
   accountNew: '/accounts/new',
+  accountNewOfType: (type: string) => `/accounts/new?type=${encodeURIComponent(type)}`,
   accountsArchived: '/accounts/archived',
+  accountGroup: (type: string) => `/accounts/group/${encodeURIComponent(type)}`,
   account: (id: string) => `/accounts/${id}`,
   accountEdit: (id: string) => `/accounts/${id}/edit`,
   accountReconcile: (id: string, asset?: string) =>

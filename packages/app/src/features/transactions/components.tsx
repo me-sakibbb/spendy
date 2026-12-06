@@ -13,11 +13,13 @@ import {
   Text,
 } from '@spendy/ui'
 import {
+  ACCOUNT_GROUP_META,
   ACTIVITY_KIND_LABELS,
   ACTIVITY_KINDS,
   displayAssetCode,
   isPortfolioAccount,
   RECURRING_FREQ_LABELS,
+  type AccountType,
   type ActivityKind,
 } from '@spendy/core'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -64,8 +66,9 @@ export function TypeControl({
 
 /**
  * A horizontal row of account chips for picking one account.
- * Portfolio accounts (crypto exchanges, stock brokers) are parent-only: tapping one
- * expands its sub-account (holding) chips below rather than selecting the parent wallet.
+ * - Types with 2+ accounts (e.g. Bank accounts, Virtual cards) collapse under a non-selectable
+ *   parent chip that expands their sub-accounts below.
+ * - Portfolio accounts (crypto exchanges, stock brokers) expand their coins/holdings below.
  */
 export function AccountChips({
   accounts,
@@ -81,6 +84,24 @@ export function AccountChips({
   /** Optional chip placed at the start of the row (e.g. "None" on loans). */
   leading?: ReactNode
 }) {
+  const byType = new Map<AccountType, Account[]>()
+  const typeOrder: AccountType[] = []
+  for (const a of accounts) {
+    let bucket = byType.get(a.type)
+    if (!bucket) {
+      bucket = []
+      byType.set(a.type, bucket)
+      typeOrder.push(a.type)
+    }
+    bucket.push(a)
+  }
+
+  const [expandedGroupType, setExpandedGroupType] = useState<AccountType | null>(() => {
+    const selected = accounts.find((a) => a.id === selectedId)
+    if (!selected) return null
+    const count = byType.get(selected.type)?.length ?? 0
+    return !isPortfolioAccount(selected.type) || count > 1 ? selected.type : null
+  })
   const [expandedParentId, setExpandedParentId] = useState<string | null>(() => {
     const selected = accounts.find((a) => a.id === selectedId)
     return selected && isPortfolioAccount(selected.type) ? selected.id : null
@@ -89,7 +110,12 @@ export function AccountChips({
   useEffect(() => {
     if (!selectedId) return
     const selected = accounts.find((a) => a.id === selectedId)
-    if (selected && isPortfolioAccount(selected.type)) {
+    if (!selected) return
+    const groupSize = accounts.filter((a) => a.type === selected.type).length
+    if (!isPortfolioAccount(selected.type) || groupSize > 1) {
+      setExpandedGroupType(selected.type)
+    }
+    if (isPortfolioAccount(selected.type)) {
       setExpandedParentId(selected.id)
     }
   }, [accounts, selectedId])
@@ -97,6 +123,12 @@ export function AccountChips({
   if (accounts.length === 0 && !leading) {
     return <Text className="text-muted-foreground">Add an account on the Money tab first.</Text>
   }
+
+  const expandedGroupAccounts =
+    expandedGroupType &&
+    (!isPortfolioAccount(expandedGroupType) || (byType.get(expandedGroupType)?.length ?? 0) > 1)
+      ? (byType.get(expandedGroupType) ?? null)
+      : null
 
   const expandedAccount = expandedParentId
     ? accounts.find((a) => a.id === expandedParentId && isPortfolioAccount(a.type))
@@ -113,6 +145,59 @@ export function AccountChips({
       })
     : []
 
+  const renderSingleOrPortfolioChip = (account: Account, inGroup = false) => {
+    const isPortfolio = isPortfolioAccount(account.type)
+    if (!isPortfolio) {
+      return (
+        <Chip
+          key={account.id}
+          label={account.name}
+          selected={account.id === selectedId}
+          onPress={() => {
+            if (!inGroup) setExpandedGroupType(null)
+            setExpandedParentId(null)
+            onPick(account.id, account.asset)
+          }}
+          leading={
+            <AccountMark
+              icon={account.icon}
+              color={account.color}
+              className="h-6 w-6 rounded-full"
+            />
+          }
+        />
+      )
+    }
+
+    const hasSelectedChild = account.id === selectedId && Boolean(selectedAsset)
+    const isExpanded = expandedAccount?.id === account.id
+    const baseLabel = hasSelectedChild
+      ? `${account.name} · ${displayAssetCode(selectedAsset!)}`
+      : account.name
+    const label = `${baseLabel} ${isExpanded ? '▾' : '▸'}`
+
+    return (
+      <Chip
+        key={account.id}
+        label={label}
+        selected={hasSelectedChild}
+        onPress={() => {
+          if (!inGroup) setExpandedGroupType(null)
+          setExpandedParentId((prev) =>
+            prev === account.id && !hasSelectedChild ? null : account.id,
+          )
+        }}
+        leading={
+          <AccountMark
+            icon={account.icon}
+            color={account.color}
+            className="h-6 w-6 rounded-full"
+          />
+        }
+      />
+    )
+  }
+
   return (
     <View className="gap-2">
       <ScrollView
@@ -122,57 +207,58 @@ export function AccountChips({
         contentContainerClassName="gap-2"
       >
         {leading}
-        {accounts.map((account) => {
-          const isPortfolio = isPortfolioAccount(account.type)
-          if (!isPortfolio) {
-            return (
-              <Chip
-                key={account.id}
-                label={account.name}
-                selected={account.id === selectedId}
-                onPress={() => {
-                  setExpandedParentId(null)
-                  onPick(account.id, account.asset)
-                }}
-                leading={
-                  <AccountMark
-                    icon={account.icon}
-                    color={account.color}
-                    className="h-6 w-6 rounded-full"
-                  />
-                }
-              />
-            )
+        {typeOrder.map((type) => {
+          const groupAccounts = byType.get(type)!
+          if (groupAccounts.length === 1 && isPortfolioAccount(type)) {
+            return renderSingleOrPortfolioChip(groupAccounts[0]!)
           }
 
-          const hasSelectedChild = account.id === selectedId && Boolean(selectedAsset)
-          const isExpanded = expandedAccount?.id === account.id
+          const meta = ACCOUNT_GROUP_META[type]
+          const selectedChild = groupAccounts.find((a) => a.id === selectedId)
+          const hasSelectedChild = Boolean(
+            selectedChild && (!isPortfolioAccount(selectedChild.type) || Boolean(selectedAsset)),
+          )
+          const isExpanded = expandedGroupType === type
           const baseLabel = hasSelectedChild
-            ? `${account.name} · ${displayAssetCode(selectedAsset!)}`
-            : account.name
-          const label = `${baseLabel} ${isExpanded ? '▾' : '▸'}`
+            ? isPortfolioAccount(selectedChild!.type) && selectedAsset
+              ? `${meta.label} · ${selectedChild!.name} · ${displayAssetCode(selectedAsset)}`
+              : `${meta.label} · ${selectedChild!.name}`
+            : meta.label
 
           return (
             <Chip
-              key={account.id}
-              label={label}
+              key={`group-${type}`}
+              label={`${baseLabel} ${isExpanded ? '▾' : '▸'}`}
               selected={hasSelectedChild}
               onPress={() => {
-                setExpandedParentId((prev) =>
-                  prev === account.id && !hasSelectedChild ? null : account.id,
+                setExpandedParentId(null)
+                setExpandedGroupType((prev) =>
+                  prev === type && !hasSelectedChild ? null : type,
                 )
               }}
               leading={
-                <AccountMark
-                  icon={account.icon}
-                  color={account.color}
-                  className="h-6 w-6 rounded-full"
-                />
+                <AccountMark icon={meta.icon} color={meta.color} className="h-6 w-6 rounded-full" />
               }
             />
           )
         })}
       </ScrollView>
+
+      {expandedGroupAccounts && expandedGroupType ? (
+        <View className="bg-secondary/50 border-border gap-2 rounded-lg border p-2.5">
+          <Text className="text-muted-foreground text-xs font-medium">
+            {ACCOUNT_GROUP_META[expandedGroupType].label}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-2"
+          >
+            {expandedGroupAccounts.map((acct) => renderSingleOrPortfolioChip(acct, true))}
+          </ScrollView>
+        </View>
+      ) : null}
 
       {expandedAccount ? (
         <View className="bg-secondary/50 border-border gap-2 rounded-lg border p-2.5">

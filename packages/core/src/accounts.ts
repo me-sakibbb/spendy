@@ -37,6 +37,55 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   custom: 'Other',
 }
 
+export const ACCOUNT_GROUP_META: Record<
+  AccountType,
+  { label: string; icon: string; color: string; hint: string }
+> = {
+  cash: { label: 'Cash', icon: 'wallet', color: '#3DDC97', hint: 'BDT' },
+  mobile_wallet: {
+    label: 'Mobile wallets',
+    icon: 'smartphone',
+    color: '#E2136E',
+    hint: 'bKash, Nagad, Rocket & more',
+  },
+  bank: {
+    label: 'Bank accounts',
+    icon: 'landmark',
+    color: '#3B82F6',
+    hint: 'City Bank, BRAC Bank, EBL & more',
+  },
+  crypto_exchange: {
+    label: 'Crypto',
+    icon: 'bitcoin',
+    color: '#F0B90B',
+    hint: 'Binance & crypto wallets',
+  },
+  stock_broker: {
+    label: 'Stocks',
+    icon: 'trending-up',
+    color: '#14B8A6',
+    hint: 'US (USD) & DSE (BDT)',
+  },
+  virtual_card: {
+    label: 'Virtual cards',
+    icon: 'credit-card',
+    color: '#A855F7',
+    hint: 'RedotPay, Payoneer & more',
+  },
+  transit_card: {
+    label: 'Transit cards',
+    icon: 'train-front',
+    color: '#0EA5E9',
+    hint: 'Rapid Pass · BDT',
+  },
+  custom: {
+    label: 'Other accounts',
+    icon: 'briefcase',
+    color: '#64748B',
+    hint: 'Custom accounts',
+  },
+}
+
 /** True for multi-holding portfolio accounts whose balance lives under sub-assets. */
 export function isPortfolioAccount(type: AccountType): boolean {
   return type === 'crypto_exchange' || type === 'stock_broker'

@@ -1,5 +1,6 @@
 import {
   ACCOUNT_COLORS,
+  ACCOUNT_GROUP_META,
   ACCOUNT_ICONS,
   ACCOUNT_TYPE_LABELS,
   CUSTOM_ACCOUNT_ASSETS,
@@ -71,7 +72,13 @@ export function AddAccountScreen() {
       }
     >
       <ScreenHeader
-        title={add.step === 'pick' ? 'Add account' : (add.template?.name ?? 'Custom account')}
+        title={
+          add.step === 'pick'
+            ? 'Add account'
+            : add.step === 'pick-group' && add.pickedGroupType
+              ? ACCOUNT_GROUP_META[add.pickedGroupType].label
+              : (add.template?.name ?? 'Custom account')
+        }
         onBack={add.back}
       />
 
@@ -87,16 +94,29 @@ export function AddAccountScreen() {
             />
           ) : (
             <>
-              {add.templates.data.map((template) => (
-                <ListRow
-                  key={template.id}
-                  title={template.name}
-                  subtitle={templateSubtitle(template.type, template.asset.code)}
-                  leading={<AccountMark icon={template.icon} color={template.color} />}
-                  trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
-                  onPress={() => add.pick(template)}
-                />
-              ))}
+              {add.topLevelEntries.map((entry) =>
+                entry.kind === 'group' ? (
+                  <ListRow
+                    key={`group-${entry.type}`}
+                    title={entry.title}
+                    subtitle={entry.subtitle}
+                    leading={<AccountMark icon={entry.icon} color={entry.color} />}
+                    trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+                    onPress={() => add.openGroup(entry.type)}
+                  />
+                ) : (
+                  <ListRow
+                    key={entry.template.id}
+                    title={entry.template.name}
+                    subtitle={templateSubtitle(entry.template.type, entry.template.asset.code)}
+                    leading={
+                      <AccountMark icon={entry.template.icon} color={entry.template.color} />
+                    }
+                    trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+                    onPress={() => add.pick(entry.template)}
+                  />
+                ),
+              )}
               <ListRow
                 title="Custom"
                 subtitle="Any other cash, wallet, card or bank account"
@@ -106,6 +126,43 @@ export function AddAccountScreen() {
               />
             </>
           )}
+        </View>
+      ) : add.step === 'pick-group' && add.pickedGroupType ? (
+        <View className="gap-2.5">
+          <Text className="text-muted-foreground">
+            Choose a {ACCOUNT_TYPE_LABELS[add.pickedGroupType].toLowerCase()} or add a custom one
+          </Text>
+          {add.groupTemplates.map((template) => (
+            <ListRow
+              key={template.id}
+              title={template.name}
+              subtitle={
+                /redotpay/i.test(template.name)
+                  ? 'USD · 1% conversion + 1.2% non-USD FX'
+                  : template.asset.code
+              }
+              leading={<AccountMark icon={template.icon} color={template.color} />}
+              trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+              onPress={() => add.pick(template)}
+            />
+          ))}
+          <ListRow
+            title={`Custom ${ACCOUNT_TYPE_LABELS[add.pickedGroupType].toLowerCase()}`}
+            subtitle={`Any other ${ACCOUNT_TYPE_LABELS[add.pickedGroupType].toLowerCase()}`}
+            leading={
+              <AccountMark
+                icon={ACCOUNT_GROUP_META[add.pickedGroupType].icon}
+                color={ACCOUNT_GROUP_META[add.pickedGroupType].color}
+              />
+            }
+            trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+            onPress={() =>
+              add.pick(
+                add.genericGroupTemplate ?? null,
+                add.genericGroupTemplate ? undefined : (add.pickedGroupType ?? undefined),
+              )
+            }
+          />
         </View>
       ) : (
         <View className="gap-5">

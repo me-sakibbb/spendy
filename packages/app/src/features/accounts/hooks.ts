@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_GROUP_META,
   ACCOUNT_TYPE_LABELS,
   BASE_CURRENCY,
   convertMinorInverse,
@@ -539,6 +540,51 @@ export function useNetWorth() {
       toView(a, result.byAccount.get(a.id), rates.data, displayCurrency),
     )
 
+    const activeViews = views.filter((a) => !a.archived)
+
+    const byType = new Map<AccountType, AccountView[]>()
+    const typeOrder: AccountType[] = []
+    for (const v of activeViews) {
+      let bucket = byType.get(v.type)
+      if (!bucket) {
+        bucket = []
+        byType.set(v.type, bucket)
+        typeOrder.push(v.type)
+      }
+      bucket.push(v)
+    }
+
+    // Non-portfolio types always group under their parent category (even with 1 account).
+    // Single portfolio accounts (e.g. 1 Binance) stay direct since they already hold coins/stocks.
+    const groupedActive: MoneyAccountEntry[] = typeOrder.map((type) => {
+      const groupAccounts = byType.get(type)!
+      if (isPortfolioAccount(type) && groupAccounts.length === 1) {
+        return { kind: 'single', account: groupAccounts[0]! }
+      }
+      const meta = ACCOUNT_GROUP_META[type]
+      let sumBase = 0n
+      let allValued = true
+      for (const acc of groupAccounts) {
+        const val = result.byAccount.get(acc.id)
+        if (val === null || val === undefined) {
+          allValued = false
+        } else {
+          sumBase += val
+        }
+      }
+      return {
+        kind: 'group',
+        group: {
+          type,
+          title: meta.label,
+          icon: meta.icon,
+          color: meta.color,
+          balanceLabel: allValued ? formatDisplay(sumBase) : '—',
+          accounts: groupAccounts,
+        },
+      }
+    })
+
     return {
       totalLabel: formatDisplay(result.total),
       accountsTotalLabel: formatDisplay(accountsBase),
@@ -561,7 +607,8 @@ export function useNetWorth() {
       missingRates,
       ratesUpdatedAt: rates.data.updatedAt,
       pricesUpdatedAt: rates.data.pricesUpdatedAt,
-      active: views.filter((a) => !a.archived),
+      active: activeViews,
+      groupedActive,
       archived: views.filter((a) => a.archived),
     }
   }, [accounts.data, loans.data, receivables.data, rates.data, displayCurrency])
@@ -572,6 +619,50 @@ export function useNetWorth() {
     isError: accounts.isError || rates.isError,
     refetch: () =>
       Promise.all([accounts.refetch(), loans.refetch(), receivables.refetch(), rates.refetch()]),
+  }
+}
+
+export type AccountGroupView = {
+  type: AccountType
+  title: string
+  icon: string
+  color: string
+  balanceLabel: string
+  accounts: AccountView[]
+}
+
+export type MoneyAccountEntry =
+  | { kind: 'single'; account: AccountView }
+  | { kind: 'group'; group: AccountGroupView }
+
+/** One account-type group (all active accounts of `type`) for /accounts/group/[type]. */
+export function useAccountGroup(type: AccountType | null) {
+  const nw = useNetWorth()
+  const group = useMemo<AccountGroupView | null>(() => {
+    if (!type || !nw.data) return null
+    const existing = nw.data.groupedActive.find(
+      (e): e is { kind: 'group'; group: AccountGroupView } =>
+        e.kind === 'group' && e.group.type === type,
+    )
+    if (existing) return existing.group
+    const matching = nw.data.active.filter((a) => a.type === type)
+    if (matching.length === 0) return null
+    const meta = ACCOUNT_GROUP_META[type]
+    return {
+      type,
+      title: meta.label,
+      icon: meta.icon,
+      color: meta.color,
+      balanceLabel: matching.length === 1 ? matching[0]!.balanceLabel : '—',
+      accounts: matching,
+    }
+  }, [type, nw.data])
+
+  return {
+    data: group,
+    isPending: nw.isPending,
+    isError: nw.isError,
+    refetch: nw.refetch,
   }
 }
 

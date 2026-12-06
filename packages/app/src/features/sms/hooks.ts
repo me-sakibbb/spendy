@@ -1,4 +1,6 @@
 import {
+  convertMinor,
+  convertMinorInverse,
   convertOneToOneMinor,
   fallbackCategory,
   isLikelyOtpOrNonTransactional,
@@ -33,8 +35,13 @@ import type {
   SmsSenderDraft,
 } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
-import { useHaptics, useLedger, useServices } from '../../provider/services'
-import { useAccounts, type Account } from '../accounts/hooks'
+import {
+  useHaptics,
+  useLedger,
+  useServices,
+  type DeviceAppNotification,
+} from '../../provider/services'
+import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useCategories } from '../categories/hooks'
@@ -471,6 +478,41 @@ export type ScanSummary = {
   scannedAt: number
 }
 
+function convertParsedToAccountAsset(
+  parsed: ParsedSmsTransaction,
+  accountAsset: FiatCurrency,
+  usdBdt: string | null | undefined,
+  isRedotPay = false,
+): ParsedSmsTransaction {
+  if (!parsed.isTransactional || parsed.asset === accountAsset || !usdBdt) {
+    return parsed
+  }
+  if (parsed.asset === 'BDT' && accountAsset === 'USD') {
+    const convertedAmount = convertMinorInverse(parsed.amount, 2, usdBdt, 2)
+    if (convertedAmount <= 0n) return parsed
+    const baseFee = parsed.fee > 0n ? convertMinorInverse(parsed.fee, 2, usdBdt, 2) : 0n
+    const fee =
+      isRedotPay && baseFee === 0n ? convertMinor(convertedAmount, 2, '0.022', 2) : baseFee
+    return {
+      ...parsed,
+      asset: 'USD',
+      amount: convertedAmount,
+      fee,
+    }
+  }
+  if (parsed.asset === 'USD' && accountAsset === 'BDT') {
+    const convertedAmount = convertMinor(parsed.amount, 2, usdBdt, 2)
+    if (convertedAmount <= 0n) return parsed
+    return {
+      ...parsed,
+      asset: 'BDT',
+      amount: convertedAmount,
+      fee: parsed.fee > 0n ? convertMinor(parsed.fee, 2, usdBdt, 2) : 0n,
+    }
+  }
+  return parsed
+}
+
 /**
  * Scans the Android SMS inbox and queued app notifications for new transactions.
  * Runs automatically on app open / foreground (when enabled) and exposes `scanNow()`.
@@ -487,6 +529,7 @@ export function useSmsScanner() {
   const sendersQuery = useSmsSenders()
   const appsQuery = useNotificationApps()
   const accountsQuery = useAccounts()
+  const rates = useRates().data
   const categoriesQuery = useCategories()
   const toast = useToast()
 
@@ -554,6 +597,7 @@ export function useSmsScanner() {
         const maxDateBySender = new Map<string, number>()
         const maxDateByApp = new Map<string, number>()
         let notifPermissionMissing = false
+        let beforeSetupCount = 0
 
         // 1. Scan SMS inbox if configured & permitted
         if (smsReader?.isAvailable && enabledSenders.length > 0) {
@@ -603,13 +647,7 @@ export function useSmsScanner() {
             await notificationReader
               .setWatchedPackages(enabledApps.map((a) => a.packageName))
               .catch(() => {})
-            const minSinceMs = Math.min(
-              ...enabledApps.map((a) => {
-                const createdMs = Math.min(Date.parse(a.createdAt) || a.watermarkMs, a.watermarkMs) - 5_000
-                return Math.max(createdMs, a.watermarkMs - SMS_OVERLAP_MS)
-              }),
-            )
-            const rawNotifs = await notificationReader.readQueuedNotifications(minSinceMs, 200)
+            const rawNotifs = await notificationReader.readQueuedNotifications(0, 200)
             const appByPkg = new Map<string, NotificationApp>(
               enabledApps.map((a) => [normalizePackageName(a.packageName), a]),
             )
@@ -618,7 +656,10 @@ export function useSmsScanner() {
               if (!app) continue
               const createdMs =
                 Math.min(Date.parse(app.createdAt) || app.watermarkMs, app.watermarkMs) - 5_000
-              if (notif.postedAt < createdMs) continue
+              if (notif.postedAt < createdMs) {
+                beforeSetupCount++
+                continue
+              }
               const hash = await notificationReader.hashNotification(
                 notificationDedupeInput(app.packageName, notif.postedAt, notif.body),
               )
@@ -645,7 +686,9 @@ export function useSmsScanner() {
             toast.show({
               message: notifPermissionMissing
                 ? 'Enable Notification Access in Settings to scan app alerts.'
-                : 'No new transactions found',
+                : beforeSetupCount > 0
+                  ? `No new transactions (${beforeSetupCount} from before setup)`
+                  : 'No new transactions found',
             })
           }
           return
@@ -655,6 +698,7 @@ export function useSmsScanner() {
           await ledger.findExistingSmsHashes(candidates.map((c) => c.hash)),
         )
         const fresh = candidates.filter((c) => !existingHashes.has(c.hash))
+        const alreadySeenCount = candidates.length - fresh.length
 
         const drafts: SmsImportDraft[] = []
         let foundCount = 0
@@ -757,6 +801,11 @@ export function useSmsScanner() {
             continue
           }
 
+          const isRedotPay =
+            /redotpay/i.test(account?.name ?? '') || /redotpay/i.test(item.senderAddress)
+          parsed = convertParsedToAccountAsset(parsed, defaultAsset, rates?.usdBdt, isRedotPay)
+          if (!parsed.isTransactional) continue
+
           foundCount++
           const resolvedCategoryId =
             parsed.kind === 'transfer'
@@ -824,7 +873,11 @@ export function useSmsScanner() {
                   ? 'Enable Notification Access in Settings to scan app alerts.'
                   : ignoredCount > 0
                     ? `No new transactions (${ignoredCount} alert${ignoredCount === 1 ? '' : 's'} ignored)`
-                    : 'No new transactions found',
+                    : alreadySeenCount > 0
+                      ? `No new transactions (${alreadySeenCount} already scanned)`
+                      : beforeSetupCount > 0
+                        ? `No new transactions (${beforeSetupCount} from before setup)`
+                        : 'No new transactions found',
           })
         }
       } catch (err) {
@@ -846,8 +899,140 @@ export function useSmsScanner() {
       notificationReader,
       queryClient,
       randomBytes,
+      rates?.usdBdt,
       smsMode,
       smsReader,
+      toast,
+      userId,
+    ],
+  )
+
+  const importNotification = useCallback(
+    async (notif: DeviceAppNotification) => {
+      if (!notificationReader?.isAvailable || !userId) return
+      try {
+        const apps = appsQuery.data ?? []
+        const app = apps.find(
+          (a) => normalizePackageName(a.packageName) === normalizePackageName(notif.packageName),
+        )
+        if (!app) {
+          toast.show({ message: 'Link this app to a Spendy account first.' })
+          return
+        }
+        const accounts = accountsQuery.data ?? []
+        const categories = categoriesQuery.data?.all ?? []
+        const account = accounts.find((a) => a.id === app.accountId)
+        const defaultCashAccount = accounts.find((a) => !a.archived && a.type === 'cash') ?? null
+        const defaultAsset: FiatCurrency =
+          account?.asset === 'USD' || account?.type === 'crypto_exchange' ? 'USD' : 'BDT'
+        const canUseAi =
+          smsMode === 'ai' && cloudAiEnabled && Boolean(accessToken) && apiUrl !== undefined
+
+        let parsed: ParsedSmsTransaction | null = null
+        let parseMethod: 'ai' | 'regex' = 'regex'
+
+        if (canUseAi) {
+          parsed = await callAiParseSms({
+            apiUrl,
+            accessToken: accessToken!,
+            sender: app.appName,
+            body: notif.body,
+            accountName: account?.name ?? app.appName,
+            accountAsset: defaultAsset,
+            source: 'notification',
+          })
+          if (parsed) parseMethod = 'ai'
+        }
+
+        if (!parsed) {
+          parsed = parseSmsRegex({
+            sender: app.appName,
+            body: notif.body,
+            defaultAsset,
+          })
+          parseMethod = 'regex'
+        }
+
+        if (!parsed.isTransactional) {
+          toast.show({ message: "This alert doesn't look like a transaction" })
+          return
+        }
+
+        const isRedotPay = /redotpay/i.test(account?.name ?? '') || /redotpay/i.test(app.appName)
+        parsed = convertParsedToAccountAsset(parsed, defaultAsset, rates?.usdBdt, isRedotPay)
+        if (!parsed.isTransactional) {
+          toast.show({ message: "This alert doesn't look like a transaction" })
+          return
+        }
+
+        const nowIso = new Date().toISOString()
+        const resolvedCategoryId =
+          parsed.kind === 'transfer'
+            ? null
+            : (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
+        const defaultPeerId =
+          parsed.kind === 'transfer' &&
+          defaultCashAccount &&
+          defaultCashAccount.id !== app.accountId &&
+          defaultCashAccount.asset === parsed.asset
+            ? defaultCashAccount.id
+            : null
+
+        const baseHash = await notificationReader.hashNotification(
+          notificationDedupeInput(app.packageName, notif.postedAt, notif.body),
+        )
+        const existing = await ledger.findExistingSmsHashes([baseHash])
+        const smsHash =
+          existing.length > 0
+            ? await notificationReader.hashNotification(
+                `${notificationDedupeInput(app.packageName, notif.postedAt, notif.body)}|manual|${Date.now()}`,
+              )
+            : baseHash
+
+        await ledger.insertSmsImports([
+          {
+            id: uuidv7(randomBytes(10)),
+            sourceType: 'notification',
+            senderId: null,
+            notificationAppId: app.id,
+            senderAddress: app.appName,
+            smsHash,
+            androidSmsId: notif.id,
+            receivedAt: new Date(notif.postedAt).toISOString(),
+            rawBody: notif.body,
+            status: 'pending',
+            kind: parsed.kind,
+            transferDirection: parsed.transferDirection,
+            accountId: app.accountId,
+            peerAccountId: defaultPeerId,
+            asset: parsed.asset,
+            amount: parsed.amount,
+            fee: parsed.fee,
+            title: parsed.title,
+            categoryId: resolvedCategoryId,
+            parseMethod,
+            updatedAt: nowIso,
+          },
+        ])
+        void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
+        toast.show({ message: 'Added to pending transactions on Home' })
+      } catch (err) {
+        toast.show({ message: errorMessage(err) })
+      }
+    },
+    [
+      accessToken,
+      accountsQuery.data,
+      apiUrl,
+      appsQuery.data,
+      categoriesQuery.data?.all,
+      cloudAiEnabled,
+      ledger,
+      notificationReader,
+      queryClient,
+      randomBytes,
+      rates?.usdBdt,
+      smsMode,
       toast,
       userId,
     ],
@@ -867,5 +1052,6 @@ export function useSmsScanner() {
     isScanning,
     lastSummary,
     scanNow: () => runScan(true),
+    importNotification,
   }
 }

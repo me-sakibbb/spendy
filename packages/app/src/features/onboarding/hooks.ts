@@ -5,11 +5,12 @@ import {
   parseAmount,
   PREFERENCE_STEP_COUNT,
   preferencesSchema,
+  type AccountType,
   type OnboardingValues,
   type ThemePreference,
 } from '@spendy/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useAppRouter } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
@@ -18,7 +19,7 @@ import { useZodForm } from '../../lib/use-zod-form'
 import { useSupabase } from '../../provider/services'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
-import { useAssetTemplates, type AssetTemplate } from '../catalog/hooks'
+import { groupAssetTemplates, useAssetTemplates, type AssetTemplate } from '../catalog/hooks'
 import {
   useClearPreferencesDraft,
   useSavePreferencesDraft,
@@ -107,6 +108,11 @@ export function useOnboarding(stage: OnboardingStage, draft: PreferencesDraft | 
 
   const templateId = form.watch('templateId')
   const template = templates.data?.find((t) => t.id === templateId)
+  const groupedTemplates = useMemo(
+    () => groupAssetTemplates(templates.data ?? []),
+    [templates.data],
+  )
+  const [expandedGroupType, setExpandedGroupType] = useState<AccountType | null>(null)
 
   function selectTemplate(next: AssetTemplate) {
     const current = form.getValues('accountName')
@@ -115,6 +121,7 @@ export function useOnboarding(stage: OnboardingStage, draft: PreferencesDraft | 
       form.setValue('accountName', name, { shouldValidate: form.formState.isSubmitted })
     }
     form.setValue('templateId', next.id, { shouldValidate: true })
+    setExpandedGroupType(next.type as AccountType)
   }
 
   const submit = () =>
@@ -165,6 +172,9 @@ export function useOnboarding(stage: OnboardingStage, draft: PreferencesDraft | 
     isSubmitting: complete.isPending || saveDraft.isPending,
     error: complete.error ? errorMessage(complete.error) : null,
     templates,
+    groupedTemplates,
+    expandedGroupType,
+    setExpandedGroupType,
     template,
     selectTemplate,
   }
