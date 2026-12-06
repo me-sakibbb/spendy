@@ -1,10 +1,22 @@
 import { AccountMark, cn, Icon, PressableScale, Skeleton, Text } from '@spendy/ui'
-import { Pressable, View } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import {
+  Pressable,
+  ScrollView,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native'
 
 import { SectionHeader } from './components'
 import type { ReminderItem } from './hooks'
 
-function ReminderRow({
+const CARD_GAP = 10
+const PEEK = 24
+const MAX_DOTS = 10
+const AUTO_ADVANCE_MS = 5000
+
+export function ReminderRow({
   item,
   onPress,
   onQuickConfirm,
@@ -103,8 +115,8 @@ function ReminderRow({
 }
 
 /**
- * Upcoming and overdue reminders: recurring bills (F10) and loan collection/pay dates (F29).
- * Always visible right below Quick Log so nothing due is missed.
+ * Upcoming and overdue reminders: recurring bills (F10), loan collection/pay dates (F29),
+ * and receivables/disbursements. Single-row snapping carousel on Home.
  */
 export function RemindersSection({
   items,
@@ -119,19 +131,48 @@ export function RemindersSection({
   onQuickConfirm: (item: Extract<ReminderItem, { kind: 'recurring' }>) => void
   onSeeAll: () => void
 }) {
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
+  const [containerWidth, setContainerWidth] = useState(0)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+
+  const cardWidth = containerWidth > 0 ? Math.max(0, containerWidth - PEEK) : 0
+  const stride = cardWidth + CARD_GAP
+  const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0
+
+  useEffect(() => {
+    if (items.length <= 1 || stride <= 0 || isDragging) return
+    const timer = setTimeout(() => {
+      const next = (safeIndex + 1) % items.length
+      setActiveIndex(next)
+      scrollRef.current?.scrollTo({ x: next * stride, animated: true })
+    }, AUTO_ADVANCE_MS)
+    return () => clearTimeout(timer)
+  }, [items.length, stride, isDragging, safeIndex])
+
+  function handleScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (stride <= 0 || items.length <= 1) return
+    const next = Math.round(e.nativeEvent.contentOffset.x / stride)
+    const clamped = Math.max(0, Math.min(items.length - 1, next))
+    if (clamped !== activeIndex) setActiveIndex(clamped)
+  }
+
+  function scrollToIndex(index: number) {
+    setActiveIndex(index)
+    if (stride > 0) {
+      scrollRef.current?.scrollTo({ x: index * stride, animated: true })
+    }
+  }
+
   return (
     <View className="gap-1">
-      <SectionHeader title="Reminders" actionLabel="Recurring" onAction={onSeeAll} />
+      <SectionHeader title="Reminders" actionLabel="See all" onAction={onSeeAll} />
       {isPending ? (
-        <View className="gap-2.5">
-          {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-lg" />
-          ))}
-        </View>
+        <Skeleton className="h-16 w-full rounded-lg" />
       ) : items.length === 0 ? (
         <PressableScale
           role="button"
-          aria-label="No upcoming reminders. Open recurring bills"
+          aria-label="No upcoming reminders. View all reminders"
           onPress={onSeeAll}
         >
           <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3.5">
@@ -147,16 +188,79 @@ export function RemindersSection({
             <Icon name="chevron-right" size={16} className="text-muted-foreground -mr-1" />
           </View>
         </PressableScale>
-      ) : (
-        <View className="gap-2.5">
-          {items.map((item) => (
+      ) : items.length === 1 ? (
+        (() => {
+          const first = items[0]!
+          return (
             <ReminderRow
-              key={`${item.kind}:${item.id}`}
-              item={item}
-              onPress={() => onOpenItem(item)}
-              onQuickConfirm={item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined}
+              item={first}
+              onPress={() => onOpenItem(first)}
+              onQuickConfirm={first.kind === 'recurring' ? () => onQuickConfirm(first) : undefined}
             />
-          ))}
+          )
+        })()
+      ) : (
+        <View
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width
+            if (w > 0 && w !== containerWidth) setContainerWidth(w)
+          }}
+        >
+          <ScrollView
+            ref={scrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            decelerationRate="fast"
+            snapToInterval={stride > 0 ? stride : undefined}
+            snapToAlignment="start"
+            disableIntervalMomentum
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
+            onScrollBeginDrag={() => setIsDragging(true)}
+            onScrollEndDrag={() => setIsDragging(false)}
+            onMomentumScrollEnd={() => setIsDragging(false)}
+            contentContainerStyle={{ gap: CARD_GAP }}
+          >
+            {items.map((item) => (
+              <View
+                key={`${item.kind}:${item.id}`}
+                style={cardWidth > 0 ? { width: cardWidth } : undefined}
+              >
+                <ReminderRow
+                  item={item}
+                  onPress={() => onOpenItem(item)}
+                  onQuickConfirm={
+                    item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined
+                  }
+                />
+              </View>
+            ))}
+          </ScrollView>
+
+          <View className="mt-2.5 flex-row items-center justify-center gap-1.5">
+            {items.length <= MAX_DOTS ? (
+              items.map((item, i) => {
+                const active = i === safeIndex
+                return (
+                  <Pressable
+                    key={`${item.kind}:${item.id}`}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Reminder ${i + 1} of ${items.length}`}
+                    onPress={() => scrollToIndex(i)}
+                    className={cn(
+                      'h-1.5 rounded-full',
+                      active ? 'bg-primary w-4' : 'bg-muted-foreground/30 w-1.5',
+                    )}
+                  />
+                )
+              })
+            ) : (
+              <Text className="text-muted-foreground text-xs tabular-nums">
+                {safeIndex + 1} / {items.length}
+              </Text>
+            )}
+          </View>
         </View>
       )}
     </View>

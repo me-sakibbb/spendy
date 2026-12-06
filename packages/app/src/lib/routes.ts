@@ -2,6 +2,7 @@
 export const ROUTES = {
   home: '/',
   activity: '/activity',
+  activityReminders: '/activity?view=reminders',
   activityFilters: '/activity/filters',
   /** Recurring bills & income (F10) live in the Budgets tab behind Budgets | Reports | Recurring. */
   recurring: '/budgets?view=recurring',

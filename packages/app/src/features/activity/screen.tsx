@@ -1,18 +1,27 @@
-import { Chip, Screen, SearchInput, Text } from '@spendy/ui'
-import { ActivityIndicator, FlatList, View } from 'react-native'
+import { Chip, cn, Icon, Screen, SearchInput, SegmentedControl, Text } from '@spendy/ui'
+import { useState } from 'react'
+import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native'
 
-import { AppTopBar } from '../../components/app-top-bar'
+import { AppMonthSwitcher, AppTopBar } from '../../components/app-top-bar'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
+import { ReminderRow } from '../home/reminders'
+import { ConfirmBillSheet } from '../recurring'
 import { ActivityRow } from './components'
 import { TransactionDetailsSheet } from './details-sheet'
 import { useActivityFilters } from './filters'
-import { useActivity, type ActivityItem } from './hooks'
+import {
+  ACTIVITY_TAB_VIEWS,
+  REMINDER_FILTERS,
+  useActivity,
+  useActivityReminders,
+  useActivityTab,
+  type ActivityItem,
+  type ActivityTabView,
+} from './hooks'
 
-/** Activity tab: the month's transactions with search and filters (F9). Route /activity. */
-export function ActivityScreen() {
-  const router = useAppRouter()
+function TransactionsContent() {
   const activity = useActivity()
   const filters = useActivityFilters()
 
@@ -28,28 +37,19 @@ export function ActivityScreen() {
   }
 
   return (
-    <Screen scroll={false}>
+    <>
       <FlatList
+        className="flex-1"
         data={activity.items}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
         onEndReached={activity.loadMore}
         onEndReachedThreshold={0.5}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-5 pb-28 pt-6"
+        contentContainerClassName="px-5 pb-28"
         ListHeaderComponent={
           <View className="gap-4 pb-2">
-            <AppTopBar
-              title="Activity"
-              showMonth={!activity.rangeActive}
-              action={
-                <IconButton
-                  icon="sliders-horizontal"
-                  label="Filters"
-                  onPress={() => router.push(ROUTES.activityFilters)}
-                />
-              }
-            />
+            {!activity.rangeActive ? <AppMonthSwitcher /> : null}
             <SearchInput
               value={filters.state.search}
               onChangeText={(value) => filters.set('search', value)}
@@ -93,6 +93,133 @@ export function ActivityScreen() {
         onEdit={activity.editSelected}
         onDelete={activity.deleteSelected}
       />
+    </>
+  )
+}
+
+function RemindersContent({ filtersOpen }: { filtersOpen: boolean }) {
+  const reminders = useActivityReminders()
+
+  return (
+    <>
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gap-6 px-5 pb-28"
+        keyboardShouldPersistTaps="handled"
+      >
+        {filtersOpen || reminders.hasFilter ? (
+          <View className="flex-row flex-wrap gap-2">
+            {REMINDER_FILTERS.map((opt) => (
+              <Chip
+                key={opt.value}
+                label={opt.label}
+                selected={reminders.filter === opt.value}
+                onPress={() => reminders.setFilter(opt.value)}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {reminders.isPending ? (
+          <LoadingBlock />
+        ) : reminders.isError ? (
+          <RetryBlock message="Couldn't load reminders." onRetry={reminders.refetch} />
+        ) : reminders.groups.length === 0 ? (
+          reminders.hasFilter ? (
+            <Text className="text-muted-foreground py-6">No reminders match this filter.</Text>
+          ) : (
+            <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-4">
+              <View className="bg-secondary h-10 w-10 items-center justify-center rounded-md">
+                <Icon name="calendar-clock" size={18} className="text-muted-foreground" />
+              </View>
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-[15px] font-medium">All caught up</Text>
+                <Text className="text-muted-foreground text-[13px]">
+                  Overdue and upcoming bills, loan dates and receivables appear here.
+                </Text>
+              </View>
+            </View>
+          )
+        ) : (
+          <View className="gap-6">
+            {reminders.groups.map((group) => (
+              <View key={group.key} className="gap-2.5">
+                <View className="flex-row items-center justify-between">
+                  <Text
+                    className={cn(
+                      'text-sm font-semibold',
+                      group.tone === 'overdue'
+                        ? 'text-destructive'
+                        : group.tone === 'today'
+                          ? 'text-link'
+                          : 'text-muted-foreground',
+                    )}
+                  >
+                    {group.title}
+                  </Text>
+                  <Text className="text-muted-foreground text-xs tabular-nums">
+                    {group.items.length}
+                  </Text>
+                </View>
+                <View className="gap-2.5">
+                  {group.items.map((item) => (
+                    <ReminderRow
+                      key={`${item.kind}:${item.id}`}
+                      item={item}
+                      onPress={() => reminders.openReminder(item)}
+                      onQuickConfirm={
+                        item.kind === 'recurring' ? () => reminders.quickConfirm(item) : undefined
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <ConfirmBillSheet sheet={reminders.confirmBill} />
+    </>
+  )
+}
+
+/** Activity tab: Transactions (F9) and Reminders. Route /activity. */
+export function ActivityScreen() {
+  const router = useAppRouter()
+  const tab = useActivityTab()
+  const [reminderFiltersOpen, setReminderFiltersOpen] = useState(false)
+
+  return (
+    <Screen scroll={false}>
+      <View className="gap-4 px-5 pb-4 pt-6">
+        <AppTopBar
+          title="Activity"
+          action={
+            <IconButton
+              icon="sliders-horizontal"
+              label={tab.view === 'reminders' ? 'Filter reminders' : 'Filters'}
+              onPress={
+                tab.view === 'reminders'
+                  ? () => setReminderFiltersOpen((open) => !open)
+                  : () => router.push(ROUTES.activityFilters)
+              }
+            />
+          }
+        />
+        <SegmentedControl<ActivityTabView>
+          label="Transactions or reminders"
+          options={ACTIVITY_TAB_VIEWS}
+          value={tab.view}
+          onChange={tab.setView}
+        />
+      </View>
+
+      {tab.view === 'reminders' ? (
+        <RemindersContent filtersOpen={reminderFiltersOpen} />
+      ) : (
+        <TransactionsContent />
+      )}
     </Screen>
   )
 }

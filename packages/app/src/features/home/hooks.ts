@@ -55,7 +55,6 @@ import { quickCategories, useQuickAddDefaults, useTransactionList } from '../tra
 export const HIDDEN_AMOUNT = '৳ ••••'
 
 const QUICK_LOG_COUNT = 6
-const REMINDERS_COUNT = 3
 const REMINDERS_WINDOW_DAYS = 7
 const RECENT_COUNT = 5
 const WATCHLIST_COUNT = 3
@@ -199,7 +198,7 @@ export type ReminderItem =
       title: string
       subtitle: string
       dueLabel: string
-      dueState: 'overdue' | 'due_today' | 'due_soon'
+      dueState: 'overdue' | 'due_today' | 'due_soon' | 'upcoming'
       amountLabel: string
       needsAction: boolean
       rule: RecurringRuleItem
@@ -227,7 +226,8 @@ export type ReminderItem =
     }
 
 /** Open loans (F29), recurring bills (F10), and receivables/disbursements (F53-F54). */
-export function useReminders() {
+export function useReminders(options?: { windowDays?: number | null }) {
+  const windowDays = options?.windowDays === undefined ? REMINDERS_WINDOW_DAYS : options.windowDays
   const loans = useLoans()
   const recurring = useRecurringRules()
   const receivables = useReceivables()
@@ -237,13 +237,15 @@ export function useReminders() {
 
     if (recurring.data) {
       for (const rule of recurring.data.active) {
-        if (rule.due.daysDelta > REMINDERS_WINDOW_DAYS) continue
+        if (windowDays !== null && rule.due.daysDelta > windowDays) continue
         const dueState =
           rule.due.state === 'overdue'
             ? 'overdue'
             : rule.due.state === 'due_today'
               ? 'due_today'
-              : 'due_soon'
+              : rule.due.state === 'due_soon'
+                ? 'due_soon'
+                : 'upcoming'
         out.push({
           kind: 'recurring',
           id: rule.id,
@@ -271,7 +273,7 @@ export function useReminders() {
           loan.status === 'settled' ||
           loan.dueAt === null ||
           loan.dueDaysDelta === null ||
-          loan.dueDaysDelta > REMINDERS_WINDOW_DAYS
+          (windowDays !== null && loan.dueDaysDelta > windowDays)
         ) {
           continue
         }
@@ -300,7 +302,7 @@ export function useReminders() {
           rec.remainingToReceive > 0n &&
           rec.expectedAt &&
           rec.dueDaysDelta !== null &&
-          rec.dueDaysDelta <= REMINDERS_WINDOW_DAYS
+          (windowDays === null || rec.dueDaysDelta <= windowDays)
         ) {
           const dueLabel = rec.dueLabel ?? 'Expected soon'
           out.push({
@@ -328,13 +330,38 @@ export function useReminders() {
       }
     }
 
-    return out.sort((a, b) => a.daysDelta - b.daysDelta).slice(0, REMINDERS_COUNT)
-  }, [loans.data, recurring.data, receivables.data])
+    return out.sort((a, b) => a.daysDelta - b.daysDelta)
+  }, [loans.data, recurring.data, receivables.data, windowDays])
 
   return {
     items,
     isPending: loans.isPending || recurring.isPending || receivables.isPending,
+    isError: loans.isError || recurring.isError || receivables.isError,
     refetch: () => Promise.all([loans.refetch(), recurring.refetch(), receivables.refetch()]),
+  }
+}
+
+/** Shared navigation and confirm-bill sheet actions for reminder rows (Home & Activity). */
+export function useReminderActions() {
+  const router = useAppRouter()
+  const confirmBill = useConfirmBillSheet()
+
+  return {
+    confirmBill,
+    openReminder: (item: ReminderItem) => {
+      if (item.kind === 'loan') {
+        router.push(ROUTES.loan(item.id))
+      } else if (item.kind === 'receivable' || item.kind === 'disbursement') {
+        router.push(ROUTES.receivable(item.id))
+      } else if (item.needsAction) {
+        confirmBill.open(item.rule)
+      } else {
+        router.push(ROUTES.recurringDetail(item.id))
+      }
+    },
+    quickConfirm: (item: Extract<ReminderItem, { kind: 'recurring' }>) => {
+      confirmBill.open(item.rule)
+    },
   }
 }
 
@@ -592,7 +619,7 @@ export function useHomeScreen() {
   const ready = safe.data?.state === 'ready' ? safe.data : null
   const quickLog = useQuickLog()
   const reminders = useReminders()
-  const confirmBill = useConfirmBillSheet()
+  const reminderActions = useReminderActions()
   const rhythm = useSpendRhythm(ready?.dailyAllowance ?? null)
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
@@ -748,18 +775,8 @@ export function useHomeScreen() {
 
     reminders: reminderItems,
     remindersPending: reminders.isPending,
-    confirmBill,
-    openReminder: (item: ReminderItem) => {
-      if (item.kind === 'loan') {
-        router.push(ROUTES.loan(item.id))
-      } else if (item.kind === 'receivable' || item.kind === 'disbursement') {
-        router.push(ROUTES.receivable(item.id))
-      } else if (item.needsAction) {
-        confirmBill.open(item.rule)
-      } else {
-        router.push(ROUTES.recurringDetail(item.id))
-      }
-    },
+    confirmBill: reminderActions.confirmBill,
+    openReminder: reminderActions.openReminder,
 
     rhythm: rhythmView,
     rhythmError: rhythm.isError,
@@ -834,6 +851,7 @@ export function useHomeScreen() {
       loans: () => router.push(ROUTES.loans),
       loan: (id: string) => router.push(ROUTES.loan(id)),
       recurring: () => router.push(ROUTES.recurring),
+      reminders: () => router.push(ROUTES.activityReminders),
       reports: () => router.push(ROUTES.reports),
     },
   }

@@ -24,7 +24,7 @@ export function HomeScreen() {
   const home = useHomeScreen()
 
   return (
-    <Screen className="gap-6" refreshing={home.refreshing} onRefresh={home.refresh}>
+    <Screen className="gap-4" refreshing={home.refreshing} onRefresh={home.refresh}>
       <AppTopBar title={home.greeting} subtitle={formatDayLabel()} />
 
       <SafeToSpendHero
@@ -60,7 +60,7 @@ export function HomeScreen() {
         isPending={home.remindersPending}
         onOpenItem={home.openReminder}
         onQuickConfirm={(item) => home.confirmBill.open(item.rule)}
-        onSeeAll={home.go.recurring}
+        onSeeAll={home.go.reminders}
       />
 
       <RecentActivity

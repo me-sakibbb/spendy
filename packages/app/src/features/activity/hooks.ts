@@ -14,15 +14,17 @@ import {
   isTradeKind,
   isTransferKind,
 } from '@spendy/core'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import type { LedgerTransaction } from '../../data/ledger'
 import { useAccounts, useAssets, type Account } from '../accounts/hooks'
 import { useCategories, type Categories } from '../categories/hooks'
 import { useDeleteTrade } from '../crypto/hooks'
 import { useLoans } from '../loans/hooks'
-import { useAppRouter } from '../../lib/navigation'
+import { useReminderActions, useReminders, type ReminderItem } from '../home/hooks'
+import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
+import { useHaptics } from '../../provider/services'
 import { useDeleteTransaction, useTransactionList } from '../transactions/hooks'
 import { useDeleteTransfer } from '../transfers/hooks'
 import type { AmountTone } from './amount-tone'
@@ -447,5 +449,108 @@ export function useActivity() {
     isLoadingMore: list.isFetchingNextPage,
     /** Details sheet: opened by tapping a row. */
     ...details,
+  }
+}
+
+export type ActivityTabView = 'transactions' | 'reminders'
+
+export const ACTIVITY_TAB_VIEWS: { value: ActivityTabView; label: string }[] = [
+  { value: 'transactions', label: 'Transactions' },
+  { value: 'reminders', label: 'Reminders' },
+]
+
+/** Activity tab view state, seeded/synced from `?view=reminders` and switched locally without reloading. */
+export function useActivityTab() {
+  const haptics = useHaptics()
+  const param = useSearchParam('view')
+  const [view, setViewState] = useState<ActivityTabView>(() =>
+    param === 'reminders' ? 'reminders' : 'transactions',
+  )
+
+  useEffect(() => {
+    if (param === 'reminders') setViewState('reminders')
+    else if (param === 'transactions') setViewState('transactions')
+  }, [param])
+
+  return {
+    view,
+    setView: (next: ActivityTabView) => {
+      if (next === view) return
+      haptics.tap()
+      setViewState(next)
+    },
+  }
+}
+
+export type ReminderFilter = 'all' | 'recurring' | 'loan' | 'receivable'
+
+export const REMINDER_FILTERS: { value: ReminderFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'recurring', label: 'Recurring' },
+  { value: 'loan', label: 'Loans' },
+  { value: 'receivable', label: 'Receivables' },
+]
+
+export type ReminderGroup = {
+  key: 'overdue' | 'today' | 'upcoming'
+  title: string
+  tone: 'overdue' | 'today' | 'upcoming'
+  items: ReminderItem[]
+}
+
+/** All overdue and upcoming reminders (no 7-day cap), grouped by Overdue / Today / Upcoming. */
+export function useActivityReminders() {
+  const reminders = useReminders({ windowDays: null })
+  const actions = useReminderActions()
+  const [filter, setFilter] = useState<ReminderFilter>('all')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  const filteredItems = useMemo(() => {
+    if (filter === 'all') return reminders.items
+    if (filter === 'recurring') return reminders.items.filter((i) => i.kind === 'recurring')
+    if (filter === 'loan') return reminders.items.filter((i) => i.kind === 'loan')
+    return reminders.items.filter((i) => i.kind === 'receivable' || i.kind === 'disbursement')
+  }, [reminders.items, filter])
+
+  const groups = useMemo<ReminderGroup[]>(() => {
+    const overdue: ReminderItem[] = []
+    const today: ReminderItem[] = []
+    const upcoming: ReminderItem[] = []
+
+    for (const item of filteredItems) {
+      if (item.dueState === 'overdue' || item.daysDelta < 0) {
+        overdue.push(item)
+      } else if (item.dueState === 'due_today' || item.daysDelta === 0) {
+        today.push(item)
+      } else {
+        upcoming.push(item)
+      }
+    }
+
+    const out: ReminderGroup[] = []
+    if (overdue.length > 0) {
+      out.push({ key: 'overdue', title: 'Overdue', tone: 'overdue', items: overdue })
+    }
+    if (today.length > 0) {
+      out.push({ key: 'today', title: 'Today', tone: 'today', items: today })
+    }
+    if (upcoming.length > 0) {
+      out.push({ key: 'upcoming', title: 'Upcoming', tone: 'upcoming', items: upcoming })
+    }
+    return out
+  }, [filteredItems])
+
+  return {
+    groups,
+    totalCount: filteredItems.length,
+    filter,
+    setFilter,
+    filtersOpen,
+    toggleFilters: () => setFiltersOpen((open) => !open),
+    hasFilter: filter !== 'all',
+    isPending: reminders.isPending,
+    isError: reminders.isError,
+    refetch: () => void reminders.refetch(),
+    ...actions,
   }
 }
