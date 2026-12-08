@@ -508,6 +508,14 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
     },
 
+    async moveCategoryParent(id, parentId) {
+      const { error } = await supabase.rpc('move_category_parent', {
+        p_id: id,
+        p_parent_id: parentId as string,
+      })
+      if (error) throw error
+    },
+
     async setCategoryDefaultAccount(categoryId, accountId) {
       const { error } = await supabase.rpc('set_category_default_account', {
         p_category_id: categoryId,

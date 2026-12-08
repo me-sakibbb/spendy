@@ -3,6 +3,7 @@ import {
   buildInsightInput,
   cashFlowSeries,
   categoryBreakdown,
+  compareOtherLast,
   comparisonTotals,
   comparisonWindow,
   donutSlices,
@@ -332,31 +333,41 @@ function breakdownView({
   const result = categoryBreakdown({ totals, month, previous, categories: refs, kind })
   const nameOf = (id: string) => categories.byId.get(id)?.name ?? 'Deleted category'
 
-  const rows = result.rows.map((row): BreakdownRowView => {
-    const category = categories.byId.get(row.categoryId)
-    const name = nameOf(row.categoryId)
-    return {
-      key: row.categoryId,
-      categoryId: row.categoryId,
-      name,
-      icon: category?.icon ?? 'circle-ellipsis',
-      color: category?.color ?? OTHER_SLICE_COLOR,
-      amountLabel: formatBdtWhole(row.amount),
-      sharePercent: sharePercent(row.shareBp),
-      shareLabel: shareLabel(row.shareBp),
-      delta: hasPrevious ? rowDelta(row, kind) : null,
-      children: row.children.map((child) => ({
-        key: `${child.categoryId}:${child.own ? 'own' : 'sub'}`,
-        name: child.own ? `${name} (general)` : nameOf(child.categoryId),
-        amountLabel: formatBdtWhole(child.amount),
-        sharePercent: sharePercent(child.shareBp),
-        shareLabel: shareLabel(child.shareBp),
-        categoryId: child.categoryId,
-      })),
-      expanded: expandedId === row.categoryId,
-      a11yLabel: `${name}: ${formatBdtWhole(row.amount)}, ${shareLabel(row.shareBp)}`,
-    }
-  })
+  const rows = result.rows
+    .map((row): BreakdownRowView => {
+      const category = categories.byId.get(row.categoryId)
+      const name = nameOf(row.categoryId)
+      const children = row.children
+        .map((child) => ({
+          key: `${child.categoryId}:${child.own ? 'own' : 'sub'}`,
+          name: child.own ? `${name} (general)` : nameOf(child.categoryId),
+          amountLabel: formatBdtWhole(child.amount),
+          sharePercent: sharePercent(child.shareBp),
+          shareLabel: shareLabel(child.shareBp),
+          categoryId: child.categoryId,
+        }))
+        .sort((a, b) => compareOtherLast(a, b))
+      return {
+        key: row.categoryId,
+        categoryId: row.categoryId,
+        name,
+        icon: category?.icon ?? 'circle-ellipsis',
+        color: category?.color ?? OTHER_SLICE_COLOR,
+        amountLabel: formatBdtWhole(row.amount),
+        sharePercent: sharePercent(row.shareBp),
+        shareLabel: shareLabel(row.shareBp),
+        delta: hasPrevious ? rowDelta(row, kind) : null,
+        children,
+        expanded: expandedId === row.categoryId,
+        a11yLabel: `${name}: ${formatBdtWhole(row.amount)}, ${shareLabel(row.shareBp)}`,
+      }
+    })
+    .sort((a, b) =>
+      compareOtherLast(
+        { name: a.name, systemKey: categories.byId.get(a.categoryId)?.systemKey },
+        { name: b.name, systemKey: categories.byId.get(b.categoryId)?.systemKey },
+      ),
+    )
 
   const slices = donutSlices(result.rows, DONUT_SLICES).map((slice) => ({
     key: slice.categoryId ?? 'other',

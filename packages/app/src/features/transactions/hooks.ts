@@ -6,7 +6,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query'
 
-import type { EntryKind } from '@spendy/core'
+import { compareOtherLast, type EntryKind } from '@spendy/core'
 
 import type {
   Category,
@@ -180,5 +180,7 @@ export function quickCategories(
   const recent = (defaults?.recentCategoryIds[kind] ?? [])
     .map((id) => liveById.get(id))
     .filter((c): c is Category => Boolean(c))
-  return (recent.length > 0 ? recent : groups.map((g) => g.parent)).slice(0, count)
+  return (recent.length > 0 ? recent : groups.map((g) => g.parent))
+    .slice(0, count)
+    .sort((a, b) => compareOtherLast(a, b))
 }

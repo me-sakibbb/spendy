@@ -2146,6 +2146,10 @@ export type Database = {
           updated_at: string
         }[]
       }
+      move_category_parent: {
+        Args: { p_id: string; p_parent_id?: string }
+        Returns: undefined
+      }
       process_due_recurring_rules: {
         Args: Record<PropertyKey, never>
         Returns: number

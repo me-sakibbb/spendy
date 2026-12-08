@@ -1,6 +1,8 @@
 import {
+  compareOtherLast,
   ENTRY_KIND_LABELS,
   fallbackCategory,
+  isOtherLabel,
   MIN_CATEGORIZE_NOTE_LENGTH,
   moveId,
   normalizeCategorizeNote,
@@ -29,8 +31,10 @@ export type Categories = {
 }
 
 function toCategories(rows: Category[]): Categories {
-  // Sorted here too, so optimistic reorders show before the refetch.
-  const all = [...rows].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+  // Sorted here too, so optimistic reorders show before the refetch. "Other(s)" always stays last.
+  const all = [...rows].sort(
+    (a, b) => compareOtherLast(a, b) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+  )
   const byId = new Map(all.map((c) => [c.id, c]))
   const live = all.filter((c) => !c.archived)
   const groups: Record<EntryKind, CategoryGroup[]> = { expense: [], income: [] }
@@ -169,13 +173,43 @@ export function useReorderCategories() {
   })
 
   function move(siblings: readonly Category[], id: string, offset: -1 | 1) {
+    const movable = siblings.filter((c) => !isOtherLabel(c.name, c.systemKey))
     const ids = moveId(
-      siblings.map((c) => c.id),
+      movable.map((c) => c.id),
       id,
       offset,
     )
     if (ids) mutation.mutate(ids)
   }
+
+  const moveParentMutation = useMutation({
+    mutationFn: ({ id, parentId }: { id: string; parentId: string | null }) =>
+      ledger.moveCategoryParent(id, parentId),
+    onMutate: async ({ id, parentId }) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<Category[]>(key)
+      queryClient.setQueryData<Category[]>(key, (rows) => {
+        if (!rows) return rows
+        const newParent = parentId ? rows.find((r) => r.id === parentId) : undefined
+        const maxSort = rows
+          .filter((r) => r.parentId === parentId)
+          .reduce((m, r) => Math.max(m, r.sortOrder), 0)
+        return rows.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                parentId,
+                color: newParent ? newParent.color : c.color,
+                sortOrder: maxSort + 10,
+              }
+            : c,
+        )
+      })
+      return { previous }
+    },
+    onError: (_error, _vars, context) => queryClient.setQueryData(key, context?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
 
   return {
     isReordering,
@@ -183,7 +217,14 @@ export function useReorderCategories() {
     done: () => setReordering(false),
     moveUp: (siblings: readonly Category[], id: string) => move(siblings, id, -1),
     moveDown: (siblings: readonly Category[], id: string) => move(siblings, id, 1),
-    error: mutation.error ? errorMessage(mutation.error) : null,
+    moveParent: (id: string, parentId: string | null) =>
+      moveParentMutation.mutate({ id, parentId }),
+    isMovingParent: moveParentMutation.isPending,
+    error: mutation.error
+      ? errorMessage(mutation.error)
+      : moveParentMutation.error
+        ? errorMessage(moveParentMutation.error)
+        : null,
   }
 }
 

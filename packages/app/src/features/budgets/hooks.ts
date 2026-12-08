@@ -3,6 +3,7 @@ import {
   budgetProgress,
   daysInMonth,
   childBudgetOverflow,
+  compareOtherLast,
   formatBdt,
   formatBdtWhole,
   formatSignedBdt,
@@ -491,7 +492,11 @@ function unbudgetedFor({
     })
   }
   return items
-    .sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1))
+    .sort(
+      (a, b) =>
+        compareOtherLast(a.item, b.item) ||
+        (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1),
+    )
     .map((entry) => entry.item)
 }
 

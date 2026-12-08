@@ -412,6 +412,7 @@ export type LedgerRepository = {
   setCategoryArchived(id: string, archived: boolean): Promise<void>
   /** One sibling list (a kind's top level, or one parent's subcategories) in its new order. */
   reorderCategories(ids: string[]): Promise<void>
+  moveCategoryParent(id: string, parentId: string | null): Promise<void>
   setCategoryDefaultAccount(categoryId: string, accountId: string | null): Promise<void>
   /** Live tags whose name starts with `query` (all when empty), by name. */
   searchTags(query: string, limit: number): Promise<Tag[]>

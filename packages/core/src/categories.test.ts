@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  compareOtherLast,
+  isOtherLabel,
   resolveCategoryAccount,
   type CategoryAccountCandidate,
   type CategoryRecentAccountEntry,
@@ -115,5 +117,28 @@ describe('resolveCategoryAccount', () => {
         recentByCategory: recent,
       }),
     ).toEqual({ accountId: 'city-bank', source: 'similar_history' })
+  })
+})
+
+describe('isOtherLabel and compareOtherLast', () => {
+  it('detects Other, Others, Other accounts, and fallback system keys', () => {
+    expect(isOtherLabel('Other')).toBe(true)
+    expect(isOtherLabel('  others ')).toBe(true)
+    expect(isOtherLabel('Other accounts')).toBe(true)
+    expect(isOtherLabel('Custom', 'other')).toBe(true)
+    expect(isOtherLabel('Custom', 'income_other')).toBe(true)
+    expect(isOtherLabel('Pets')).toBe(false)
+    expect(isOtherLabel('Other pets')).toBe(false)
+  })
+
+  it('sorts Other(s) to the end while keeping relative order of others', () => {
+    const items = [
+      { name: 'Other', systemKey: 'other' },
+      { name: 'Shopping', systemKey: null },
+      { name: 'Others', systemKey: null },
+      { name: 'Pets', systemKey: null },
+    ]
+    const sorted = [...items].sort((a, b) => compareOtherLast(a, b))
+    expect(sorted.map((i) => i.name)).toEqual(['Shopping', 'Pets', 'Other', 'Others'])
   })
 })

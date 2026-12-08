@@ -571,7 +571,11 @@ export function useNetWorth() {
 
     // Non-portfolio types always group under their parent category (even with 1 account).
     // Single portfolio accounts (e.g. 1 Binance) stay direct since they already hold coins/stocks.
-    const groupedActive: MoneyAccountEntry[] = typeOrder.map((type) => {
+    // Custom ("Other accounts") always sorts last.
+    const sortedTypes = [...typeOrder].sort(
+      (a, b) => (a === 'custom' ? 1 : 0) - (b === 'custom' ? 1 : 0),
+    )
+    const groupedActive: MoneyAccountEntry[] = sortedTypes.map((type) => {
       const groupAccounts = byType.get(type)!
       if (isPortfolioAccount(type) && groupAccounts.length === 1) {
         return { kind: 'single', account: groupAccounts[0]! }

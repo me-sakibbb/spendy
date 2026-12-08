@@ -49,6 +49,7 @@ export const ICON_NAMES = [
   'store',
   'trending-up',
   'rotate-ccw',
+  'paw-print',
   // Interface
   'arrow-left',
   'arrow-left-right',

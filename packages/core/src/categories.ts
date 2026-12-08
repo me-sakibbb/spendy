@@ -47,6 +47,7 @@ export const CATEGORY_ICONS = [
   'coins',
   'piggy-bank',
   'landmark',
+  'paw-print',
   'circle-ellipsis',
 ] as const
 
@@ -154,4 +155,19 @@ export function resolveCategoryAccount({
   }
 
   return best ? { accountId: best.accountId, source: 'similar_history' } : null
+}
+
+/** True for "Other", "Others", "Other accounts", or system fallback keys (`other`, `income_other`). */
+export function isOtherLabel(label: string | null | undefined, systemKey?: string | null): boolean {
+  if (systemKey === 'other' || systemKey === 'income_other') return true
+  const norm = label?.trim().toLowerCase()
+  return norm === 'other' || norm === 'others' || norm === 'other accounts'
+}
+
+/** Comparator that always places "Other" / "Others" / "Other accounts" at the end (returns 0 otherwise). */
+export function compareOtherLast(
+  a: { name?: string | null; systemKey?: string | null },
+  b: { name?: string | null; systemKey?: string | null },
+): number {
+  return (isOtherLabel(a.name, a.systemKey) ? 1 : 0) - (isOtherLabel(b.name, b.systemKey) ? 1 : 0)
 }

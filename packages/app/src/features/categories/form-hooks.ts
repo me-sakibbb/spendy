@@ -48,10 +48,16 @@ export function useCategoryEditor(kind: EntryKind, existing: Category | null) {
     if (parent && form.getValues('color') !== parent.color) form.setValue('color', parent.color)
   }, [parent, form])
 
+  const canChangePlace =
+    !existing || (existing.parentId !== null && !existing.systemKey)
+
   const save = useMutation({
     mutationFn: async (values: CategoryFormValues) => {
       if (existing) {
         await ledger.updateCategory(existing.id, values)
+        if (canChangePlace && values.parentId !== existing.parentId) {
+          await ledger.moveCategoryParent(existing.id, values.parentId)
+        }
       } else {
         await ledger.createCategory({ id: uuidv7(randomBytes(10)), kind, ...values })
       }
@@ -65,6 +71,7 @@ export function useCategoryEditor(kind: EntryKind, existing: Category | null) {
   return {
     form,
     isNew: !existing,
+    canChangePlace,
     parentId,
     parent,
     parentOptions,

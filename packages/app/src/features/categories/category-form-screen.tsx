@@ -93,7 +93,7 @@ function CategoryForm({
 
       <FormInput control={editor.form.control} name="name" label="Name" />
 
-      {editor.isNew ? (
+      {editor.canChangePlace ? (
         <Field
           label="Place"
           hint="Subcategories are optional and stay collapsed under their parent."
@@ -127,7 +127,7 @@ function CategoryForm({
         {editor.parent ? `Uses the color of ${editor.parent.name}. ` : ''}
         {editor.isNew
           ? "Type and place can't be changed later."
-          : `${ENTRY_KIND_LABELS[kind]} ${editor.parent ? 'subcategory' : 'category'}. Type and place can't be changed.`}
+          : `${ENTRY_KIND_LABELS[kind]} ${editor.parent ? 'subcategory' : 'category'}. Type can't be changed.`}
       </Text>
 
       {existing ? (
