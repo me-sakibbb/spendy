@@ -37,6 +37,5 @@ export const smsReader: SmsReader = {
     if (!nativeModule) return []
     return nativeModule.listRecentSenders(limit)
   },
-  hashSms: (input: string) =>
-    Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, input),
+  hashSms: (input: string) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, input),
 }

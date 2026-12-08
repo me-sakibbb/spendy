@@ -78,7 +78,8 @@ export function resolveSplitShares(
   const myShare = parseAmount(state.myShareStr.trim().replace(/,/g, ''), scale) ?? 0n
   const participants = state.selectedContactIds.map((contactId) => ({
     contactId,
-    amount: parseAmount((state.customAmounts[contactId] ?? '').trim().replace(/,/g, ''), scale) ?? 0n,
+    amount:
+      parseAmount((state.customAmounts[contactId] ?? '').trim().replace(/,/g, ''), scale) ?? 0n,
   }))
   const check = validateCustomSplit(
     totalMinor,
@@ -222,7 +223,10 @@ export function SplitBillSection({
                       !isLast && 'border-border border-b',
                     )}
                   >
-                    <Text className="text-muted-foreground min-w-0 flex-1 text-sm" numberOfLines={1}>
+                    <Text
+                      className="text-muted-foreground min-w-0 flex-1 text-sm"
+                      numberOfLines={1}
+                    >
                       {name}
                     </Text>
                     {state.mode === 'equal' ? (

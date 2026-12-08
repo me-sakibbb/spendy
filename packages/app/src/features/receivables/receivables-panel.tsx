@@ -44,7 +44,9 @@ export function ReceivablesPanel() {
       if (filter === 'settled') return r.status === 'settled'
       if (filter === 'expecting') return r.status !== 'settled' && r.remainingToReceive > 0n
       if (filter === 'to_disburse')
-        return r.status !== 'settled' && (r.netDisbursementBalance > 0n || r.remainingToDisburse > 0n)
+        return (
+          r.status !== 'settled' && (r.netDisbursementBalance > 0n || r.remainingToDisburse > 0n)
+        )
       return r.status !== 'settled'
     })
     if (!q) return byStatus

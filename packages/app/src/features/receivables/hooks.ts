@@ -174,7 +174,8 @@ export function useReceivables() {
       const fmt = (amt: bigint) => formatMoney(amt, rec.asset, scale)
       const category = categoryById?.get(rec.categoryId)
       const contact = rec.contactId ? contactById.get(rec.contactId) : undefined
-      const payerLabel = contact?.name ?? rec.payerName ?? (rec.isDirectIncome ? 'Direct income' : 'Receivable')
+      const payerLabel =
+        contact?.name ?? rec.payerName ?? (rec.isDirectIncome ? 'Direct income' : 'Receivable')
 
       const summary = summarizeReceivable({
         expectedAmount: rec.expectedAmount,
@@ -191,7 +192,10 @@ export function useReceivables() {
       const paidByItem = new Map<string, bigint>()
       for (const d of rec.disbursements) {
         if (!d.disbursementItemId) continue
-        paidByItem.set(d.disbursementItemId, (paidByItem.get(d.disbursementItemId) ?? 0n) + d.amount)
+        paidByItem.set(
+          d.disbursementItemId,
+          (paidByItem.get(d.disbursementItemId) ?? 0n) + d.amount,
+        )
       }
 
       const itemById = new Map(rec.items.map((i) => [i.id, i]))
@@ -328,7 +332,13 @@ export function useReceivables() {
       hasToDisburse: nw.unpaidDisbursementPayableBase > 0n,
       hasPreDisbursed: nw.preDisbursedAdvanceBase > 0n,
     }
-  }, [receivablesQuery.data, accountsQuery.data, contactsQuery.data, categoriesQuery.data, ratesQuery.data])
+  }, [
+    receivablesQuery.data,
+    accountsQuery.data,
+    contactsQuery.data,
+    categoriesQuery.data,
+    ratesQuery.data,
+  ])
 
   return {
     data,
@@ -431,13 +441,15 @@ export function useDeleteReceipt() {
   const invalidate = useInvalidateReceivables()
 
   const restore = useMutation({
-    mutationFn: (groupId: string) => ledger.restoreReceivableReceipt(groupId, new Date().toISOString()),
+    mutationFn: (groupId: string) =>
+      ledger.restoreReceivableReceipt(groupId, new Date().toISOString()),
     onSuccess: () => void invalidate(),
     onError: (err) => toast.show({ message: errorMessage(err) }),
   })
 
   const remove = useMutation({
-    mutationFn: (groupId: string) => ledger.deleteReceivableReceipt(groupId, new Date().toISOString()),
+    mutationFn: (groupId: string) =>
+      ledger.deleteReceivableReceipt(groupId, new Date().toISOString()),
     onSuccess: async (ok, groupId) => {
       if (!ok) return
       haptics.success()

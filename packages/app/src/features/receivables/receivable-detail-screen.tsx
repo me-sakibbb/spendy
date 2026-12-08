@@ -7,11 +7,7 @@ import { ROUTES } from '../../lib/routes'
 import { useHaptics } from '../../provider/services'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { useAccounts as useAccountsHook } from '../accounts/hooks'
-import {
-  ReceivableDueBadge,
-  RecordDisbursementSheet,
-  RecordReceiptSheet,
-} from './components'
+import { ReceivableDueBadge, RecordDisbursementSheet, RecordReceiptSheet } from './components'
 import {
   useDeleteDisbursement,
   useDeleteReceipt,
@@ -391,7 +387,10 @@ export function ReceivableDetailScreen() {
                               idx > 0 && 'border-border border-t',
                             )}
                           >
-                            <Text className="text-muted-foreground flex-1 text-xs" numberOfLines={1}>
+                            <Text
+                              className="text-muted-foreground flex-1 text-xs"
+                              numberOfLines={1}
+                            >
                               {`${p.accountName} · ${p.dateLabel}${p.feeLabel ? ` · Fee ${p.feeLabel}` : ''}`}
                             </Text>
                             <View className="flex-row items-center gap-2">

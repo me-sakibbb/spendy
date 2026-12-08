@@ -17,11 +17,46 @@ import {
 } from './sms'
 
 const SAMPLE_CATEGORIES: CategoryCandidate[] = [
-  { id: 'cat-food', parentId: null, kind: 'expense', name: 'Food & Dining', systemKey: null, archived: false },
-  { id: 'cat-groceries', parentId: 'cat-food', kind: 'expense', name: 'Groceries', systemKey: null, archived: false },
-  { id: 'cat-other', parentId: null, kind: 'expense', name: 'Other', systemKey: 'other', archived: false },
-  { id: 'cat-salary', parentId: null, kind: 'income', name: 'Salary', systemKey: null, archived: false },
-  { id: 'cat-inc-other', parentId: null, kind: 'income', name: 'Other', systemKey: 'income_other', archived: false },
+  {
+    id: 'cat-food',
+    parentId: null,
+    kind: 'expense',
+    name: 'Food & Dining',
+    systemKey: null,
+    archived: false,
+  },
+  {
+    id: 'cat-groceries',
+    parentId: 'cat-food',
+    kind: 'expense',
+    name: 'Groceries',
+    systemKey: null,
+    archived: false,
+  },
+  {
+    id: 'cat-other',
+    parentId: null,
+    kind: 'expense',
+    name: 'Other',
+    systemKey: 'other',
+    archived: false,
+  },
+  {
+    id: 'cat-salary',
+    parentId: null,
+    kind: 'income',
+    name: 'Salary',
+    systemKey: null,
+    archived: false,
+  },
+  {
+    id: 'cat-inc-other',
+    parentId: null,
+    kind: 'income',
+    name: 'Other',
+    systemKey: 'income_other',
+    archived: false,
+  },
 ]
 
 describe('SMS sender normalization & matching', () => {
@@ -48,21 +83,25 @@ describe('SMS sender normalization & matching', () => {
 
 describe('OTP & non-transactional pre-filter', () => {
   it('filters OTPs and no-amount messages', () => {
-    expect(isLikelyOtpOrNonTransactional('Your bKash verification code is 482910. Do not share.')).toBe(true)
+    expect(
+      isLikelyOtpOrNonTransactional('Your bKash verification code is 482910. Do not share.'),
+    ).toBe(true)
     expect(isLikelyOtpOrNonTransactional('Your OTP for City Bank login is 123456')).toBe(true)
     expect(isLikelyOtpOrNonTransactional('Thank you for banking with us.')).toBe(true)
   })
 
   it('allows real transaction messages and bank abbreviations through', () => {
     expect(
-      isLikelyOtpOrNonTransactional('Payment of Tk 1,250.00 to Shwapno is successful. Balance Tk 4,000.00.'),
+      isLikelyOtpOrNonTransactional(
+        'Payment of Tk 1,250.00 to Shwapno is successful. Balance Tk 4,000.00.',
+      ),
     ).toBe(false)
     expect(
       isLikelyOtpOrNonTransactional('A/C ****1234 Dr. BDT 2,500.00 at Unimart. Bal BDT 15,000.00.'),
     ).toBe(false)
-    expect(
-      isLikelyOtpOrNonTransactional('Your A/C has been deducted Tk 500.00 for IBFT.'),
-    ).toBe(false)
+    expect(isLikelyOtpOrNonTransactional('Your A/C has been deducted Tk 500.00 for IBFT.')).toBe(
+      false,
+    )
   })
 })
 
@@ -253,9 +292,16 @@ describe('smsParsePrompt & parseSmsAiOutput', () => {
     })
     expect(JSON.parse(prompt.user).userTitleStyleExamples).toBeUndefined()
     expect(
-      parseSmsAiOutput('{"isTransactional":false}', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT'),
+      parseSmsAiOutput(
+        '{"isTransactional":false}',
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+      ),
     ).toEqual({ isTransactional: false })
-    expect(parseSmsAiOutput('not json', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT')).toBeNull()
+    expect(
+      parseSmsAiOutput('not json', prompt.expenseIndexToId, prompt.incomeIndexToId, 'BDT'),
+    ).toBeNull()
   })
 
   it('instructs two-step title-then-category generation without sending past transaction history', () => {
@@ -325,9 +371,9 @@ describe('suggestSmsSenderForAccount', () => {
 describe('App notification helpers & RedotPay parsing', () => {
   it('normalizes package names and builds deterministic notification dedupe input', () => {
     expect(normalizePackageName('  Com.RedotPay.App  ')).toBe('com.redotpay.app')
-    expect(
-      notificationDedupeInput('Com.RedotPay.App', 1732500000123.4, '  Paid   $15.99  '),
-    ).toBe('notif|com.redotpay.app|1732500000123|Paid $15.99')
+    expect(notificationDedupeInput('Com.RedotPay.App', 1732500000123.4, '  Paid   $15.99  ')).toBe(
+      'notif|com.redotpay.app|1732500000123|Paid $15.99',
+    )
   })
 
   it('suggests matching installed apps for an account', () => {

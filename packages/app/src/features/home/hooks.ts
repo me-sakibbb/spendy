@@ -21,7 +21,13 @@ import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
-import { useAccounts, useNetWorth, useRates, useReorderHomeAccounts, type Account } from '../accounts/hooks'
+import {
+  useAccounts,
+  useNetWorth,
+  useRates,
+  useReorderHomeAccounts,
+  type Account,
+} from '../accounts/hooks'
 import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
 import { useSession } from '../auth/session'
 import {

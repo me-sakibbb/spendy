@@ -179,16 +179,14 @@ export function proRataReceiptSplit(params: {
     return { incomePart: receiptAmount, holdPart: 0n }
   }
 
-  const remainingExpected =
-    expectedAmount > alreadyReceived ? expectedAmount - alreadyReceived : 0n
+  const remainingExpected = expectedAmount > alreadyReceived ? expectedAmount - alreadyReceived : 0n
   if (remainingExpected <= 0n || receiptAmount >= remainingExpected) {
     const holdPart = remainingHoldNeeded < receiptAmount ? remainingHoldNeeded : receiptAmount
     return { incomePart: receiptAmount - holdPart, holdPart }
   }
 
   // Pro-rata: round half-up (receiptAmount * remainingHoldNeeded) / remainingExpected
-  let holdPart =
-    (receiptAmount * remainingHoldNeeded + remainingExpected / 2n) / remainingExpected
+  let holdPart = (receiptAmount * remainingHoldNeeded + remainingExpected / 2n) / remainingExpected
   if (holdPart > remainingHoldNeeded) holdPart = remainingHoldNeeded
   if (holdPart > receiptAmount) holdPart = receiptAmount
 

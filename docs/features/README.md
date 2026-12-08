@@ -16,50 +16,50 @@ it touches, decisions and open questions. Start any feature work from its file (
 Status values: **Done**, **Partial** (some of the spec is built; the file says what's missing),
 **Not started**. Update this table when a feature's status changes.
 
-| Section                               | Feature                                                                                | Release | Status      |
-| ------------------------------------- | -------------------------------------------------------------------------------------- | ------- | ----------- |
-| [1. Auth and Security](01-auth.md)    | F1 Email authentication                                                                | MVP     | Done        |
-|                                       | F2 App lock                                                                            | MVP     | Not started |
-|                                       | F3 Per-user data isolation                                                             | MVP     | Done        |
-| [2. Asset Sources](02-accounts.md)    | F4 Account types and multiple accounts                                                 | MVP     | Done        |
-|                                       | F5 Balance management                                                                  | MVP     | Done        |
-|                                       | F6 Net worth dashboard                                                                 | MVP     | Partial     |
-|                                       | F7 Admin-managed asset source templates                                                | MVP     | Partial     |
-| [3. Transactions](03-transactions.md) | F8 Quick add transaction                                                               | MVP     | Done        |
-|                                       | F9 Edit, delete, search and filter                                                     | MVP     | Done        |
-|                                       | F10 Recurring transactions                                                             | MVP     | Done        |
-|                                       | F11 Natural-language quick add                                                         | MVP     | Not started |
-|                                       | F12 Offline-first logging and sync                                                     | MVP     | Not started |
-| [4. Categories](04-categories.md)     | F13 Default category set                                                               | MVP     | Done        |
-|                                       | F14 Custom categories and subcategories                                                | MVP     | Done        |
-|                                       | F15 Auto-categorization                                                                | MVP     | Done        |
-| [5. Transfers](05-transfers.md)       | F16 Transfers between accounts                                                         | MVP     | Done        |
-|                                       | F17 Transfer fees                                                                      | MVP     | Done        |
-| [6. Budgets](06-budgets.md)           | F18 Monthly budgets                                                                    | MVP     | Done        |
-|                                       | F19 Daily safe-to-spend                                                                | MVP     | Done        |
-|                                       | F20 Budget alerts and daily summary                                                    | MVP     | Partial     |
-|                                       | F21 Rollover prompt                                                                    | MVP     | Done        |
-|                                       | F22 Budget suggestions                                                                 | MVP     | Done        |
-| [7. Reports](07-reports.md)           | F23 Monthly summary ⭐                                                                 | MVP     | Done        |
-|                                       | F24 Category breakdown ⭐                                                              | MVP     | Done        |
-|                                       | F25 Budget vs actual ⭐                                                                | MVP     | Done        |
-|                                       | F26 Cash flow ⭐                                                                       | MVP     | Done        |
-| [8. Loans](08-loans.md)               | F27 Contacts                                                                           | MVP     | Done        |
-|                                       | F28 Loan records                                                                       | MVP     | Done        |
-|                                       | F29 Repayments, due dates and reminders                                                | MVP     | Partial     |
-| [9. Settings](09-settings.md)         | F30 App settings and data export                                                       | MVP     | Done        |
-| [10. Admin Panel](10-admin.md)        | F31 Catalog management                                                                 | MVP     | Done        |
-|                                       | F32 User and role management                                                           | MVP     | Done        |
-| [11. v1.1](11-v1.1.md)                | F33 Crypto holdings with live prices                                                   | MVP\*   | Done        |
-|                                       | F34 Crypto cost basis and profit/loss                                                  | MVP\*   | Done        |
-|                                       | F35 Live FX rate with override                                                         | v1.1    | Done        |
-|                                       | F36 Crypto conversions                                                                 | MVP\*   | Done        |
-|                                       | F37-F43 Receipts, insights, goals, extended reports, PDF/Excel, loan sharing, interest | v1.1    | Not started |
-| [12. v2](12-v2.md)                    | F44-F50, F52                                                                           | v2      | Not started |
-|                                       | F51 SMS parsing                                                                        | v2      | Done        |
-| [13. Receivables & Splits](13-receivables-splits.md) | F53 Receivables                                                         | v2      | Done        |
-|                                       | F54 Disbursements & Pre-disbursements                                                  | v2      | Done        |
-|                                       | F55 Split Costs                                                                        | v2      | Done        |
+| Section                                              | Feature                                                                                | Release | Status      |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------- | ------- | ----------- |
+| [1. Auth and Security](01-auth.md)                   | F1 Email authentication                                                                | MVP     | Done        |
+|                                                      | F2 App lock                                                                            | MVP     | Not started |
+|                                                      | F3 Per-user data isolation                                                             | MVP     | Done        |
+| [2. Asset Sources](02-accounts.md)                   | F4 Account types and multiple accounts                                                 | MVP     | Done        |
+|                                                      | F5 Balance management                                                                  | MVP     | Done        |
+|                                                      | F6 Net worth dashboard                                                                 | MVP     | Partial     |
+|                                                      | F7 Admin-managed asset source templates                                                | MVP     | Partial     |
+| [3. Transactions](03-transactions.md)                | F8 Quick add transaction                                                               | MVP     | Done        |
+|                                                      | F9 Edit, delete, search and filter                                                     | MVP     | Done        |
+|                                                      | F10 Recurring transactions                                                             | MVP     | Done        |
+|                                                      | F11 Natural-language quick add                                                         | MVP     | Not started |
+|                                                      | F12 Offline-first logging and sync                                                     | MVP     | Not started |
+| [4. Categories](04-categories.md)                    | F13 Default category set                                                               | MVP     | Done        |
+|                                                      | F14 Custom categories and subcategories                                                | MVP     | Done        |
+|                                                      | F15 Auto-categorization                                                                | MVP     | Done        |
+| [5. Transfers](05-transfers.md)                      | F16 Transfers between accounts                                                         | MVP     | Done        |
+|                                                      | F17 Transfer fees                                                                      | MVP     | Done        |
+| [6. Budgets](06-budgets.md)                          | F18 Monthly budgets                                                                    | MVP     | Done        |
+|                                                      | F19 Daily safe-to-spend                                                                | MVP     | Done        |
+|                                                      | F20 Budget alerts and daily summary                                                    | MVP     | Partial     |
+|                                                      | F21 Rollover prompt                                                                    | MVP     | Done        |
+|                                                      | F22 Budget suggestions                                                                 | MVP     | Done        |
+| [7. Reports](07-reports.md)                          | F23 Monthly summary ⭐                                                                 | MVP     | Done        |
+|                                                      | F24 Category breakdown ⭐                                                              | MVP     | Done        |
+|                                                      | F25 Budget vs actual ⭐                                                                | MVP     | Done        |
+|                                                      | F26 Cash flow ⭐                                                                       | MVP     | Done        |
+| [8. Loans](08-loans.md)                              | F27 Contacts                                                                           | MVP     | Done        |
+|                                                      | F28 Loan records                                                                       | MVP     | Done        |
+|                                                      | F29 Repayments, due dates and reminders                                                | MVP     | Partial     |
+| [9. Settings](09-settings.md)                        | F30 App settings and data export                                                       | MVP     | Done        |
+| [10. Admin Panel](10-admin.md)                       | F31 Catalog management                                                                 | MVP     | Done        |
+|                                                      | F32 User and role management                                                           | MVP     | Done        |
+| [11. v1.1](11-v1.1.md)                               | F33 Crypto holdings with live prices                                                   | MVP\*   | Done        |
+|                                                      | F34 Crypto cost basis and profit/loss                                                  | MVP\*   | Done        |
+|                                                      | F35 Live FX rate with override                                                         | v1.1    | Done        |
+|                                                      | F36 Crypto conversions                                                                 | MVP\*   | Done        |
+|                                                      | F37-F43 Receipts, insights, goals, extended reports, PDF/Excel, loan sharing, interest | v1.1    | Not started |
+| [12. v2](12-v2.md)                                   | F44-F50, F52                                                                           | v2      | Not started |
+|                                                      | F51 SMS parsing                                                                        | v2      | Done        |
+| [13. Receivables & Splits](13-receivables-splits.md) | F53 Receivables                                                                        | v2      | Done        |
+|                                                      | F54 Disbursements & Pre-disbursements                                                  | v2      | Done        |
+|                                                      | F55 Split Costs                                                                        | v2      | Done        |
 
 \* Moved into the MVP (architecture.md, "Crypto").
 

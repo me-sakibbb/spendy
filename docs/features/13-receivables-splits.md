@@ -9,6 +9,7 @@ Track expected incoming money with pass-through disbursements (post-receipt, pre
 ### F53. Receivables `v2` · Done
 
 Spec:
+
 - Record expected incoming money (title, optional Contact or payer name, income category, BDT/USD currency, expected amount, optional expected date, note)
 - Cash-based accounting: pending receivables do not count as Income or Net Worth until received
 - Partial or full receipts with automatic pro-rata split between your net income and disbursement pool (editable per receipt)
@@ -19,6 +20,7 @@ As built: Money tab (`Accounts | Receivables | Loans`, `/money?view=receivables`
 ### F54. Disbursements & Pre-disbursements `v2` · Done
 
 Spec:
+
 - Flexible disbursement tracking: itemized by recipient (Contact or typed name) OR quick lump-sum
 - Post-receipt disbursement (`disburse_hold` → `disburse_out`), pre-disbursement before receipt (`Pre-disbursed` advance netted automatically when received), and direct income with disbursement in Quick Add (`/add`) (`Pay later` or `Already paid now`)
 - Optional transaction fee on outgoing non-cash payouts
@@ -29,6 +31,7 @@ As built: `DisbursementEditor` powers both `ReceivableFormScreen` and Quick Add 
 ### F55. Split Costs `v2` · Done
 
 Spec:
+
 - Split any expense in Quick Add (`/add`) equally or with custom/unequal amounts among yourself and Contacts (with inline `+ Add person`)
 - Full bill leaves the account; only your share counts as Expense (Budgets, Safe-to-Spend, Reports)
 - Each friend's share creates a linked Loan (`direction = 'lent'`, `split_expense_id`) with an editable payback reminder (default +7 days) surfacing in Home Reminders, Loans (`Owed to you`), and Contacts running balances
@@ -38,14 +41,14 @@ As built: Quick Add Expense (`/add`) embeds `SplitBillSection` (`Equal | Custom`
 
 ## Code
 
-| Where | What |
-| --- | --- |
-| `supabase/migrations/20261125201124_receivables_disbursements_splits.sql` | Tables, RLS, triggers, RPCs, updated `list_transactions` |
-| `packages/core/src/receivables.ts`, `splits.ts`, `*.test.ts` | Pure bigint math, pro-rata & split helpers, Zod schemas |
-| `packages/app/src/features/receivables/` | Panel, form, detail, receipt & payout sheets, `DisbursementEditor` |
-| `packages/app/src/features/splits/` | `SplitBillSection`, `SplitDetailScreen`, hooks |
-| `apps/web/src/app/(app)/receivables/*`, `splits/[id]/page.tsx` | Web routes |
-| `apps/mobile/src/app/(app)/receivables/*`, `splits/[id].tsx` | Android routes |
+| Where                                                                     | What                                                               |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `supabase/migrations/20261125201124_receivables_disbursements_splits.sql` | Tables, RLS, triggers, RPCs, updated `list_transactions`           |
+| `packages/core/src/receivables.ts`, `splits.ts`, `*.test.ts`              | Pure bigint math, pro-rata & split helpers, Zod schemas            |
+| `packages/app/src/features/receivables/`                                  | Panel, form, detail, receipt & payout sheets, `DisbursementEditor` |
+| `packages/app/src/features/splits/`                                       | `SplitBillSection`, `SplitDetailScreen`, hooks                     |
+| `apps/web/src/app/(app)/receivables/*`, `splits/[id]/page.tsx`            | Web routes                                                         |
+| `apps/mobile/src/app/(app)/receivables/*`, `splits/[id].tsx`              | Android routes                                                     |
 
 ## Data
 

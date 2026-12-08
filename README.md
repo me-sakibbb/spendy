@@ -25,4 +25,3 @@ See [docs/architecture.md](docs/architecture.md) for decisions and [docs/feature
 Spendy is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). You may use, modify, and share this code for noncommercial purposes only. Commercial use requires a separate license from the author.
 
 Required Notice: Copyright (c) 2026 Sakib UL Hasan
-

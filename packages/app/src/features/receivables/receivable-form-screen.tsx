@@ -1,8 +1,4 @@
-import {
-  FIAT_CURRENCIES,
-  parseAmount,
-  uuidv7,
-} from '@spendy/core'
+import { FIAT_CURRENCIES, parseAmount, uuidv7 } from '@spendy/core'
 import {
   Button,
   Chip,
@@ -91,7 +87,9 @@ export function ReceivableFormScreen() {
     const whole = existing.expectedAmount / div
     const frac = existing.expectedAmount % div
     setAmountStr(
-      frac === 0n ? whole.toString() : `${whole}.${frac.toString().padStart(existing.scale, '0').replace(/0+$/, '')}`,
+      frac === 0n
+        ? whole.toString()
+        : `${whole}.${frac.toString().padStart(existing.scale, '0').replace(/0+$/, '')}`,
     )
     setCategoryId(existing.categoryId)
     setContactId(existing.contactId)
@@ -113,7 +111,10 @@ export function ReceivableFormScreen() {
             id: it.id,
             contactId: it.contactId,
             recipientName: it.recipientName,
-            amountStr: f === 0n ? w.toString() : `${w}.${f.toString().padStart(existing.scale, '0').replace(/0+$/, '')}`,
+            amountStr:
+              f === 0n
+                ? w.toString()
+                : `${w}.${f.toString().padStart(existing.scale, '0').replace(/0+$/, '')}`,
             dueAt: it.dueAt ? new Date(it.dueAt) : null,
           }
         }),

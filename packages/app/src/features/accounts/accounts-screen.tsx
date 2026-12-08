@@ -130,7 +130,11 @@ export function AccountsScreen() {
                               <Text className="font-semibold tabular-nums">
                                 {entry.group.balanceLabel}
                               </Text>
-                              <Icon name="chevron-right" size={16} className="text-muted-foreground" />
+                              <Icon
+                                name="chevron-right"
+                                size={16}
+                                className="text-muted-foreground"
+                              />
                             </View>
                           }
                         />

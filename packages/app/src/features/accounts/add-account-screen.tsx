@@ -186,7 +186,9 @@ export function AddAccountScreen() {
           />
           <Field
             label="Liquidity"
-            hint={add.autoLiquidityHint ?? 'Non-liquid assets stay out of expense & income pickers.'}
+            hint={
+              add.autoLiquidityHint ?? 'Non-liquid assets stay out of expense & income pickers.'
+            }
           >
             <ScrollView
               horizontal

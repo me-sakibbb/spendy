@@ -810,9 +810,7 @@ export function useSmsScanner() {
           const resolvedCategoryId =
             parsed.kind === 'transfer'
               ? null
-              : (parsed.categoryId ??
-                fallbackCategory(categories, parsed.kind)?.id ??
-                null)
+              : (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
 
           const defaultPeerId =
             parsed.kind === 'transfer' &&

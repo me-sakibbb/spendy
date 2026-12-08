@@ -48,10 +48,7 @@ export function SplitDetailScreen() {
       {split.isPending ? (
         <LoadingBlock />
       ) : split.isError || !split.data ? (
-        <RetryBlock
-          message="Couldn't load this split bill."
-          onRetry={() => void split.refetch()}
-        />
+        <RetryBlock message="Couldn't load this split bill." onRetry={() => void split.refetch()} />
       ) : (
         <>
           <View className="bg-hero gap-3 rounded-xl p-5">

@@ -238,7 +238,8 @@ export function suggestSmsSenderForAccount({
     list.push(trimmed)
   }
 
-  const mfs = accountType !== 'bank' ? KNOWN_MFS_SENDERS.find((m) => m.pattern.test(accountName)) : undefined
+  const mfs =
+    accountType !== 'bank' ? KNOWN_MFS_SENDERS.find((m) => m.pattern.test(accountName)) : undefined
   if (mfs) {
     const aliasNorms = new Set(mfs.aliases.map(normalizeSmsSender))
     const matchedRecent = recentSenders.filter((r) => aliasNorms.has(normalizeSmsSender(r)))
@@ -504,7 +505,10 @@ export function parseSmsRegex({
     trimmed.match(/\b(?:merchant|agent|biller)\s*:?\s*([A-Za-z0-9][A-Za-z0-9 &.'_-]{1,40})/i)
   if (merchantMatch?.[1]) {
     const cleaned = cleanMerchantTitle(merchantMatch[1])
-    if (cleaned.length >= 2 && !/^(?:your|the|my)\b|^(?:a\/c|acct?|account|bank|card)$/i.test(cleaned)) {
+    if (
+      cleaned.length >= 2 &&
+      !/^(?:your|the|my)\b|^(?:a\/c|acct?|account|bank|card)$/i.test(cleaned)
+    ) {
       title = cleaned
     }
   }

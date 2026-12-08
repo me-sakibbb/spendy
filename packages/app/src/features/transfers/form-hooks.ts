@@ -112,8 +112,16 @@ export function useTransferEditor(existing: Transfer | null) {
   )
 
   const form = useZodForm(transferFormSchema, initialValues(existing, accounts.data ?? []))
-  const { fromAccountId, fromAsset, toAccountId, toAsset, amount, receivedAmount, fee, occurredAt } =
-    form.watch()
+  const {
+    fromAccountId,
+    fromAsset,
+    toAccountId,
+    toAsset,
+    amount,
+    receivedAmount,
+    fee,
+    occurredAt,
+  } = form.watch()
   const receivedTouchedRef = useRef(Boolean(existing))
 
   // Active accounts, plus an edited transfer's archived accounts so they still show as picked.
@@ -144,7 +152,8 @@ export function useTransferEditor(existing: Transfer | null) {
   const fromFx = useFxRateOverride({
     asset: effectiveFromAsset,
     liveRate: fromLiveRate,
-    initialRate: existing && existing.out.asset === effectiveFromAsset ? existing.out.rateToBase : null,
+    initialRate:
+      existing && existing.out.asset === effectiveFromAsset ? existing.out.rateToBase : null,
   })
   const toFx = useFxRateOverride({
     asset: effectiveToAsset,
@@ -200,7 +209,13 @@ export function useTransferEditor(existing: Transfer | null) {
         : formatTypedAmount(fee, effectiveFromAsset)
 
   const rateLabel = useMemo(() => {
-    if (!crossCurrency || !fromSel.isValid || !toSel.isValid || sentMinor === null || receivedMinor === null) {
+    if (
+      !crossCurrency ||
+      !fromSel.isValid ||
+      !toSel.isValid ||
+      sentMinor === null ||
+      receivedMinor === null
+    ) {
       return null
     }
     const rate = impliedRate(sentMinor, fromScale, receivedMinor, toSel.scale)

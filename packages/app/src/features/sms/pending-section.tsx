@@ -60,8 +60,7 @@ export function PendingSmsSection({
         {items.map((item) => {
           const asset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
           const scale = FIAT_CURRENCIES[asset].scale
-          const amountLabel =
-            item.amount !== null ? formatMoney(item.amount, asset, scale) : '—'
+          const amountLabel = item.amount !== null ? formatMoney(item.amount, asset, scale) : '—'
           const account = item.accountId ? accountsById.get(item.accountId) : undefined
           const category = item.categoryId ? categoriesById.get(item.categoryId) : undefined
           const isIncome = item.kind === 'income'
@@ -91,7 +90,7 @@ export function PendingSmsSection({
                   icon={
                     isTransfer
                       ? 'arrow-left-right'
-                      : category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square')
+                      : (category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square'))
                   }
                   color={category?.color ?? account?.color}
                 />

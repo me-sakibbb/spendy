@@ -1,9 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": [
-      "com.spendy.app.sms.SpendySmsModule",
-      "com.spendy.app.sms.SpendyNotificationModule"
-    ]
+    "modules": ["com.spendy.app.sms.SpendySmsModule", "com.spendy.app.sms.SpendyNotificationModule"]
   }
 }

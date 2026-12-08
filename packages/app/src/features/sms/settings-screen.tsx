@@ -32,11 +32,7 @@ import type { NotificationApp, SmsSender } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
-import {
-  useServices,
-  type DeviceAppNotification,
-  type InstalledApp,
-} from '../../provider/services'
+import { useServices, type DeviceAppNotification, type InstalledApp } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
@@ -121,7 +117,10 @@ export function SmsSettingsScreen() {
     void smsReader.hasPermission().then((granted) => {
       setHasPermission(granted)
       if (granted) {
-        void smsReader.listRecentSenders(20).then(setRecentSenders).catch(() => {})
+        void smsReader
+          .listRecentSenders(20)
+          .then(setRecentSenders)
+          .catch(() => {})
       }
     })
   }, [smsReader])
@@ -129,14 +128,20 @@ export function SmsSettingsScreen() {
   useEffect(() => {
     if (!notificationReader?.isAvailable) return
     const refreshNotif = () => {
-      void notificationReader.hasPermission().then(setHasNotifPermission).catch(() => {})
+      void notificationReader
+        .hasPermission()
+        .then(setHasNotifPermission)
+        .catch(() => {})
       void notificationReader
         .readQueuedNotifications(0, 20)
         .then((items) => setBufferedNotifs([...items].reverse()))
         .catch(() => {})
     }
     refreshNotif()
-    void notificationReader.listInstalledApps().then(setInstalledApps).catch(() => {})
+    void notificationReader
+      .listInstalledApps()
+      .then(setInstalledApps)
+      .catch(() => {})
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'active') refreshNotif()
     })
@@ -148,7 +153,10 @@ export function SmsSettingsScreen() {
     const granted = await smsReader.requestPermission()
     setHasPermission(granted)
     if (granted) {
-      void smsReader.listRecentSenders(20).then(setRecentSenders).catch(() => {})
+      void smsReader
+        .listRecentSenders(20)
+        .then(setRecentSenders)
+        .catch(() => {})
       void scanner.scanNow()
     } else {
       toast.show({ message: 'SMS permission is needed to read transactional messages.' })
@@ -253,10 +261,7 @@ export function SmsSettingsScreen() {
     const base = appSuggestion.sortedApps
     if (!q) return base.slice(0, 30)
     return base
-      .filter(
-        (a) =>
-          a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q),
-      )
+      .filter((a) => a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q))
       .slice(0, 30)
   }, [appQuery, appSuggestion.sortedApps])
 
@@ -406,7 +411,7 @@ export function SmsSettingsScreen() {
                 const account = accountById.get(sender.accountId)
                 const subtitle = account
                   ? `${account.name} (${account.asset})${sender.label ? ` · ${sender.label}` : ''}`
-                  : sender.label ?? 'Linked account'
+                  : (sender.label ?? 'Linked account')
                 return (
                   <ListRow
                     key={sender.id}
@@ -422,9 +427,7 @@ export function SmsSettingsScreen() {
                       <View className="flex-row items-center gap-2">
                         <Switch
                           checked={sender.enabled}
-                          onCheckedChange={(val) =>
-                            toggleSender.mutate({ sender, enabled: val })
-                          }
+                          onCheckedChange={(val) => toggleSender.mutate({ sender, enabled: val })}
                           aria-label={`Toggle ${sender.senderAddress}`}
                         />
                       </View>
@@ -477,15 +480,13 @@ export function SmsSettingsScreen() {
                 const account = accountById.get(app.accountId)
                 const subtitle = account
                   ? `${account.name} (${account.asset})${app.label ? ` · ${app.label}` : ''}`
-                  : app.label ?? app.packageName
+                  : (app.label ?? app.packageName)
                 return (
                   <ListRow
                     key={app.id}
                     title={app.appName}
                     subtitle={subtitle}
-                    leading={
-                      <AccountMark icon={account?.icon ?? 'bell'} color={account?.color} />
-                    }
+                    leading={<AccountMark icon={account?.icon ?? 'bell'} color={account?.color} />}
                     trailing={
                       <Switch
                         checked={app.enabled}
@@ -503,7 +504,7 @@ export function SmsSettingsScreen() {
           {notificationReader?.isAvailable ? (
             <View className="bg-card border-border gap-2 rounded-lg border p-3.5">
               <View className="flex-row items-center justify-between gap-2">
-                <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
                   Captured on this phone ({bufferedNotifs.length})
                 </Text>
                 <Button
@@ -591,12 +592,9 @@ export function SmsSettingsScreen() {
                       key={addr}
                       label={addr}
                       selected={
-                        normalizeSmsSender(form.watch('senderAddress')) ===
-                        normalizeSmsSender(addr)
+                        normalizeSmsSender(form.watch('senderAddress')) === normalizeSmsSender(addr)
                       }
-                      onPress={() =>
-                        form.setValue('senderAddress', addr, { shouldValidate: true })
-                      }
+                      onPress={() => form.setValue('senderAddress', addr, { shouldValidate: true })}
                     />
                   ))}
                 </View>

@@ -22,10 +22,7 @@ type DragState = {
   targetParentId: string | null
 }
 
-function findTargetParent(
-  boundsMap: ReadonlyMap<string, Bounds>,
-  centerY: number,
-): string | null {
+function findTargetParent(boundsMap: ReadonlyMap<string, Bounds>, centerY: number): string | null {
   for (const [parentId, b] of boundsMap) {
     if (centerY >= b.y && centerY <= b.y + b.height) return parentId
   }

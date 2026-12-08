@@ -78,7 +78,8 @@ function EditAccount({ account }: { account: AccountView }) {
             <View className="flex-1 gap-1">
               <Text className="font-medium">Liquid asset</Text>
               <Text className="text-muted-foreground text-sm">
-                Turn off for investments, FDR, gold, or locked savings to hide from expense &amp; income.
+                Turn off for investments, FDR, gold, or locked savings to hide from expense &amp;
+                income.
               </Text>
             </View>
             <Switch

@@ -80,9 +80,7 @@ export function groupAssetTemplates(templates: readonly AssetTemplate[]) {
     )
 
   const genericTemplateForType = (type: AccountType) =>
-    (templatesByType.get(type) ?? []).find((t) =>
-      GENERIC_TEMPLATE_NAMES.has(t.name.toLowerCase()),
-    )
+    (templatesByType.get(type) ?? []).find((t) => GENERIC_TEMPLATE_NAMES.has(t.name.toLowerCase()))
 
   return {
     templatesByType,

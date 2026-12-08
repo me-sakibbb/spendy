@@ -1,4 +1,9 @@
-import { ENTRY_KIND_LABELS, ENTRY_KINDS, resolveCategoryAccount, type EntryKind } from '@spendy/core'
+import {
+  ENTRY_KIND_LABELS,
+  ENTRY_KINDS,
+  resolveCategoryAccount,
+  type EntryKind,
+} from '@spendy/core'
 import {
   AccountMark,
   BottomSheet,
@@ -41,14 +46,8 @@ export function CategoryAccountsScreen() {
     () => (accounts.data ?? []).filter((a) => !a.archived && a.isLiquid),
     [accounts.data],
   )
-  const accountById = useMemo(
-    () => new Map(liquidAccounts.map((a) => [a.id, a])),
-    [liquidAccounts],
-  )
-  const eligibleIds = useMemo(
-    () => new Set(liquidAccounts.map((a) => a.id)),
-    [liquidAccounts],
-  )
+  const accountById = useMemo(() => new Map(liquidAccounts.map((a) => [a.id, a])), [liquidAccounts])
+  const eligibleIds = useMemo(() => new Set(liquidAccounts.map((a) => a.id)), [liquidAccounts])
 
   const groups = categories.data?.groups[kind] ?? []
   const isPending = categories.isPending || accounts.isPending

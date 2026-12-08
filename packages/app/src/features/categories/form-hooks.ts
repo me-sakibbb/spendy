@@ -48,8 +48,7 @@ export function useCategoryEditor(kind: EntryKind, existing: Category | null) {
     if (parent && form.getValues('color') !== parent.color) form.setValue('color', parent.color)
   }, [parent, form])
 
-  const canChangePlace =
-    !existing || (existing.parentId !== null && !existing.systemKey)
+  const canChangePlace = !existing || (existing.parentId !== null && !existing.systemKey)
 
   const save = useMutation({
     mutationFn: async (values: CategoryFormValues) => {

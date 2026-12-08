@@ -20,7 +20,8 @@
     "db:push": "supabase db push --linked",
     "db:new": "supabase migration new",
     "agents:sync": "node scripts/sync-agent-skills.mjs",
-    "agents:check": "node scripts/sync-agent-skills.mjs --check"
+    "agents:check": "node scripts/sync-agent-skills.mjs --check",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "devDependencies": {
     "prettier": "^3.6.2",

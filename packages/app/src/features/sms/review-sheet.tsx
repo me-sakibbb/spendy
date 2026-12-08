@@ -10,15 +10,7 @@ import {
   type EntryKind,
   type FiatCurrency,
 } from '@spendy/core'
-import {
-  BottomSheet,
-  Button,
-  Chip,
-  Field,
-  Input,
-  SegmentedControl,
-  Text,
-} from '@spendy/ui'
+import { BottomSheet, Button, Chip, Field, Input, SegmentedControl, Text } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
@@ -305,7 +297,11 @@ export function ReviewSmsSheet({
               />
             </Field>
           ) : (
-            <Field label={categoryMode === 'auto' && auto.isDetecting ? 'Category · Detecting…' : 'Category'}>
+            <Field
+              label={
+                categoryMode === 'auto' && auto.isDetecting ? 'Category · Detecting…' : 'Category'
+              }
+            >
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View className="flex-row gap-2">
                   {flatCategories.map((cat) => (

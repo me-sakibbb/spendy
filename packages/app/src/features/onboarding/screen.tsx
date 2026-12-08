@@ -329,10 +329,14 @@ function AccountStep({
                     <View key={`group-${entry.type}`} className="gap-2">
                       <Choice
                         selected={isExpanded || isGroupSelected}
-                        onPress={() => onExpandGroup(isExpanded && !isGroupSelected ? null : entry.type)}
+                        onPress={() =>
+                          onExpandGroup(isExpanded && !isGroupSelected ? null : entry.type)
+                        }
                         title={entry.title}
                         description={
-                          isGroupSelected && selected ? `Selected: ${selected.name}` : entry.subtitle
+                          isGroupSelected && selected
+                            ? `Selected: ${selected.name}`
+                            : entry.subtitle
                         }
                         leading={<AccountMark icon={entry.icon} color={entry.color} />}
                       />

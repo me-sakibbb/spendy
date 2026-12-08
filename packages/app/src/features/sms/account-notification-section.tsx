@@ -59,10 +59,16 @@ export function AccountNotificationSection({ account }: { account: AccountView }
   useEffect(() => {
     if (!isEligible || !notificationReader?.isAvailable) return
     const refreshStatus = () => {
-      void notificationReader.hasPermission().then(setHasPermission).catch(() => {})
+      void notificationReader
+        .hasPermission()
+        .then(setHasPermission)
+        .catch(() => {})
     }
     refreshStatus()
-    void notificationReader.listInstalledApps().then(setInstalledApps).catch(() => {})
+    void notificationReader
+      .listInstalledApps()
+      .then(setInstalledApps)
+      .catch(() => {})
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'active') refreshStatus()
     })
@@ -88,10 +94,7 @@ export function AccountNotificationSection({ account }: { account: AccountView }
     const base = suggestion.sortedApps
     if (!q) return base.slice(0, 30)
     return base
-      .filter(
-        (a) =>
-          a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q),
-      )
+      .filter((a) => a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q))
       .slice(0, 30)
   }, [appQuery, suggestion.sortedApps])
 
@@ -209,8 +212,8 @@ export function AccountNotificationSection({ account }: { account: AccountView }
           {notificationReader?.isAvailable && hasPermission === false ? (
             <View className="bg-secondary/70 border-border gap-2.5 rounded-lg border p-3">
               <Text className="text-muted-foreground text-xs">
-                Allow Notification Access in Android Settings so Spendy can capture alerts from
-                your linked apps.
+                Allow Notification Access in Android Settings so Spendy can capture alerts from your
+                linked apps.
               </Text>
               <Button
                 variant="secondary"

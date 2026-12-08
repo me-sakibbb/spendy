@@ -68,7 +68,7 @@ Working with the owner
 
 - Always ask clarifying questions before implementing a feature. Never guess or invent requirements; when in doubt, ask. If the owner says "choose the best", pick one option, justify it in a line, and record it in the docs.
 - Record every product or technical decision: in the feature's doc under "Decisions", and in `docs/system-design.md` section 11 (or `docs/architecture.md`) when it affects the data model or stack.
-- Never commit unless asked.
+- Never commit unless asked (when committing, `.githooks/pre-commit` auto-formats staged files with Prettier; you can also run `pnpm format`).
 - For feature work or substantial changes, run `pnpm lint && pnpm typecheck && pnpm test` before calling a task done, then update the feature doc's status and "As built" notes. For minor edits/small tasks, skip running `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`.
 
 ## Skills

@@ -177,8 +177,16 @@ export function useTransactionEditor(
     transactionFormSchema,
     initialValues(existing, existingScale, options?.existingFee ?? null),
   )
-  const { kind, amount, accountId, asset: pickedAsset, categoryId, occurredAt, note, tags } =
-    form.watch()
+  const {
+    kind,
+    amount,
+    accountId,
+    asset: pickedAsset,
+    categoryId,
+    occurredAt,
+    note,
+    tags,
+  } = form.watch()
   const auto = useAutoCategory(note, kind, categoryMode === 'auto')
 
   // In auto mode the form's category follows AI detection (and the type).
@@ -192,7 +200,10 @@ export function useTransactionEditor(
 
   // Active liquid accounts, plus an edited row's account so it still shows as picked.
   const accountOptions = useMemo(
-    () => (accounts.data ?? []).filter((a) => (!a.archived && a.isLiquid) || a.id === existing?.accountId),
+    () =>
+      (accounts.data ?? []).filter(
+        (a) => (!a.archived && a.isLiquid) || a.id === existing?.accountId,
+      ),
     [accounts.data, existing?.accountId],
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
@@ -375,7 +386,7 @@ export function useTransactionEditor(
           tags: draft.tags,
           rateToBase: draft.rateToBase,
           payNow: disbursePayNow,
-          payAccountId: disbursePayNow ? (disbursePayAccountId || draft.accountId) : null,
+          payAccountId: disbursePayNow ? disbursePayAccountId || draft.accountId : null,
           items: resolvedItems,
           updatedAt: draft.updatedAt,
         })

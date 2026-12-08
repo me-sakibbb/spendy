@@ -248,11 +248,10 @@ export type ClassifyAccountResponse =
   | { status: 'unavailable' }
 
 /** Builds the system and user prompt for AI account liquidity classification. */
-export function classifyAccountPrompt({
-  name,
-  type,
-  asset,
-}: ClassifyAccountRequest): { system: string; user: string } {
+export function classifyAccountPrompt({ name, type, asset }: ClassifyAccountRequest): {
+  system: string
+  user: string
+} {
   const system = [
     'You are Spendy, a personal finance app used in Bangladesh.',
     'Classify whether the given account or asset is liquid (isLiquid: true) or non-liquid (isLiquid: false).',

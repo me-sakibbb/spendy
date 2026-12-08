@@ -102,9 +102,9 @@ export function useAddAccount() {
   const effectiveType: AccountType = template ? (template.type as AccountType) : customType
   const canPickCurrency = Boolean(
     template &&
-      ((template.type === 'virtual_card' &&
-        GENERIC_TEMPLATE_NAMES.has(template.name.toLowerCase())) ||
-        template.type === 'stock_broker'),
+    ((template.type === 'virtual_card' &&
+      GENERIC_TEMPLATE_NAMES.has(template.name.toLowerCase())) ||
+      template.type === 'stock_broker'),
   )
   const customAsset = form.watch('asset')
   // Most templates fix the currency; generic Virtual card, Stocks and Custom accounts let you pick BDT or USD.

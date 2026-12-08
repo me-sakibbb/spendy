@@ -122,13 +122,7 @@ export function ReceivableSummaryStrip({
   )
 }
 
-export function ReceivableCard({
-  item,
-  onPress,
-}: {
-  item: ReceivableView
-  onPress: () => void
-}) {
+export function ReceivableCard({ item, onPress }: { item: ReceivableView; onPress: () => void }) {
   const isSettled = item.status === 'settled'
   const isFullyReceived = item.remainingToReceive === 0n
   const hasDisbursement = item.plannedDisbursement > 0n
@@ -163,7 +157,9 @@ export function ReceivableCard({
             </Text>
             {item.asset !== 'BDT' ? (
               <View className="bg-secondary rounded px-1.5 py-0.5">
-                <Text className="text-muted-foreground text-[10px] font-semibold">{item.asset}</Text>
+                <Text className="text-muted-foreground text-[10px] font-semibold">
+                  {item.asset}
+                </Text>
               </View>
             ) : null}
           </View>
@@ -462,17 +458,12 @@ export function DisbursementEditor({
             const q = it.recipientName.trim().toLowerCase()
             const suggestions =
               !it.contactId && q.length > 0
-                ? liveContacts
-                    .filter((c) => c.name.toLowerCase().includes(q))
-                    .slice(0, 5)
+                ? liveContacts.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 5)
                 : []
             return (
               <View
                 key={it.id}
-                className={cn(
-                  'gap-2',
-                  idx < items.length - 1 && 'border-border border-b pb-3',
-                )}
+                className={cn('gap-2', idx < items.length - 1 && 'border-border border-b pb-3')}
               >
                 <View className="flex-row items-center gap-2">
                   <View className="min-w-0 flex-1">
@@ -679,7 +670,8 @@ export function RecordReceiptSheet({
     if (!open) return
     reset()
     setAccountId(matchingAccounts[0]?.id ?? '')
-    const defAmt = receivable.remainingToReceive > 0n ? receivable.remainingToReceive : receivable.expectedAmount
+    const defAmt =
+      receivable.remainingToReceive > 0n ? receivable.remainingToReceive : receivable.expectedAmount
     const str = formatPlainAmount(defAmt, receivable.scale)
     setAmountStr(str)
     setCustomSplit(false)
@@ -814,7 +806,12 @@ export function RecordReceiptSheet({
         />
 
         <Field label="Note (optional)">
-          <Input value={note} onChangeText={setNote} placeholder={receivable.title} maxLength={500} />
+          <Input
+            value={note}
+            onChangeText={setNote}
+            placeholder={receivable.title}
+            maxLength={500}
+          />
         </Field>
 
         <FormError message={error} />
@@ -937,8 +934,8 @@ export function RecordDisbursementSheet({
           </Text>
           {isPreDisburse ? (
             <Text className="text-muted-foreground text-xs">
-              Paid out of pocket before receipt — tracked as an advance and netted automatically when
-              income arrives.
+              Paid out of pocket before receipt — tracked as an advance and netted automatically
+              when income arrives.
             </Text>
           ) : null}
         </View>
@@ -1018,7 +1015,12 @@ export function RecordDisbursementSheet({
         />
 
         <Field label="Note (optional)">
-          <Input value={note} onChangeText={setNote} placeholder="e.g. Sent via bKash" maxLength={500} />
+          <Input
+            value={note}
+            onChangeText={setNote}
+            placeholder="e.g. Sent via bKash"
+            maxLength={500}
+          />
         </Field>
 
         <FormError message={error} />

@@ -222,13 +222,15 @@ export function HomeBalances({
                       accessibilityRole="button"
                       accessibilityLabel={`${account.name}: ${account.balanceLabel}. Hold and drag to reorder.`}
                       className={`bg-card gap-2.5 rounded-xl border p-3.5 ${
-                        isDragged
-                          ? 'border-primary opacity-95'
-                          : 'border-border active:opacity-80'
+                        isDragged ? 'border-primary opacity-95' : 'border-border active:opacity-80'
                       }`}
                     >
                       <View className="flex-row items-center gap-2">
-                        <AccountMark icon={account.icon} color={account.color} className="h-7 w-7" />
+                        <AccountMark
+                          icon={account.icon}
+                          color={account.color}
+                          className="h-7 w-7"
+                        />
                         <Text
                           className="text-muted-foreground flex-1 text-xs font-medium"
                           numberOfLines={1}

@@ -4,16 +4,7 @@ import {
   suggestSmsSenderForAccount,
   type SmsParseMode,
 } from '@spendy/core'
-import {
-  AccountMark,
-  BottomSheet,
-  Button,
-  Chip,
-  Icon,
-  ListRow,
-  Switch,
-  Text,
-} from '@spendy/ui'
+import { AccountMark, BottomSheet, Button, Chip, Icon, ListRow, Switch, Text } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Platform, ScrollView, View } from 'react-native'
 
@@ -26,12 +17,7 @@ import { useServices } from '../../provider/services'
 import type { AccountView } from '../accounts/hooks'
 import { useProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
-import {
-  useDeleteSmsSender,
-  useSmsSenders,
-  useToggleSmsSender,
-  useUpsertSmsSender,
-} from './hooks'
+import { useDeleteSmsSender, useSmsSenders, useToggleSmsSender, useUpsertSmsSender } from './hooks'
 
 /**
  * Per-account transactional SMS sender section inside non-cash fiat accounts (F51).
@@ -67,7 +53,10 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
     void smsReader.hasPermission().then((granted) => {
       setHasPermission(granted)
       if (granted) {
-        void smsReader.listRecentSenders(25).then(setRecentSenders).catch(() => {})
+        void smsReader
+          .listRecentSenders(25)
+          .then(setRecentSenders)
+          .catch(() => {})
       }
     })
   }, [isEligible, smsReader])
@@ -245,12 +234,9 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
                       key={addr}
                       label={addr}
                       selected={
-                        normalizeSmsSender(form.watch('senderAddress')) ===
-                        normalizeSmsSender(addr)
+                        normalizeSmsSender(form.watch('senderAddress')) === normalizeSmsSender(addr)
                       }
-                      onPress={() =>
-                        form.setValue('senderAddress', addr, { shouldValidate: true })
-                      }
+                      onPress={() => form.setValue('senderAddress', addr, { shouldValidate: true })}
                     />
                   ))}
                 </View>

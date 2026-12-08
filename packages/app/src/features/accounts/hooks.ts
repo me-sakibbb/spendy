@@ -653,8 +653,7 @@ export type AccountGroupView = {
 }
 
 export type MoneyAccountEntry =
-  | { kind: 'single'; account: AccountView }
-  | { kind: 'group'; group: AccountGroupView }
+  { kind: 'single'; account: AccountView } | { kind: 'group'; group: AccountGroupView }
 
 /** One account-type group (all active accounts of `type`) for /accounts/group/[type]. */
 export function useAccountGroup(type: AccountType | null) {
@@ -922,13 +921,7 @@ const AUTO_LIQUIDITY_DEBOUNCE_MS = 400
 const AUTO_LIQUIDITY_STALE_MS = 10 * 60_000
 
 export type AutoLiquidityStatus =
-  | 'idle'
-  | 'detecting'
-  | 'ai'
-  | 'disabled'
-  | 'limited'
-  | 'unavailable'
-  | 'fallback'
+  'idle' | 'detecting' | 'ai' | 'disabled' | 'limited' | 'unavailable' | 'fallback'
 
 async function requestAiAccountLiquidity({
   apiUrl,
@@ -1009,7 +1002,17 @@ export function useAutoAccountLiquidity(
       return { isLiquid: fallback, status: query.data.status }
     }
     return { isLiquid: fallback, status: 'fallback' }
-  }, [enabled, fallback, profile.data, cloudAi, hasEnoughText, isDetecting, normalized, debounced, query.data])
+  }, [
+    enabled,
+    fallback,
+    profile.data,
+    cloudAi,
+    hasEnoughText,
+    isDetecting,
+    normalized,
+    debounced,
+    query.data,
+  ])
 
   const resolveNow = useCallback(
     async (targetName: string, targetType: AccountType, targetAsset: string): Promise<boolean> => {
