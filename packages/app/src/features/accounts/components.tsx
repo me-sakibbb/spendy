@@ -12,6 +12,8 @@ const FX_ATTRIBUTION_URL = 'https://www.exchangerate-api.com'
 export function NetWorthCard({
   totalLabel,
   accountsTotalLabel,
+  liquidTotalLabel,
+  nonLiquidTotalLabel,
   receivablesLabel,
   payablesLabel,
   hasLoanBalance,
@@ -24,6 +26,8 @@ export function NetWorthCard({
 }: {
   totalLabel: string
   accountsTotalLabel?: string
+  liquidTotalLabel?: string
+  nonLiquidTotalLabel?: string
   receivablesLabel?: string
   payablesLabel?: string
   hasLoanBalance?: boolean
@@ -52,6 +56,28 @@ export function NetWorthCard({
           {totalLabel}
         </Text>
       </View>
+      {liquidTotalLabel && nonLiquidTotalLabel ? (
+        <View className="border-hero-border flex-row gap-3 border-t pt-3">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-hero-muted text-xs">Liquid</Text>
+            <Text
+              className="text-hero-foreground text-sm font-semibold tabular-nums"
+              numberOfLines={1}
+            >
+              {liquidTotalLabel}
+            </Text>
+          </View>
+          <View className="flex-1 items-end gap-0.5">
+            <Text className="text-hero-muted text-xs">Non-liquid</Text>
+            <Text
+              className="text-hero-foreground text-sm font-semibold tabular-nums"
+              numberOfLines={1}
+            >
+              {nonLiquidTotalLabel}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       {hasLoanBalance && accountsTotalLabel && receivablesLabel && payablesLabel ? (
         <View className="border-hero-border flex-row gap-3 border-t pt-3">
           <View className="flex-1 gap-0.5">
@@ -159,10 +185,11 @@ export function AccountRow({
   trailing?: ReactNode
 }) {
   const isPortfolio = account.type === 'crypto_exchange' || account.type === 'stock_broker'
-  const subtitle =
+  const baseSubtitle =
     isPortfolio && account.baseLabel
       ? `${account.typeLabel} · ${account.baseLabel}`
       : account.typeLabel
+  const subtitle = account.isLiquid ? baseSubtitle : `${baseSubtitle} · Non-liquid`
 
   return (
     <ListRow

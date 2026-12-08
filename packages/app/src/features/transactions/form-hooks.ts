@@ -13,6 +13,7 @@ import {
   noteKeywords,
   parseAmount,
   parseOptionalFee,
+  resolveCategoryAccount,
   toTypedAmount,
   transactionFormSchema,
   uuidv7,
@@ -61,6 +62,7 @@ import {
 import { useTagInput } from '../tags/hooks'
 import {
   quickCategories,
+  useCategoryRecentAccounts,
   useDeleteTransaction,
   useInvalidateLedger,
   useQuickAddDefaults,
@@ -134,7 +136,9 @@ export function useTransactionEditor(
   const rates = useRates()
   const categories = useCategories()
   const defaults = useQuickAddDefaults()
+  const recentCategoryAccounts = useCategoryRecentAccounts()
   const deletion = useDeleteTransaction()
+  const accountManuallyPicked = useRef(false)
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [staleEdit, setStaleEdit] = useState(false)
   const [categoryMode, setCategoryMode] = useState<CategoryMode>(existing ? 'manual' : 'auto')
@@ -186,9 +190,9 @@ export function useTransactionEditor(
     }
   }, [categoryMode, auto.categoryId, form])
 
-  // Active accounts, plus an edited row's archived account so it still shows as picked.
+  // Active liquid accounts, plus an edited row's account so it still shows as picked.
   const accountOptions = useMemo(
-    () => (accounts.data ?? []).filter((a) => !a.archived || a.id === existing?.accountId),
+    () => (accounts.data ?? []).filter((a) => (!a.archived && a.isLiquid) || a.id === existing?.accountId),
     [accounts.data, existing?.accountId],
   )
   const account: Account | undefined = accountOptions.find((a) => a.id === accountId)
@@ -214,16 +218,42 @@ export function useTransactionEditor(
   })
   const parsedAmountMinor = parseAmount(amount, accountScale)
 
-  // New entries start on the last used non-portfolio account, else the first one.
+  // New entries start on the last used non-portfolio liquid account, else the first one.
   useEffect(() => {
     if (existing || form.getValues('accountId') || !accounts.data || defaults.isPending) return
-    const fallback = defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
+    const fallback = defaultNonPortfolioAccountId(accountOptions, defaults.data?.accountId)
     if (fallback) {
-      const acc = accounts.data.find((a) => a.id === fallback)
+      const acc = accountOptions.find((a) => a.id === fallback)
       form.setValue('accountId', fallback)
       form.setValue('asset', acc?.asset ?? '')
     }
-  }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
+  }, [existing, form, accounts.data, accountOptions, defaults.isPending, defaults.data?.accountId])
+
+  // Auto-select the category's mapped account (or most recent liquid account for it/similar categories).
+  useEffect(() => {
+    if (
+      existing ||
+      accountManuallyPicked.current ||
+      !categoryId ||
+      !categories.data ||
+      accountOptions.length === 0
+    ) {
+      return
+    }
+    const eligibleAccountIds = new Set(accountOptions.map((a) => a.id))
+    const resolved = resolveCategoryAccount({
+      categoryId,
+      categories: categories.data.byId,
+      eligibleAccountIds,
+      recentByCategory: recentCategoryAccounts.data ?? new Map(),
+    })
+    if (!resolved || resolved.accountId === form.getValues('accountId')) return
+    const nextAcc = accountOptions.find((a) => a.id === resolved.accountId)
+    if (nextAcc) {
+      form.setValue('accountId', nextAcc.id)
+      form.setValue('asset', nextAcc.asset)
+    }
+  }, [existing, categoryId, categories.data, accountOptions, recentCategoryAccounts.data, form])
 
   const categoryOptions = useMemo(
     () => ({
@@ -525,6 +555,7 @@ export function useTransactionEditor(
     asset: accountSel.isValid ? asset : '',
     canHaveFee,
     pickAccount: (id: string, nextAsset?: string) => {
+      accountManuallyPicked.current = true
       form.setValue('accountId', id, { shouldValidate: true })
       form.setValue('asset', nextAsset ?? '')
     },

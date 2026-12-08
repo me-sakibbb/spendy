@@ -34,6 +34,7 @@ export function useInvalidateLedger() {
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.accounts(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.quickAddDefaults(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.categoryRecentAccounts(userId) }),
       queryClient.invalidateQueries({ queryKey: ['tags', userId] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.budgetsAll(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
@@ -89,6 +90,21 @@ export function useQuickAddDefaults() {
     queryKey: queryKeys.quickAddDefaults(userId),
     enabled: Boolean(userId),
     queryFn: () => ledger.quickAddDefaults(),
+  })
+}
+
+/** Most recently used active liquid account per category, for auto-selecting accounts. */
+export function useCategoryRecentAccounts() {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.categoryRecentAccounts(userId),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+    queryFn: () => ledger.listCategoryRecentAccounts(),
+    select: (rows) =>
+      new Map(rows.map((r) => [r.categoryId, { accountId: r.accountId, usedAt: r.usedAt }])),
   })
 }
 

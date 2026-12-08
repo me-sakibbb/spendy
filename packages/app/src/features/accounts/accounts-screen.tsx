@@ -54,6 +54,8 @@ export function AccountsScreen() {
           <NetWorthCard
             totalLabel={data.totalLabel}
             accountsTotalLabel={data.accountsTotalLabel}
+            liquidTotalLabel={data.liquidTotalLabel}
+            nonLiquidTotalLabel={data.nonLiquidTotalLabel}
             receivablesLabel={data.receivablesLabel}
             payablesLabel={data.payablesLabel}
             hasLoanBalance={data.hasLoanBalance || tab.view === 'loans'}

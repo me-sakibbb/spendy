@@ -92,6 +92,7 @@ export type Database = {
           icon: string
           id: string
           include_in_net_worth: boolean
+          is_liquid: boolean
           name: string
           opening_balance: number
           server_seq: number
@@ -112,6 +113,7 @@ export type Database = {
           icon: string
           id?: string
           include_in_net_worth?: boolean
+          is_liquid?: boolean
           name: string
           opening_balance?: number
           server_seq: number
@@ -131,6 +133,7 @@ export type Database = {
           icon?: string
           id?: string
           include_in_net_worth?: boolean
+          is_liquid?: boolean
           name?: string
           opening_balance?: number
           server_seq?: number
@@ -389,6 +392,7 @@ export type Database = {
           archived_at: string | null
           color: string
           created_at: string
+          default_account_id: string | null
           deleted_at: string | null
           icon: string
           id: string
@@ -406,6 +410,7 @@ export type Database = {
           archived_at?: string | null
           color: string
           created_at?: string
+          default_account_id?: string | null
           deleted_at?: string | null
           icon: string
           id?: string
@@ -422,6 +427,7 @@ export type Database = {
           archived_at?: string | null
           color?: string
           created_at?: string
+          default_account_id?: string | null
           deleted_at?: string | null
           icon?: string
           id?: string
@@ -435,6 +441,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "categories_default_account_id_fkey"
+            columns: ["default_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "categories_parent_id_fkey"
             columns: ["parent_id"]
@@ -1936,6 +1949,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      category_recent_accounts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          account_id: string
+          category_id: string
+          used_at: string
+        }[]
+      }
       complete_onboarding: {
         Args: {
           p_account_name: string
@@ -1979,6 +2000,7 @@ export type Database = {
           p_asset?: string
           p_color: string
           p_icon: string
+          p_is_liquid?: boolean
           p_name: string
           p_opening_balance: string
           p_template_id: string
@@ -2255,6 +2277,10 @@ export type Database = {
       seed_user_categories: { Args: { p_user_id: string }; Returns: undefined }
       set_category_archived: {
         Args: { p_archived: boolean; p_id: string }
+        Returns: undefined
+      }
+      set_category_default_account: {
+        Args: { p_account_id?: string; p_category_id: string }
         Returns: undefined
       }
       set_recurring_rule_paused: {

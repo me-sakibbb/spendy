@@ -91,6 +91,11 @@ export function isPortfolioAccount(type: AccountType): boolean {
   return type === 'crypto_exchange' || type === 'stock_broker'
 }
 
+/** Default liquidity by account type when AI classification is off or unavailable. */
+export function defaultAccountIsLiquid(type: AccountType): boolean {
+  return type !== 'stock_broker' && type !== 'crypto_exchange'
+}
+
 /** Lucide icon names users can pick; includes every catalog template icon. */
 export const ACCOUNT_ICONS = [
   'wallet',
@@ -149,6 +154,7 @@ export const accountFormSchema = z.object({
   icon: iconSchema,
   color: colorSchema,
   openingBalance: amountInputSchema,
+  isLiquid: z.boolean(),
 })
 
 export type AccountFormInput = z.input<typeof accountFormSchema>
@@ -161,6 +167,7 @@ export const accountEditSchema = z.object({
   color: colorSchema,
   includeInNetWorth: z.boolean(),
   showOnHome: z.boolean(),
+  isLiquid: z.boolean(),
 })
 
 export type AccountEditInput = z.input<typeof accountEditSchema>

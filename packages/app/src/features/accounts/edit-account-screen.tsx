@@ -72,6 +72,25 @@ function EditAccount({ account }: { account: AccountView }) {
       <AppearanceFields control={edit.form.control} icons={ACCOUNT_ICONS} colors={ACCOUNT_COLORS} />
       <Controller
         control={edit.form.control}
+        name="isLiquid"
+        render={({ field }) => (
+          <View className="bg-card border-border flex-row items-center gap-4 rounded-lg border p-4">
+            <View className="flex-1 gap-1">
+              <Text className="font-medium">Liquid asset</Text>
+              <Text className="text-muted-foreground text-sm">
+                Turn off for investments, FDR, gold, or locked savings to hide from expense &amp; income.
+              </Text>
+            </View>
+            <Switch
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              aria-label="Liquid asset"
+            />
+          </View>
+        )}
+      />
+      <Controller
+        control={edit.form.control}
         name="includeInNetWorth"
         render={({ field }) => (
           <View className="bg-card border-border flex-row items-center gap-4 rounded-lg border p-4">

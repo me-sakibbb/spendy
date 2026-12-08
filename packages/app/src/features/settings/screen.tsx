@@ -179,6 +179,13 @@ export function SettingsScreen() {
           onPress={() => router.push(ROUTES.categories)}
         />
         <ListRow
+          title="Default accounts"
+          subtitle="Associate an account with each category"
+          leading={<AccountMark icon="wallet" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => router.push(ROUTES.categoryAccounts)}
+        />
+        <ListRow
           title="Contacts"
           subtitle="People you lend to or borrow from"
           leading={<AccountMark icon="users" />}

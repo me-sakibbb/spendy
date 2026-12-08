@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import { defaultAccountIsLiquid } from './accounts'
 import {
   categorizePrompt,
   categorizeRequestSchema,
+  classifyAccountPrompt,
   fallbackCategory,
   normalizeCategorizeNote,
   noteKeywords,
   parseCategorizeOutput,
+  parseClassifyAccountOutput,
   type CategoryCandidate,
 } from './categorize'
 
@@ -155,5 +158,40 @@ describe('parseCategorizeOutput', () => {
     expect(parseCategorizeOutput('{"id": 1.5}', indexToId)).toBeNull()
     expect(parseCategorizeOutput('Restaurants', indexToId)).toBeNull()
     expect(parseCategorizeOutput('', indexToId)).toBeNull()
+  })
+})
+
+describe('account liquidity classification', () => {
+  it('defaults portfolio accounts to non-liquid and others to liquid', () => {
+    expect(defaultAccountIsLiquid('cash')).toBe(true)
+    expect(defaultAccountIsLiquid('mobile_wallet')).toBe(true)
+    expect(defaultAccountIsLiquid('bank')).toBe(true)
+    expect(defaultAccountIsLiquid('virtual_card')).toBe(true)
+    expect(defaultAccountIsLiquid('transit_card')).toBe(true)
+    expect(defaultAccountIsLiquid('custom')).toBe(true)
+    expect(defaultAccountIsLiquid('crypto_exchange')).toBe(false)
+    expect(defaultAccountIsLiquid('stock_broker')).toBe(false)
+  })
+
+  it('builds a clean JSON prompt for classify-account', () => {
+    const prompt = classifyAccountPrompt({
+      name: '  BRAC   FDR  ',
+      type: 'bank',
+      asset: 'BDT',
+    })
+    expect(prompt.system).toContain('isLiquid')
+    expect(JSON.parse(prompt.user)).toEqual({
+      name: 'BRAC FDR',
+      type: 'bank',
+      asset: 'BDT',
+    })
+  })
+
+  it('parses valid JSON, fenced JSON, and regex fallback', () => {
+    expect(parseClassifyAccountOutput('{"isLiquid": false}')).toBe(false)
+    expect(parseClassifyAccountOutput('```json\n{"isLiquid": true}\n```')).toBe(true)
+    expect(parseClassifyAccountOutput('Sure: {"isLiquid": false}')).toBe(false)
+    expect(parseClassifyAccountOutput('{"isLiquid": "true"}')).toBeNull()
+    expect(parseClassifyAccountOutput('')).toBeNull()
   })
 })

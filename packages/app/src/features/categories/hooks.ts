@@ -388,3 +388,26 @@ export function useCategoriesScreen() {
     refetch: () => void categories.refetch(),
   }
 }
+
+/** Associates (or clears) a default account for a category, updating cache optimistically. */
+export function useSetCategoryDefaultAccount() {
+  const ledger = useLedger()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const key = queryKeys.categories(userId)
+
+  return useMutation({
+    mutationFn: ({ categoryId, accountId }: { categoryId: string; accountId: string | null }) =>
+      ledger.setCategoryDefaultAccount(categoryId, accountId),
+    onMutate: async ({ categoryId, accountId }) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<Category[]>(key)
+      queryClient.setQueryData<Category[]>(key, (rows) =>
+        rows?.map((c) => (c.id === categoryId ? { ...c, defaultAccountId: accountId } : c)),
+      )
+      return { previous }
+    },
+    onError: (_error, _vars, context) => queryClient.setQueryData(key, context?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}

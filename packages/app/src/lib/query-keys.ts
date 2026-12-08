@@ -1,4 +1,4 @@
-import type { DayKey, EntryKind, Month } from '@spendy/core'
+import type { AccountType, DayKey, EntryKind, Month } from '@spendy/core'
 
 import type { TransactionFilter } from '../data/ledger'
 
@@ -19,9 +19,17 @@ export const queryKeys = {
   categories: (userId: string | undefined) => ['categories', userId] as const,
   tags: (userId: string | undefined, query: string) => ['tags', userId, query] as const,
   quickAddDefaults: (userId: string | undefined) => ['quick-add-defaults', userId] as const,
+  categoryRecentAccounts: (userId: string | undefined) =>
+    ['category-recent-accounts', userId] as const,
   aiCategoryAll: (userId: string | undefined) => ['ai-category', userId] as const,
   aiCategory: (userId: string | undefined, kind: EntryKind, note: string) =>
     ['ai-category', userId, kind, note] as const,
+  aiAccountLiquidity: (
+    userId: string | undefined,
+    type: AccountType,
+    name: string,
+    asset: string,
+  ) => ['ai-account-liquidity', userId, type, name, asset] as const,
   /** Prefix of every transaction list and detail, for invalidation after a write. */
   transactions: (userId: string | undefined) => ['transactions', userId] as const,
   transactionList: (userId: string | undefined, filter: TransactionFilter) =>

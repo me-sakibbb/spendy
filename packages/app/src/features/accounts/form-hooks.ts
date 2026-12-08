@@ -5,6 +5,7 @@ import {
   CUSTOM_ACCOUNT_TYPES,
   accountEditSchema,
   accountFormSchema,
+  defaultAccountIsLiquid,
   FIAT_CURRENCIES,
   formatMoney,
   nextAccountName,
@@ -28,7 +29,30 @@ import {
   useAssetTemplates,
   type AssetTemplate,
 } from '../catalog/hooks'
-import { useAssets, useInvalidateAccounts, type Account } from './hooks'
+import {
+  useAssets,
+  useAutoAccountLiquidity,
+  useInvalidateAccounts,
+  type Account,
+  type AutoLiquidityStatus,
+} from './hooks'
+
+function liquidityAutoHint(status: AutoLiquidityStatus): string | null {
+  switch (status) {
+    case 'ai':
+      return 'Picked by AI from the account name and type.'
+    case 'disabled':
+      return 'Cloud AI is off — using type default.'
+    case 'limited':
+      return 'Daily AI limit reached — using type default.'
+    case 'unavailable':
+    case 'fallback':
+      return 'AI unavailable — using type default.'
+    case 'idle':
+    case 'detecting':
+      return null
+  }
+}
 
 /** Add account (F4, F7): pick a catalog template (grouped by type when 2+ exist) or Custom. */
 export function useAddAccount() {
@@ -44,6 +68,7 @@ export function useAddAccount() {
   const templates = useAssetTemplates()
   const [step, setStep] = useState<'pick' | 'pick-group' | 'details'>('pick')
   const [pickedGroupType, setPickedGroupType] = useState<AccountType | null>(null)
+  const [liquidityMode, setLiquidityMode] = useState<'auto' | 'manual'>('auto')
 
   const form = useZodForm(accountFormSchema, {
     templateId: null,
@@ -53,6 +78,7 @@ export function useAddAccount() {
     icon: 'wallet',
     color: ACCOUNT_COLORS[0],
     openingBalance: '',
+    isLiquid: true,
   })
 
   const allTemplates = useMemo(() => templates.data ?? [], [templates.data])
@@ -70,6 +96,10 @@ export function useAddAccount() {
 
   const templateId = form.watch('templateId')
   const template = allTemplates.find((t) => t.id === templateId)
+  const customType = form.watch('type')
+  const watchedName = form.watch('name')
+  const watchedIsLiquid = form.watch('isLiquid')
+  const effectiveType: AccountType = template ? (template.type as AccountType) : customType
   const canPickCurrency = Boolean(
     template &&
       ((template.type === 'virtual_card' &&
@@ -82,6 +112,20 @@ export function useAddAccount() {
     template && !canPickCurrency
       ? template.asset
       : { code: customAsset, scale: FIAT_CURRENCIES[customAsset].scale }
+
+  const autoLiquidity = useAutoAccountLiquidity(
+    watchedName,
+    effectiveType,
+    currency.code,
+    step === 'details' && liquidityMode === 'auto',
+  )
+
+  useEffect(() => {
+    if (liquidityMode !== 'auto') return
+    if (form.getValues('isLiquid') !== autoLiquidity.isLiquid) {
+      form.setValue('isLiquid', autoLiquidity.isLiquid)
+    }
+  }, [liquidityMode, autoLiquidity.isLiquid, form])
 
   /** `null` picks Custom (optionally pre-filled with `customType`). */
   const pick = useCallback(
@@ -98,6 +142,7 @@ export function useAddAccount() {
         customType && (CUSTOM_ACCOUNT_TYPES as readonly string[]).includes(customType)
           ? (customType as (typeof CUSTOM_ACCOUNT_TYPES)[number])
           : 'cash'
+      setLiquidityMode('auto')
       form.reset({
         ...form.getValues(),
         templateId: next?.id ?? null,
@@ -106,6 +151,7 @@ export function useAddAccount() {
         asset: next ? defaultFiat : form.getValues('asset'),
         icon: next?.icon ?? meta?.icon ?? 'wallet',
         color: next?.color ?? meta?.color ?? ACCOUNT_COLORS[0],
+        isLiquid: defaultAccountIsLiquid(next ? (next.type as AccountType) : resolvedCustomType),
       })
       setStep('details')
     },
@@ -142,6 +188,7 @@ export function useAddAccount() {
         p_icon: values.icon,
         p_color: values.color,
         p_opening_balance: openingBalance.toString(),
+        p_is_liquid: values.isLiquid,
         ...(values.templateId
           ? canPickCurrency
             ? { p_asset: values.asset }
@@ -158,13 +205,20 @@ export function useAddAccount() {
   })
 
   const submit = () =>
-    void form.handleSubmit((values) => {
+    void form.handleSubmit(async (values) => {
       const openingBalance = parseAmount(values.openingBalance || '0', currency.scale)
       if (openingBalance === null) {
         form.setError('openingBalance', { message: `Use at most ${currency.scale} decimal places` })
         return
       }
-      create.mutate({ values, openingBalance })
+      const resolvedIsLiquid =
+        liquidityMode === 'auto' && autoLiquidity.isDetecting
+          ? await autoLiquidity.resolveNow(values.name, effectiveType, currency.code)
+          : values.isLiquid
+      create.mutate({
+        values: { ...values, isLiquid: resolvedIsLiquid },
+        openingBalance,
+      })
     })()
 
   return {
@@ -204,6 +258,15 @@ export function useAddAccount() {
     currency,
     pick,
     form,
+    liquidityMode,
+    isLiquid: watchedIsLiquid,
+    isDetectingLiquidity: autoLiquidity.isDetecting,
+    autoLiquidityHint: liquidityMode === 'auto' ? liquidityAutoHint(autoLiquidity.status) : null,
+    switchLiquidityToAuto: () => setLiquidityMode('auto'),
+    pickLiquidity: (next: boolean) => {
+      setLiquidityMode('manual')
+      form.setValue('isLiquid', next, { shouldDirty: true })
+    },
     submit,
     isSubmitting: create.isPending,
     error: create.error ? errorMessage(create.error) : null,
@@ -224,6 +287,7 @@ export function useEditAccount(account: Account) {
     color: account.color,
     includeInNetWorth: account.includeInNetWorth,
     showOnHome: account.showOnHome,
+    isLiquid: account.isLiquid,
   })
 
   const compatibleAll = useMemo(
@@ -263,6 +327,7 @@ export function useEditAccount(account: Account) {
           template_id: templateId,
           include_in_net_worth: values.includeInNetWorth,
           show_on_home: values.showOnHome,
+          is_liquid: values.isLiquid,
           updated_at: new Date().toISOString(),
         })
         .eq('id', account.id)

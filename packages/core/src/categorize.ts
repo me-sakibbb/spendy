@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { ACCOUNT_TYPES, type AccountType } from './accounts'
 import { ENTRY_KINDS, MAX_NOTE_LENGTH, type EntryKind } from './transactions'
 
 /**
@@ -226,6 +227,68 @@ export function parseCategorizeOutput(
     const match = trimmed.match(/"id"\s*:\s*(\d+)/) ?? trimmed.match(/^\s*(\d+)\s*$/)
     if (match?.[1]) {
       return indexToId.get(Number(match[1])) ?? null
+    }
+  }
+  return null
+}
+
+/** Request payload for `POST /api/ai/classify-account`. */
+export const classifyAccountRequestSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  type: z.enum(ACCOUNT_TYPES),
+  asset: z.string().trim().min(1).max(16).optional(),
+})
+export type ClassifyAccountRequest = z.infer<typeof classifyAccountRequestSchema>
+
+/** What `POST /api/ai/classify-account` answers. Anything but `ok` falls back to defaultAccountIsLiquid. */
+export type ClassifyAccountResponse =
+  | { status: 'ok'; isLiquid: boolean }
+  | { status: 'disabled' }
+  | { status: 'limited' }
+  | { status: 'unavailable' }
+
+/** Builds the system and user prompt for AI account liquidity classification. */
+export function classifyAccountPrompt({
+  name,
+  type,
+  asset,
+}: ClassifyAccountRequest): { system: string; user: string } {
+  const system = [
+    'You are Spendy, a personal finance app used in Bangladesh.',
+    'Classify whether the given account or asset is liquid (isLiquid: true) or non-liquid (isLiquid: false).',
+    'Liquid means immediately spendable everyday money: cash, mobile wallets (bKash, Nagad, Rocket, Upay), regular checking or savings bank accounts, debit/virtual cards (RedotPay, Payoneer), and transit cards (Rapid Pass, MRT Pass).',
+    'Non-liquid means investments or locked/illiquid assets: stocks (DSE, IBKR), crypto exchanges/holdings (Binance), FDR/fixed deposits, DPS, Sanchaypatra, gold, real estate/land, provident funds, and locked savings.',
+    'Reply with ONLY valid JSON of the form {"isLiquid": true} or {"isLiquid": false}.',
+  ].join(' ')
+
+  const payload: { name: string; type: AccountType; asset?: string } = {
+    name: normalizeCategorizeNote(name),
+    type,
+    ...(asset ? { asset } : {}),
+  }
+
+  return { system, user: JSON.stringify(payload) }
+}
+
+/** Extracts the boolean `isLiquid` from the AI JSON response, or null if invalid. */
+export function parseClassifyAccountOutput(text: string): boolean | null {
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim()
+  if (!trimmed) return null
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (parsed && typeof parsed === 'object' && 'isLiquid' in parsed) {
+      const raw = (parsed as { isLiquid: unknown }).isLiquid
+      if (typeof raw === 'boolean') return raw
+    }
+  } catch {
+    const match = trimmed.match(/"isLiquid"\s*:\s*(true|false)/i)
+    if (match?.[1]) {
+      return match[1].toLowerCase() === 'true'
     }
   }
   return null

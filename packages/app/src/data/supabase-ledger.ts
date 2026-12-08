@@ -451,7 +451,9 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     async listCategories() {
       const { data, error } = await supabase
         .from('categories')
-        .select('id, parent_id, kind, name, icon, color, sort_order, archived_at, system_key')
+        .select(
+          'id, parent_id, kind, name, icon, color, sort_order, archived_at, system_key, default_account_id',
+        )
         .is('deleted_at', null)
         .order('sort_order')
         .order('name')
@@ -466,6 +468,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         sortOrder: row.sort_order,
         archived: Boolean(row.archived_at),
         systemKey: row.system_key,
+        defaultAccountId: row.default_account_id,
       }))
     },
 
@@ -505,6 +508,15 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
     },
 
+    async setCategoryDefaultAccount(categoryId, accountId) {
+      const { error } = await supabase.rpc('set_category_default_account', {
+        p_category_id: categoryId,
+        // Null clears the mapping; the generated type doesn't model the SQL null.
+        p_account_id: accountId as string,
+      })
+      if (error) throw error
+    },
+
     async searchTags(query, limit) {
       let request = supabase.from('tags').select('id, name').is('deleted_at', null)
       const trimmed = query.trim()
@@ -526,6 +538,16 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         }
       }
       return { accountId, recentCategoryIds }
+    },
+
+    async listCategoryRecentAccounts() {
+      const { data, error } = await supabase.rpc('category_recent_accounts')
+      if (error) throw error
+      return data.map((row) => ({
+        categoryId: row.category_id,
+        accountId: row.account_id,
+        usedAt: row.used_at,
+      }))
     },
 
     async findCategoryRules(patterns) {

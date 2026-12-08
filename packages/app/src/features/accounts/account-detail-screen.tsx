@@ -75,6 +75,7 @@ function AccountDetail({ account }: { account: AccountView }) {
             <AccountMark icon={account.icon} color={account.color} className="h-14 w-14" />
             <Text className="text-muted-foreground text-sm">
               {account.typeLabel} · {account.asset}
+              {!account.isLiquid ? ' · Non-liquid' : ''}
               {account.archived ? ' · Archived' : ''}
               {!account.includeInNetWorth ? ' · Not in net worth' : ''}
             </Text>

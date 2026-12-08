@@ -11,6 +11,7 @@ import {
 import {
   AccountMark,
   Button,
+  Chip,
   Choice,
   Field,
   Icon,
@@ -19,7 +20,7 @@ import {
   ScreenHeader,
   Text,
 } from '@spendy/ui'
-import { View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { Controller, type Control } from 'react-hook-form'
 
 import { AppearanceFields } from '../../components/appearance-fields'
@@ -183,6 +184,52 @@ export function AddAccountScreen() {
             icons={ACCOUNT_ICONS}
             colors={ACCOUNT_COLORS}
           />
+          <Field
+            label="Liquidity"
+            hint={add.autoLiquidityHint ?? 'Non-liquid assets stay out of expense & income pickers.'}
+          >
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="gap-2"
+            >
+              <Chip
+                label={
+                  add.liquidityMode !== 'auto'
+                    ? 'Auto'
+                    : add.isDetectingLiquidity
+                      ? 'Auto · Detecting…'
+                      : add.isLiquid
+                        ? 'Auto · Liquid'
+                        : 'Auto · Non-liquid'
+                }
+                selected={add.liquidityMode === 'auto'}
+                onPress={add.switchLiquidityToAuto}
+                leading={
+                  <Icon
+                    name="sparkles"
+                    size={16}
+                    className={
+                      add.liquidityMode === 'auto'
+                        ? 'text-primary-foreground'
+                        : 'text-muted-foreground'
+                    }
+                  />
+                }
+              />
+              <Chip
+                label="Liquid"
+                selected={add.liquidityMode === 'manual' && add.isLiquid}
+                onPress={() => add.pickLiquidity(true)}
+              />
+              <Chip
+                label="Non-liquid"
+                selected={add.liquidityMode === 'manual' && !add.isLiquid}
+                onPress={() => add.pickLiquidity(false)}
+              />
+            </ScrollView>
+          </Field>
           <FormInput
             control={add.form.control}
             name="openingBalance"

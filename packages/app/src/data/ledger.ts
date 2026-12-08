@@ -37,6 +37,7 @@ export type Category = {
   sortOrder: number
   archived: boolean
   systemKey: string | null
+  defaultAccountId: string | null
 }
 
 export type Tag = { id: string; name: string }
@@ -216,6 +217,12 @@ export type QuickAddDefaults = {
   accountId: string | null
   /** Most recently used category ids per kind, newest first. */
   recentCategoryIds: Record<EntryKind, string[]>
+}
+
+export type CategoryRecentAccount = {
+  categoryId: string
+  accountId: string
+  usedAt: string
 }
 
 /** A new category (F14); the id comes from the client. */
@@ -405,9 +412,11 @@ export type LedgerRepository = {
   setCategoryArchived(id: string, archived: boolean): Promise<void>
   /** One sibling list (a kind's top level, or one parent's subcategories) in its new order. */
   reorderCategories(ids: string[]): Promise<void>
+  setCategoryDefaultAccount(categoryId: string, accountId: string | null): Promise<void>
   /** Live tags whose name starts with `query` (all when empty), by name. */
   searchTags(query: string, limit: number): Promise<Tag[]>
   quickAddDefaults(): Promise<QuickAddDefaults>
+  listCategoryRecentAccounts(): Promise<CategoryRecentAccount[]>
   /** Learned auto-category rules for these note keywords only (never the whole table). */
   findCategoryRules(patterns: string[]): Promise<CategoryRule[]>
   /** Files a saved note's keywords under the category it was saved with (F15 learning). */

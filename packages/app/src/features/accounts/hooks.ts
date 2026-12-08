@@ -3,12 +3,15 @@ import {
   ACCOUNT_TYPE_LABELS,
   BASE_CURRENCY,
   convertMinorInverse,
+  defaultAccountIsLiquid,
   FIAT_CURRENCIES,
   formatMoney,
   isPortfolioAccount,
   loanNetWorthTotals,
+  MIN_CATEGORIZE_NOTE_LENGTH,
   moveId,
   netWorth,
+  normalizeCategorizeNote,
   receivableNetWorthTotals,
   summarizeCryptoPortfolio,
   summarizeLoan,
@@ -16,6 +19,7 @@ import {
   type AccountType,
   type AssetInfo,
   type AssetKind,
+  type ClassifyAccountResponse,
   type CryptoHolding,
   type Holding,
   type Rates,
@@ -23,7 +27,7 @@ import {
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter, useRouteParam, useSearchParam } from '../../lib/navigation'
@@ -34,13 +38,14 @@ import { useSession } from '../auth/session'
 import { useLoansQuery } from '../loans/hooks'
 import { useProfile } from '../profile/hooks'
 import { useReceivablesQuery } from '../receivables/hooks'
+import { useDebounced } from '../tags/hooks'
 import { useToast } from '../toast/toast'
 
 // Balances are cast to text so bigint minor units never pass through a JS number (T1).
 // FK hints are required: account_balances also links accounts to assets, so the plain
 // accounts -> assets embed is ambiguous to PostgREST.
 const ACCOUNT_COLUMNS = `
-  id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth, show_on_home,
+  id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth, show_on_home, is_liquid,
   currency:assets!accounts_asset_fkey(code, scale),
   balances:account_balances(
     balance::text,
@@ -81,6 +86,7 @@ export type Account = {
   archived: boolean
   includeInNetWorth: boolean
   showOnHome: boolean
+  isLiquid: boolean
   /** Balance in the account's own asset, minor units. */
   balance: bigint
   /** Every asset the account holds (several for crypto exchanges, F33). */
@@ -113,6 +119,7 @@ function toAccount(row: AccountRow): Account {
     archived: Boolean(row.archived_at),
     includeInNetWorth: row.include_in_net_worth,
     showOnHome: row.show_on_home,
+    isLiquid: row.is_liquid,
     balance: holdings.find((h) => h.asset === row.currency.code)?.balance ?? 0n,
     holdings,
   }
@@ -533,6 +540,14 @@ export function useNetWorth() {
     const hasStockHoldings = stockHoldings.some((h) => h.balance !== 0n)
 
     const accountsBase = result.total - totalReceivablesBase + totalPayablesBase
+    let liquidBase = 0n
+    let nonLiquidBase = 0n
+    for (const acc of accounts.data) {
+      if (acc.archived || !acc.includeInNetWorth) continue
+      const val = result.byAccount.get(acc.id) ?? 0n
+      if (acc.isLiquid) liquidBase += val
+      else nonLiquidBase += val
+    }
     const missingRates = [
       ...new Set([...result.missingRates, ...loanTotals.missingRates, ...recTotals.missingRates]),
     ]
@@ -588,6 +603,8 @@ export function useNetWorth() {
     return {
       totalLabel: formatDisplay(result.total),
       accountsTotalLabel: formatDisplay(accountsBase),
+      liquidTotalLabel: formatDisplay(liquidBase),
+      nonLiquidTotalLabel: formatDisplay(nonLiquidBase),
       receivablesLabel: formatDisplay(totalReceivablesBase),
       payablesLabel: formatDisplay(totalPayablesBase),
       hasLoanBalance: totalReceivablesBase > 0n || totalPayablesBase > 0n,
@@ -895,6 +912,138 @@ export function useReorderHomeAccounts() {
   }
 
   return { reorder, isPending: mutation.isPending }
+}
+
+const AUTO_LIQUIDITY_DEBOUNCE_MS = 400
+const AUTO_LIQUIDITY_STALE_MS = 10 * 60_000
+
+export type AutoLiquidityStatus =
+  | 'idle'
+  | 'detecting'
+  | 'ai'
+  | 'disabled'
+  | 'limited'
+  | 'unavailable'
+  | 'fallback'
+
+async function requestAiAccountLiquidity({
+  apiUrl,
+  token,
+  name,
+  type,
+  asset,
+}: {
+  apiUrl: string
+  token: string
+  name: string
+  type: AccountType
+  asset: string
+}): Promise<ClassifyAccountResponse> {
+  try {
+    const response = await fetch(`${apiUrl}/api/ai/classify-account`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ name, type, asset }),
+    })
+    if (!response.ok) return { status: 'unavailable' }
+    return (await response.json()) as ClassifyAccountResponse
+  } catch {
+    return { status: 'unavailable' }
+  }
+}
+
+/**
+ * Auto liquidity classification for Add Account: calls `POST /api/ai/classify-account` live
+ * after a ~400 ms pause and exposes `resolveNow` so tapping Add immediately still waits for AI.
+ */
+export function useAutoAccountLiquidity(
+  name: string,
+  type: AccountType,
+  asset: string,
+  enabled = true,
+) {
+  const { apiUrl = '' } = useServices()
+  const { session } = useSession()
+  const userId = session?.user.id
+  const token = session?.access_token
+  const queryClient = useQueryClient()
+  const profile = useProfile()
+  const cloudAi = profile.data?.cloud_ai_enabled ?? false
+
+  const normalized = normalizeCategorizeNote(name)
+  const debounced = useDebounced(normalized, AUTO_LIQUIDITY_DEBOUNCE_MS)
+  const hasEnoughText = normalized.length >= MIN_CATEGORIZE_NOTE_LENGTH
+  const canCallAi = Boolean(token) && cloudAi && enabled
+  const readyToFetch = canCallAi && debounced.length >= MIN_CATEGORIZE_NOTE_LENGTH
+
+  const query = useQuery({
+    queryKey: queryKeys.aiAccountLiquidity(userId, type, debounced, asset),
+    enabled: readyToFetch,
+    staleTime: (q) => (q.state.data?.status === 'ok' ? AUTO_LIQUIDITY_STALE_MS : 0),
+    retry: false,
+    queryFn: () =>
+      requestAiAccountLiquidity({ apiUrl, token: token ?? '', name: debounced, type, asset }),
+  })
+
+  const fallback = defaultAccountIsLiquid(type)
+  const isWaitingDebounce = canCallAi && hasEnoughText && normalized !== debounced
+  const isDetecting = isWaitingDebounce || (readyToFetch && query.isFetching)
+
+  const resolved = useMemo((): { isLiquid: boolean; status: AutoLiquidityStatus } => {
+    if (!enabled) return { isLiquid: fallback, status: 'idle' }
+    if (profile.data && !cloudAi) return { isLiquid: fallback, status: 'disabled' }
+    if (!hasEnoughText) return { isLiquid: fallback, status: 'idle' }
+    if (isDetecting) return { isLiquid: fallback, status: 'detecting' }
+
+    if (normalized === debounced && query.data) {
+      if (query.data.status === 'ok') {
+        return { isLiquid: query.data.isLiquid, status: 'ai' }
+      }
+      return { isLiquid: fallback, status: query.data.status }
+    }
+    return { isLiquid: fallback, status: 'fallback' }
+  }, [enabled, fallback, profile.data, cloudAi, hasEnoughText, isDetecting, normalized, debounced, query.data])
+
+  const resolveNow = useCallback(
+    async (targetName: string, targetType: AccountType, targetAsset: string): Promise<boolean> => {
+      const targetFallback = defaultAccountIsLiquid(targetType)
+      const clean = normalizeCategorizeNote(targetName)
+      if (!token || !cloudAi || clean.length < MIN_CATEGORIZE_NOTE_LENGTH) {
+        return targetFallback
+      }
+      try {
+        const key = queryKeys.aiAccountLiquidity(userId, targetType, clean, targetAsset)
+        const cached = queryClient.getQueryData<ClassifyAccountResponse>(key)
+        const data = await queryClient.fetchQuery({
+          queryKey: key,
+          staleTime: cached?.status === 'ok' ? AUTO_LIQUIDITY_STALE_MS : 0,
+          queryFn: () =>
+            requestAiAccountLiquidity({
+              apiUrl,
+              token,
+              name: clean,
+              type: targetType,
+              asset: targetAsset,
+            }),
+        })
+        if (data.status === 'ok') return data.isLiquid
+        return targetFallback
+      } catch {
+        return targetFallback
+      }
+    },
+    [token, cloudAi, userId, queryClient, apiUrl],
+  )
+
+  return {
+    isLiquid: resolved.isLiquid,
+    status: resolved.status,
+    isDetecting,
+    resolveNow,
+  }
 }
 
 export { useInvalidateAccounts }

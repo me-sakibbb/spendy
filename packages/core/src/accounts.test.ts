@@ -23,6 +23,7 @@ describe('accountFormSchema', () => {
     icon: 'landmark',
     color: '#3B82F6',
     openingBalance: '1,250.50',
+    isLiquid: true,
   }
 
   it('accepts a custom account and trims the name', () => {

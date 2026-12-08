@@ -83,3 +83,75 @@ export const categoryFormSchema = z.object({
 
 export type CategoryFormInput = z.input<typeof categoryFormSchema>
 export type CategoryFormValues = z.output<typeof categoryFormSchema>
+
+export type CategoryAccountCandidate = {
+  id: string
+  parentId: string | null
+  defaultAccountId: string | null
+}
+
+export type CategoryRecentAccountEntry = {
+  accountId: string
+  usedAt: string
+}
+
+export type ResolvedCategoryAccount = {
+  accountId: string
+  source: 'mapping' | 'parent_mapping' | 'history' | 'similar_history'
+}
+
+/**
+ * Resolves the default liquid account for a category:
+ * 1. Explicit mapping on the category itself
+ * 2. Explicit mapping on its parent category
+ * 3. Most recently used eligible account for this exact category
+ * 4. Most recently used eligible account among similar categories (parent + siblings, or children)
+ */
+export function resolveCategoryAccount({
+  categoryId,
+  categories,
+  eligibleAccountIds,
+  recentByCategory,
+}: {
+  categoryId: string | null | undefined
+  categories: ReadonlyMap<string, CategoryAccountCandidate>
+  eligibleAccountIds: ReadonlySet<string>
+  recentByCategory: ReadonlyMap<string, CategoryRecentAccountEntry>
+}): ResolvedCategoryAccount | null {
+  const cat = categoryId ? categories.get(categoryId) : undefined
+  if (!cat) return null
+
+  if (cat.defaultAccountId && eligibleAccountIds.has(cat.defaultAccountId)) {
+    return { accountId: cat.defaultAccountId, source: 'mapping' }
+  }
+
+  if (cat.parentId) {
+    const parent = categories.get(cat.parentId)
+    if (parent?.defaultAccountId && eligibleAccountIds.has(parent.defaultAccountId)) {
+      return { accountId: parent.defaultAccountId, source: 'parent_mapping' }
+    }
+  }
+
+  const exact = recentByCategory.get(cat.id)
+  if (exact && eligibleAccountIds.has(exact.accountId)) {
+    return { accountId: exact.accountId, source: 'history' }
+  }
+
+  let best: CategoryRecentAccountEntry | null = null
+  for (const candidate of categories.values()) {
+    const isSimilar = cat.parentId
+      ? candidate.id !== cat.id &&
+        (candidate.id === cat.parentId || candidate.parentId === cat.parentId)
+      : candidate.parentId === cat.id
+    if (!isSimilar) continue
+
+    const recent = recentByCategory.get(candidate.id)
+    if (!recent || !eligibleAccountIds.has(recent.accountId)) continue
+
+    if (!best || recent.usedAt.localeCompare(best.usedAt) > 0) {
+      best = recent
+    }
+  }
+
+  return best ? { accountId: best.accountId, source: 'similar_history' } : null
+}

@@ -18,7 +18,7 @@ export {
   RecurringDetailScreen,
 } from './features/recurring'
 export { GetStartedScreen, OnboardingScreen } from './features/onboarding'
-export { SettingsScreen } from './features/settings'
+export { CategoryAccountsScreen, SettingsScreen } from './features/settings'
 export { SmsSettingsScreen } from './features/sms'
 export { EditTransactionScreen } from './features/transactions'
 export { WelcomeScreen } from './features/welcome'
