@@ -2,10 +2,14 @@ import { randomUUID } from 'node:crypto'
 
 import { createSupabaseLedger } from '@spendy/app/data'
 import {
+  FIAT_CURRENCIES,
   noteKeywords,
   parseSmsAiOutput,
   smsParsePrompt,
   smsParseRequestSchema,
+  summarizeLoan,
+  summarizeReceivable,
+  type AccountType,
   type SmsParseResponse,
 } from '@spendy/core'
 import { createSpendyClient } from '@spendy/supabase'
@@ -23,7 +27,7 @@ import { supabaseEnv } from '@/lib/supabase/env'
 
 const DAILY_LIMIT = 200
 const GROQ_TIMEOUT_MS = 15_000
-const GROQ_MAX_TOKENS = 640
+const GROQ_MAX_TOKENS = 800
 const GROQ_RETRY_DELAY_MS = 800
 const GROQ_MAX_RETRY_DELAY_MS = 3_000
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
@@ -112,7 +116,7 @@ export async function POST(request: Request) {
   const rawBody: unknown = await request.json().catch(() => null)
   const parsed = smsParseRequestSchema.safeParse(rawBody)
   if (!parsed.success) return json({ error: 'invalid request' }, 400)
-  const { sender, body, accountName, accountAsset, source } = parsed.data
+  const { sender, body, accountId, accountName, accountAsset, source } = parsed.data
 
   const profile = await supabase
     .from('profiles')
@@ -131,10 +135,87 @@ export async function POST(request: Request) {
   try {
     const ledger = createSupabaseLedger(supabase)
     const keywords = noteKeywords(body)
-    const [categories, rules] = await Promise.all([
-      ledger.listCategories(),
-      keywords.length > 0 ? ledger.findCategoryRules(keywords) : Promise.resolve([]),
-    ])
+    const [categories, rules, accountsRes, contacts, loans, receivables, recurringRules] =
+      await Promise.all([
+        ledger.listCategories(),
+        keywords.length > 0 ? ledger.findCategoryRules(keywords) : Promise.resolve([]),
+        supabase
+          .from('accounts')
+          .select('id, name, type, asset')
+          .is('deleted_at', null)
+          .is('archived_at', null)
+          .order('sort_order'),
+        ledger.listContacts(),
+        ledger.listLoans(),
+        ledger.listReceivables(),
+        ledger.listRecurringRules(),
+      ])
+
+    const liveAccounts = (accountsRes.data ?? []).map((a) => ({
+      id: a.id,
+      name: a.name,
+      type: a.type as AccountType,
+      asset: a.asset,
+    }))
+    const liveContacts = contacts.filter((c) => !c.deleted)
+    const contactNameById = new Map(contacts.map((c) => [c.id, c.name]))
+    const scaleForAsset = (asset: string) =>
+      asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+
+    const openLoans = loans
+      .map((l) => {
+        const summary = summarizeLoan(
+          l.principal,
+          l.repayments.map((r) => r.amount),
+        )
+        return {
+          id: l.id,
+          contactId: l.contactId,
+          contactName: contactNameById.get(l.contactId) ?? 'Unknown',
+          direction: l.direction,
+          asset: l.asset,
+          remaining: summary.remaining,
+          scale: scaleForAsset(l.asset),
+          note: l.note,
+        }
+      })
+      .filter((l) => l.remaining > 0n)
+
+    const openReceivables = receivables
+      .map((r) => {
+        const summary = summarizeReceivable({
+          expectedAmount: r.expectedAmount,
+          settledAt: r.settledAt,
+          plannedDisbursements: r.items.map((it) => it.plannedAmount),
+          receiptIncomes: r.receipts.map((rc) => rc.incomeAmount),
+          receiptHolds: r.receipts.map((rc) => rc.holdAmount),
+          disbursementsOut: r.disbursements.map((d) => d.amount),
+        })
+        return {
+          id: r.id,
+          title: r.title,
+          payerName:
+            r.payerName ?? (r.contactId ? (contactNameById.get(r.contactId) ?? null) : null),
+          contactId: r.contactId,
+          asset: r.asset,
+          remaining: summary.remainingToReceive,
+          scale: scaleForAsset(r.asset),
+        }
+      })
+      .filter((r) => r.remaining > 0n)
+
+    const activeRecurring = recurringRules
+      .filter((r) => !r.pausedAt)
+      .map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        note: r.note,
+        accountId: r.accountId,
+        asset: r.asset,
+        amount: r.amount,
+        scale: scaleForAsset(r.asset),
+        nextDueDate: r.nextDueDate,
+      }))
 
     const prompt = smsParsePrompt({
       sender,
@@ -144,6 +225,12 @@ export async function POST(request: Request) {
       categories,
       rules,
       source,
+      accounts: liveAccounts,
+      currentAccountId: accountId,
+      contacts: liveContacts,
+      openLoans,
+      receivables: openReceivables,
+      recurringRules: activeRecurring,
     })
 
     const quota = await supabase.rpc('use_ai_quota', {
@@ -182,6 +269,14 @@ export async function POST(request: Request) {
       prompt.expenseIndexToId,
       prompt.incomeIndexToId,
       accountAsset,
+      {
+        accountIndexToId: prompt.accountIndexToId,
+        loanIndexToId: prompt.loanIndexToId,
+        contactIndexToId: prompt.contactIndexToId,
+        receivableIndexToId: prompt.receivableIndexToId,
+        recurringIndexToId: prompt.recurringIndexToId,
+        recurringKindById: prompt.recurringKindById,
+      },
     )
     if (!result) return json({ status: 'unavailable' })
 
@@ -211,6 +306,12 @@ export async function POST(request: Request) {
         asset: result.asset,
         title: result.title,
         categoryId: result.categoryId,
+        peerAccountId: result.peerAccountId ?? null,
+        loanId: result.loanId ?? null,
+        contactId: result.contactId ?? null,
+        loanDirection: result.loanDirection ?? null,
+        receivableId: result.receivableId ?? null,
+        recurringRuleId: result.recurringRuleId ?? null,
       },
     })
   } catch (error) {

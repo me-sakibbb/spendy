@@ -44,6 +44,7 @@ import {
   type PaceTone,
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
+import { useContacts } from '../contacts/hooks'
 import { useLoans } from '../loans/hooks'
 import { useReceivables } from '../receivables/hooks'
 import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
@@ -766,9 +767,30 @@ export function useHomeScreen() {
   const [reviewingSms, setReviewingSms] = useState<SmsImport | null>(null)
   const smsAccounts = useAccounts()
   const smsCategories = useCategories()
+  const smsLoans = useLoans()
+  const smsContacts = useContacts()
+  const smsReceivables = useReceivables()
+  const smsRecurring = useRecurringRules()
   const smsAccountsById = useMemo(
     () => new Map<string, Account>((smsAccounts.data ?? []).map((a) => [a.id, a])),
     [smsAccounts.data],
+  )
+  const smsLoansById = useMemo(() => smsLoans.data?.byId ?? new Map(), [smsLoans.data])
+  const smsOpenLoans = useMemo(
+    () => (smsLoans.data?.items ?? []).filter((l) => l.status !== 'settled'),
+    [smsLoans.data],
+  )
+  const smsContactsList = useMemo(() => smsContacts.data?.live ?? [], [smsContacts.data])
+  const smsContactsById = useMemo(() => smsContacts.data?.byId ?? new Map(), [smsContacts.data])
+  const smsReceivablesList = useMemo(() => smsReceivables.data?.items ?? [], [smsReceivables.data])
+  const smsReceivablesById = useMemo(
+    () => new Map(smsReceivablesList.map((r) => [r.id, r])),
+    [smsReceivablesList],
+  )
+  const smsRecurringList = useMemo(() => smsRecurring.data?.active ?? [], [smsRecurring.data])
+  const smsRecurringById = useMemo(
+    () => new Map(smsRecurringList.map((r) => [r.id, r])),
+    [smsRecurringList],
   )
 
   return {
@@ -827,6 +849,14 @@ export function useHomeScreen() {
       accountsById: smsAccountsById,
       categories: smsCategories.data,
       categoriesById: smsCategories.data?.byId ?? new Map(),
+      openLoans: smsOpenLoans,
+      loansById: smsLoansById,
+      contacts: smsContactsList,
+      contactsById: smsContactsById,
+      receivables: smsReceivablesList,
+      receivablesById: smsReceivablesById,
+      recurringRules: smsRecurringList,
+      recurringById: smsRecurringById,
       isScanning: smsScanner.isScanning,
       reviewing: reviewingSms,
       isConfirming: confirmSms.isPending,
@@ -836,15 +866,27 @@ export function useHomeScreen() {
       closeReview: () => setReviewingSms(null),
       quickConfirm: (item: SmsImport) => {
         if (!item.accountId || !item.amount || !item.kind) return
+        const acct = smsAccountsById.get(item.accountId)
+        const peerAcct = item.peerAccountId ? smsAccountsById.get(item.peerAccountId) : undefined
         confirmSms.mutate({
           item,
           kind: item.kind,
+          transferDirection: item.transferDirection,
           accountId: item.accountId,
+          accountAsset: acct?.asset ?? item.asset ?? undefined,
+          accountScale: acct?.scale,
           peerAccountId: item.peerAccountId,
+          peerAsset: peerAcct?.asset,
+          peerScale: peerAcct?.scale,
           amount: item.amount,
           fee: item.fee,
           title: item.title ?? item.senderAddress,
           categoryId: item.categoryId,
+          loanId: item.loanId,
+          contactId: item.contactId,
+          loanDirection: item.loanDirection,
+          receivableId: item.receivableId,
+          recurringRuleId: item.recurringRuleId,
           occurredAt: item.receivedAt,
         })
       },

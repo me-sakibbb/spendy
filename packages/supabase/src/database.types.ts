@@ -1399,16 +1399,21 @@ export type Database = {
           android_sms_id: string | null
           asset: string | null
           category_id: string | null
+          contact_id: string | null
           created_at: string
           deleted_at: string | null
           fee: number
           id: string
           kind: string | null
+          loan_direction: string | null
+          loan_id: string | null
           notification_app_id: string | null
           parse_method: string
           peer_account_id: string | null
           raw_body: string | null
+          receivable_id: string | null
           received_at: string
+          recurring_rule_id: string | null
           sender_address: string
           sender_id: string | null
           server_seq: number
@@ -1428,16 +1433,21 @@ export type Database = {
           android_sms_id?: string | null
           asset?: string | null
           category_id?: string | null
+          contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
           fee?: number
           id: string
           kind?: string | null
+          loan_direction?: string | null
+          loan_id?: string | null
           notification_app_id?: string | null
           parse_method?: string
           peer_account_id?: string | null
           raw_body?: string | null
+          receivable_id?: string | null
           received_at: string
+          recurring_rule_id?: string | null
           sender_address: string
           sender_id?: string | null
           server_seq?: number
@@ -1456,16 +1466,21 @@ export type Database = {
           android_sms_id?: string | null
           asset?: string | null
           category_id?: string | null
+          contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
           fee?: number
           id?: string
           kind?: string | null
+          loan_direction?: string | null
+          loan_id?: string | null
           notification_app_id?: string | null
           parse_method?: string
           peer_account_id?: string | null
           raw_body?: string | null
+          receivable_id?: string | null
           received_at?: string
+          recurring_rule_id?: string | null
           sender_address?: string
           sender_id?: string | null
           server_seq?: number
@@ -1494,6 +1509,20 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "sms_imports_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_loan_id_fkey"
+            columns: ["loan_id"]
+            isOneToOne: false
+            referencedRelation: "loans"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "sms_imports_notification_app_id_fkey"
             columns: ["notification_app_id"]
             isOneToOne: false
@@ -1505,6 +1534,20 @@ export type Database = {
             columns: ["peer_account_id"]
             isOneToOne: false
             referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_recurring_rule_id_fkey"
+            columns: ["recurring_rule_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_rules"
             referencedColumns: ["id"]
           },
           {

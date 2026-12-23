@@ -4,6 +4,7 @@ import {
   convertMinorInverse,
   convertOneToOneMinor,
   fallbackCategory,
+  findDuplicateTransferMatch,
   isLikelyOtpOrNonTransactional,
   isUsdStablecoinPair,
   normalizePackageName,
@@ -11,18 +12,23 @@ import {
   noteKeywords,
   notificationDedupeInput,
   parseSmsRegex,
+  proRataReceiptSplit,
   readSmsInboxPaginated,
   senderScanSinceMs,
   smsDedupeInput,
   smsSenderMatches,
+  summarizeReceivable,
   uuidv7,
-  type ActivityKind,
   type EntryKind,
   type FiatCurrency,
+  type LoanDirection,
   type ParsedSmsTransaction,
+  type PendingTransferCandidate,
+  type SmsImportKind,
   type SmsImportSourceType,
   type SmsParseMode,
   type SmsParseResponse,
+  type SmsTransferDirection,
 } from '@spendy/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -50,6 +56,7 @@ import { useSession } from '../auth/session'
 import { useCategories } from '../categories/hooks'
 import { useProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
+import { useInvalidateLedger } from '../transactions/hooks'
 
 export function useSmsSenders() {
   const ledger = useLedger()
@@ -313,7 +320,8 @@ export function useDismissSmsImport() {
 
 export type ConfirmSmsInput = {
   item: SmsImport
-  kind: ActivityKind
+  kind: SmsImportKind
+  transferDirection?: SmsTransferDirection | null
   accountId: string
   accountAsset?: string
   accountScale?: number
@@ -324,6 +332,11 @@ export type ConfirmSmsInput = {
   fee: bigint
   title: string
   categoryId: string | null
+  loanId?: string | null
+  contactId?: string | null
+  loanDirection?: LoanDirection | null
+  receivableId?: string | null
+  recurringRuleId?: string | null
   occurredAt: string
 }
 
@@ -332,18 +345,23 @@ export function useConfirmSmsImport() {
   const { randomBytes } = useServices()
   const haptics = useHaptics()
   const queryClient = useQueryClient()
+  const invalidateLedger = useInvalidateLedger()
   const userId = useSession().session?.user.id
   const toast = useToast()
 
   return useMutation({
     mutationFn: async (input: ConfirmSmsInput) => {
       const nowIso = new Date().toISOString()
+      const defaultTitle =
+        input.item.sourceType === 'notification' ? 'App Transaction' : 'SMS Transaction'
+      const note = input.title.trim() || defaultTitle
 
       if (input.kind === 'transfer') {
         if (!input.peerAccountId || input.peerAccountId === input.accountId) {
           throw new Error('Pick both From and To accounts for a transfer')
         }
-        const isOut = input.item.transferDirection !== 'in'
+        const direction = input.transferDirection ?? input.item.transferDirection
+        const isOut = direction !== 'in'
         const fromAccountId = isOut ? input.accountId : input.peerAccountId
         const toAccountId = isOut ? input.peerAccountId : input.accountId
         const fromAsset = isOut ? input.accountAsset : input.peerAsset
@@ -383,6 +401,115 @@ export function useConfirmSmsImport() {
         return
       }
 
+      if (input.kind === 'loan_repayment') {
+        if (!input.loanId) {
+          throw new Error('Pick an open loan')
+        }
+        const repId = uuidv7(randomBytes(10))
+        await ledger.saveRepayment({
+          id: repId,
+          loanId: input.loanId,
+          accountId: input.accountId,
+          amount: input.amount,
+          fee: input.fee,
+          feeId: input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
+          occurredAt: input.occurredAt,
+          note,
+          rateToBase: null,
+          source: 'sms',
+          updatedAt: nowIso,
+        })
+        await ledger.markSmsImportConfirmed(input.item.id, repId, nowIso)
+        return
+      }
+
+      if (input.kind === 'loan') {
+        if (!input.contactId || !input.loanDirection) {
+          throw new Error('Pick a contact and loan direction')
+        }
+        const loanId = uuidv7(randomBytes(10))
+        const loanAsset: 'BDT' | 'USD' = input.accountAsset === 'USD' ? 'USD' : 'BDT'
+        await ledger.saveLoan({
+          id: loanId,
+          txId: uuidv7(randomBytes(10)),
+          contactId: input.contactId,
+          direction: input.loanDirection,
+          accountId: input.accountId,
+          asset: loanAsset,
+          principal: input.amount,
+          fee: input.loanDirection === 'lent' ? input.fee : 0n,
+          feeId:
+            input.loanDirection === 'lent' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
+          openedAt: input.occurredAt,
+          dueAt: null,
+          note,
+          rateToBase: null,
+          source: 'sms',
+          updatedAt: nowIso,
+        })
+        await ledger.markSmsImportConfirmed(input.item.id, loanId, nowIso)
+        return
+      }
+
+      if (input.kind === 'receivable_receipt') {
+        if (!input.receivableId) {
+          throw new Error('Pick a receivable')
+        }
+        const allReceivables = await ledger.listReceivables()
+        const target = allReceivables.find((r) => r.id === input.receivableId)
+        if (!target) {
+          throw new Error('This receivable no longer exists')
+        }
+        const summary = summarizeReceivable({
+          expectedAmount: target.expectedAmount,
+          settledAt: target.settledAt,
+          plannedDisbursements: target.items.map((it) => it.plannedAmount),
+          receiptIncomes: target.receipts.map((rc) => rc.incomeAmount),
+          receiptHolds: target.receipts.map((rc) => rc.holdAmount),
+          disbursementsOut: target.disbursements.map((d) => d.amount),
+        })
+        const { incomePart, holdPart } = proRataReceiptSplit({
+          receiptAmount: input.amount,
+          expectedAmount: target.expectedAmount,
+          plannedDisbursement: summary.plannedDisbursement,
+          alreadyReceived: summary.receivedGross,
+          alreadyHeld: summary.heldTotal,
+        })
+        const groupId = uuidv7(randomBytes(10))
+        await ledger.recordReceivableReceipt({
+          receivableId: target.id,
+          groupId,
+          incomeTxId: uuidv7(randomBytes(10)),
+          holdTxId: uuidv7(randomBytes(10)),
+          accountId: input.accountId,
+          incomeAmount: incomePart,
+          holdAmount: holdPart,
+          occurredAt: input.occurredAt,
+          note,
+          rateToBase: null,
+          updatedAt: nowIso,
+        })
+        await ledger.markSmsImportConfirmed(input.item.id, groupId, nowIso)
+        return
+      }
+
+      if (input.recurringRuleId) {
+        const txId = uuidv7(randomBytes(10))
+        await ledger.confirmRecurringOccurrence({
+          ruleId: input.recurringRuleId,
+          txId,
+          amount: input.amount,
+          accountId: input.accountId,
+          asset: input.accountAsset,
+          occurredAt: input.occurredAt,
+          note,
+          rateToBase: null,
+          updatedAt: nowIso,
+        })
+        await ledger.markSmsImportConfirmed(input.item.id, txId, nowIso)
+        return
+      }
+
       if (!input.categoryId) {
         throw new Error('Pick a category')
       }
@@ -398,9 +525,7 @@ export function useConfirmSmsImport() {
         feeId: input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
         categoryId: input.categoryId,
         occurredAt: input.occurredAt,
-        note:
-          input.title.trim() ||
-          (input.item.sourceType === 'notification' ? 'App Transaction' : 'SMS Transaction'),
+        note,
         tags: [],
         rateToBase: null,
         source: 'sms',
@@ -419,11 +544,12 @@ export function useConfirmSmsImport() {
     },
     onSuccess: () => {
       haptics.success()
-      void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions(userId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts(userId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.budgetsAll(userId) })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.quickAddDefaults(userId) })
+      void Promise.all([
+        invalidateLedger(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.receivables(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.splitExpenses(userId) }),
+      ])
       toast.show({ message: 'Transaction confirmed' })
     },
     onError: (err) => toast.show({ message: errorMessage(err) }),
@@ -442,6 +568,7 @@ async function callAiParseSms({
   accessToken,
   sender,
   body,
+  accountId,
   accountName,
   accountAsset,
   source = 'sms',
@@ -450,6 +577,7 @@ async function callAiParseSms({
   accessToken: string
   sender: string
   body: string
+  accountId: string
   accountName: string
   accountAsset: FiatCurrency
   source?: SmsImportSourceType
@@ -463,7 +591,7 @@ async function callAiParseSms({
         'content-type': 'application/json',
         authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ sender, body, accountName, accountAsset, source }),
+      body: JSON.stringify({ sender, body, accountId, accountName, accountAsset, source }),
       signal: controller.signal,
     })
     if (!response.ok) return null
@@ -479,12 +607,53 @@ async function callAiParseSms({
       asset: data.result.asset,
       title: data.result.title,
       categoryId: data.result.categoryId,
+      peerAccountId: data.result.peerAccountId ?? null,
+      loanId: data.result.loanId ?? null,
+      contactId: data.result.contactId ?? null,
+      loanDirection: data.result.loanDirection ?? null,
+      receivableId: data.result.receivableId ?? null,
+      recurringRuleId: data.result.recurringRuleId ?? null,
     }
   } catch {
     return null
   } finally {
     clearTimeout(timeout)
   }
+}
+
+const EMPTY_SMS_LINKS = {
+  loanId: null,
+  contactId: null,
+  loanDirection: null,
+  receivableId: null,
+  recurringRuleId: null,
+} as const
+
+function resolveTransferPeerId(
+  parsed: Extract<ParsedSmsTransaction, { isTransactional: true }>,
+  accountId: string,
+  body: string,
+  accountById: ReadonlyMap<string, Account>,
+  defaultCashAccount: Account | null,
+): string | null {
+  if (parsed.kind !== 'transfer') return null
+  if (
+    parsed.peerAccountId &&
+    parsed.peerAccountId !== accountId &&
+    accountById.has(parsed.peerAccountId)
+  ) {
+    return parsed.peerAccountId
+  }
+  const looksLikeCashOut = /\b(cash\s*out|atm|withdraw)/i.test(`${body} ${parsed.title}`)
+  if (
+    looksLikeCashOut &&
+    defaultCashAccount &&
+    defaultCashAccount.id !== accountId &&
+    defaultCashAccount.asset === parsed.asset
+  ) {
+    return defaultCashAccount.id
+  }
+  return null
 }
 
 export type ScanSummary = {
@@ -789,9 +958,32 @@ export function useSmsScanner() {
           return
         }
 
-        const existingHashes = new Set(
-          await ledger.findExistingSmsHashes(uniqueCandidates.map((c) => c.hash)),
+        const [existingHashesList, existingPendingImports, recentTransferPairs] = await Promise.all(
+          [
+            ledger.findExistingSmsHashes(uniqueCandidates.map((c) => c.hash)),
+            ledger.listPendingSmsImports().catch(() => []),
+            ledger.listTransferPairs(50).catch(() => []),
+          ],
         )
+        const recentConfirmedTransfers = recentTransferPairs.map((p) => ({
+          fromAccountId: p.fromAccountId,
+          toAccountId: p.toAccountId,
+          amount: p.amount,
+          asset: p.fromAsset,
+          occurredAt: p.occurredAt,
+        }))
+        const existingHashes = new Set(existingHashesList)
+        const pendingTransfers: PendingTransferCandidate[] = existingPendingImports
+          .filter((p) => p.kind === 'transfer')
+          .map((p) => ({
+            id: p.id,
+            accountId: p.accountId,
+            peerAccountId: p.peerAccountId,
+            transferDirection: p.transferDirection,
+            amount: p.amount,
+            asset: p.asset,
+            receivedAt: p.receivedAt,
+          }))
         const fresh = uniqueCandidates.filter((c) => !existingHashes.has(c.hash))
         const alreadySeenCount = uniqueCandidates.length - fresh.length
 
@@ -877,6 +1069,7 @@ export function useSmsScanner() {
               fee: 0n,
               title: null,
               categoryId: null,
+              ...EMPTY_SMS_LINKS,
               parseMethod: 'none',
               updatedAt: nowIso,
             })
@@ -895,6 +1088,7 @@ export function useSmsScanner() {
               accessToken: liveToken!,
               sender: item.senderAddress,
               body: item.body,
+              accountId: item.accountId,
               accountName: account?.name ?? item.senderAddress,
               accountAsset: defaultAsset,
               source: item.sourceType,
@@ -933,6 +1127,7 @@ export function useSmsScanner() {
               fee: 0n,
               title: null,
               categoryId: null,
+              ...EMPTY_SMS_LINKS,
               parseMethod,
               updatedAt: nowIso,
             })
@@ -947,29 +1142,103 @@ export function useSmsScanner() {
           parsed = convertParsedToAccountAsset(parsed, defaultAsset, rates?.usdBdt, isRedotPay)
           if (!parsed.isTransactional) continue
 
+          const defaultPeerId = resolveTransferPeerId(
+            parsed,
+            item.accountId,
+            item.body,
+            accountById,
+            defaultCashAccount,
+          )
+
+          if (parsed.kind === 'transfer') {
+            const dup = findDuplicateTransferMatch({
+              accountId: item.accountId,
+              peerAccountId: defaultPeerId,
+              transferDirection: parsed.transferDirection,
+              amount: parsed.amount,
+              asset: parsed.asset,
+              receivedAtMs: item.receivedAtMs,
+              pendingTransfers,
+              confirmedTransfers: recentConfirmedTransfers,
+            })
+            if (dup.duplicate) {
+              if (dup.enrichPendingId && dup.enrichPeerAccountId) {
+                const inBatch = pendingDrafts.find((d) => d.id === dup.enrichPendingId)
+                if (inBatch) {
+                  inBatch.peerAccountId = dup.enrichPeerAccountId
+                } else {
+                  await ledger
+                    .updateSmsImportPeerAccount(
+                      dup.enrichPendingId,
+                      dup.enrichPeerAccountId,
+                      nowIso,
+                    )
+                    .catch(() => {})
+                }
+                const tracked = pendingTransfers.find((p) => p.id === dup.enrichPendingId)
+                if (tracked) tracked.peerAccountId = dup.enrichPeerAccountId
+              }
+              ignoredCount++
+              pendingDrafts.push({
+                id: uuidv7(randomBytes(10)),
+                sourceType: item.sourceType,
+                senderId: item.senderId,
+                notificationAppId: item.notificationAppId,
+                senderAddress: item.senderAddress,
+                smsHash: item.hash,
+                androidSmsId: item.androidId,
+                receivedAt: new Date(item.receivedAtMs).toISOString(),
+                rawBody: null,
+                status: 'ignored',
+                kind: null,
+                transferDirection: null,
+                accountId: null,
+                peerAccountId: null,
+                asset: null,
+                amount: null,
+                fee: 0n,
+                title: null,
+                categoryId: null,
+                ...EMPTY_SMS_LINKS,
+                parseMethod,
+                updatedAt: nowIso,
+              })
+              if (pendingDrafts.length >= IMPORT_FLUSH_BATCH_SIZE) {
+                await flushDraftBatch()
+              }
+              continue
+            }
+          }
+
           foundCount++
           const resolvedCategoryId =
-            parsed.kind === 'transfer'
-              ? null
-              : (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
-
-          const defaultPeerId =
-            parsed.kind === 'transfer' &&
-            defaultCashAccount &&
-            defaultCashAccount.id !== item.accountId &&
-            defaultCashAccount.asset === parsed.asset
-              ? defaultCashAccount.id
+            parsed.kind === 'expense' || parsed.kind === 'income'
+              ? (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
               : null
 
+          const draftId = uuidv7(randomBytes(10))
+          const receivedAtIso = new Date(item.receivedAtMs).toISOString()
+          if (parsed.kind === 'transfer') {
+            pendingTransfers.push({
+              id: draftId,
+              accountId: item.accountId,
+              peerAccountId: defaultPeerId,
+              transferDirection: parsed.transferDirection,
+              amount: parsed.amount,
+              asset: parsed.asset,
+              receivedAt: receivedAtIso,
+            })
+          }
+
           pendingDrafts.push({
-            id: uuidv7(randomBytes(10)),
+            id: draftId,
             sourceType: item.sourceType,
             senderId: item.senderId,
             notificationAppId: item.notificationAppId,
             senderAddress: item.senderAddress,
             smsHash: item.hash,
             androidSmsId: item.androidId,
-            receivedAt: new Date(item.receivedAtMs).toISOString(),
+            receivedAt: receivedAtIso,
             rawBody: item.body,
             status: 'pending',
             kind: parsed.kind,
@@ -981,6 +1250,15 @@ export function useSmsScanner() {
             fee: parsed.fee,
             title: parsed.title,
             categoryId: resolvedCategoryId,
+            loanId: parsed.kind === 'loan_repayment' ? (parsed.loanId ?? null) : null,
+            contactId: parsed.kind === 'loan' ? (parsed.contactId ?? null) : null,
+            loanDirection: parsed.kind === 'loan' ? (parsed.loanDirection ?? null) : null,
+            receivableId:
+              parsed.kind === 'receivable_receipt' ? (parsed.receivableId ?? null) : null,
+            recurringRuleId:
+              parsed.kind === 'expense' || parsed.kind === 'income'
+                ? (parsed.recurringRuleId ?? null)
+                : null,
             parseMethod,
             updatedAt: nowIso,
           })
@@ -1091,6 +1369,7 @@ export function useSmsScanner() {
             accessToken: accessToken!,
             sender: app.appName,
             body: notif.body,
+            accountId: app.accountId,
             accountName: account?.name ?? app.appName,
             accountAsset: defaultAsset,
             source: 'notification',
@@ -1121,16 +1400,60 @@ export function useSmsScanner() {
 
         const nowIso = new Date().toISOString()
         const resolvedCategoryId =
-          parsed.kind === 'transfer'
-            ? null
-            : (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
-        const defaultPeerId =
-          parsed.kind === 'transfer' &&
-          defaultCashAccount &&
-          defaultCashAccount.id !== app.accountId &&
-          defaultCashAccount.asset === parsed.asset
-            ? defaultCashAccount.id
+          parsed.kind === 'expense' || parsed.kind === 'income'
+            ? (parsed.categoryId ?? fallbackCategory(categories, parsed.kind)?.id ?? null)
             : null
+        const accountById = new Map<string, Account>(accounts.map((a) => [a.id, a]))
+        const defaultPeerId = resolveTransferPeerId(
+          parsed,
+          app.accountId,
+          notif.body,
+          accountById,
+          defaultCashAccount,
+        )
+
+        if (parsed.kind === 'transfer') {
+          const [existingPending, recentPairs] = await Promise.all([
+            ledger.listPendingSmsImports().catch(() => []),
+            ledger.listTransferPairs(50).catch(() => []),
+          ])
+          const dup = findDuplicateTransferMatch({
+            accountId: app.accountId,
+            peerAccountId: defaultPeerId,
+            transferDirection: parsed.transferDirection,
+            amount: parsed.amount,
+            asset: parsed.asset,
+            receivedAtMs: notif.postedAt,
+            pendingTransfers: existingPending
+              .filter((p) => p.kind === 'transfer')
+              .map((p) => ({
+                id: p.id,
+                accountId: p.accountId,
+                peerAccountId: p.peerAccountId,
+                transferDirection: p.transferDirection,
+                amount: p.amount,
+                asset: p.asset,
+                receivedAt: p.receivedAt,
+              })),
+            confirmedTransfers: recentPairs.map((p) => ({
+              fromAccountId: p.fromAccountId,
+              toAccountId: p.toAccountId,
+              amount: p.amount,
+              asset: p.fromAsset,
+              occurredAt: p.occurredAt,
+            })),
+          })
+          if (dup.duplicate) {
+            if (dup.enrichPendingId && dup.enrichPeerAccountId) {
+              await ledger
+                .updateSmsImportPeerAccount(dup.enrichPendingId, dup.enrichPeerAccountId, nowIso)
+                .catch(() => {})
+              void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
+            }
+            toast.show({ message: 'Matches an existing transfer alert' })
+            return
+          }
+        }
 
         const baseHash = await notificationReader.hashNotification(
           notificationDedupeInput(app.packageName, notif.postedAt, notif.body),
@@ -1164,6 +1487,15 @@ export function useSmsScanner() {
             fee: parsed.fee,
             title: parsed.title,
             categoryId: resolvedCategoryId,
+            loanId: parsed.kind === 'loan_repayment' ? (parsed.loanId ?? null) : null,
+            contactId: parsed.kind === 'loan' ? (parsed.contactId ?? null) : null,
+            loanDirection: parsed.kind === 'loan' ? (parsed.loanDirection ?? null) : null,
+            receivableId:
+              parsed.kind === 'receivable_receipt' ? (parsed.receivableId ?? null) : null,
+            recurringRuleId:
+              parsed.kind === 'expense' || parsed.kind === 'income'
+                ? (parsed.recurringRuleId ?? null)
+                : null,
             parseMethod,
             updatedAt: nowIso,
           },

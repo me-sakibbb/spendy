@@ -3,7 +3,6 @@ import {
   feePresetRuleSchema,
   monthDate,
   monthOfDate,
-  type ActivityKind,
   type CategorySpending,
   type CategoryTotal,
   type ContactSource,
@@ -18,6 +17,7 @@ import {
   type RecurringFreq,
   type RecurringIntervalUnit,
   type RecurringMode,
+  type SmsImportKind,
   type SmsImportSourceType,
   type SmsImportStatus,
   type SmsParseMethod,
@@ -591,7 +591,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     async listTransferPairs(limit = 500) {
       const { data, error } = await supabase
         .from('transactions')
-        .select('group_id, kind, account_id, asset, occurred_at')
+        .select('group_id, kind, account_id, asset, amount::text, occurred_at')
         .in('kind', ['transfer_out', 'transfer_in'])
         .is('deleted_at', null)
         .not('group_id', 'is', null)
@@ -602,7 +602,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const byGroup = new Map<
         string,
         {
-          out?: { accountId: string; asset: string; occurredAt: string }
+          out?: { accountId: string; asset: string; amount: bigint; occurredAt: string }
           in?: { accountId: string; asset: string; occurredAt: string }
         }
       >()
@@ -610,9 +610,11 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         if (!row.group_id) continue
         const pair = byGroup.get(row.group_id) ?? {}
         if (row.kind === 'transfer_out') {
+          const raw = BigInt(row.amount)
           pair.out = {
             accountId: row.account_id,
             asset: row.asset,
+            amount: raw < 0n ? -raw : raw,
             occurredAt: row.occurred_at,
           }
         } else if (row.kind === 'transfer_in') {
@@ -633,6 +635,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           fromAsset: pair.out.asset,
           toAccountId: pair.in.accountId,
           toAsset: pair.in.asset,
+          amount: pair.out.amount,
           occurredAt: pair.out.occurredAt,
         })
       }
@@ -1258,7 +1261,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const { data, error } = await supabase
         .from('sms_imports')
         .select(
-          'id, source_type, sender_id, notification_app_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, parse_method, transaction_id, updated_at',
+          'id, source_type, sender_id, notification_app_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
         )
         .eq('status', 'pending')
         .is('deleted_at', null)
@@ -1276,7 +1279,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         receivedAt: row.received_at,
         rawBody: row.raw_body,
         status: row.status as SmsImportStatus,
-        kind: (row.kind as ActivityKind | null) ?? null,
+        kind: (row.kind as SmsImportKind | null) ?? null,
         transferDirection: (row.transfer_direction as SmsTransferDirection | null) ?? null,
         accountId: row.account_id,
         peerAccountId: row.peer_account_id,
@@ -1285,6 +1288,11 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         fee: BigInt(row.fee ?? '0'),
         title: row.title,
         categoryId: row.category_id,
+        loanId: row.loan_id,
+        contactId: row.contact_id,
+        loanDirection: (row.loan_direction as LoanDirection | null) ?? null,
+        receivableId: row.receivable_id,
+        recurringRuleId: row.recurring_rule_id,
         parseMethod: row.parse_method as SmsParseMethod,
         transactionId: row.transaction_id,
         updatedAt: row.updated_at,
@@ -1330,12 +1338,25 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         fee: Number(d.fee),
         title: d.title,
         category_id: d.categoryId,
+        loan_id: d.loanId,
+        contact_id: d.contactId,
+        loan_direction: d.loanDirection,
+        receivable_id: d.receivableId,
+        recurring_rule_id: d.recurringRuleId,
         parse_method: d.parseMethod,
         updated_at: d.updatedAt,
       }))
       const { error } = await supabase
         .from('sms_imports')
         .upsert(rows, { onConflict: 'user_id,sms_hash', ignoreDuplicates: true })
+      if (error) throw error
+    },
+
+    async updateSmsImportPeerAccount(id, peerAccountId, updatedAt) {
+      const { error } = await supabase
+        .from('sms_imports')
+        .update({ peer_account_id: peerAccountId, updated_at: updatedAt })
+        .eq('id', id)
       if (error) throw error
     },
 

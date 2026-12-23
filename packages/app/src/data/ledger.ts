@@ -1,5 +1,4 @@
 import type {
-  ActivityKind,
   CategoryRule,
   CategorySpending,
   CategoryTotal,
@@ -15,6 +14,7 @@ import type {
   RecurringFreq,
   RecurringIntervalUnit,
   RecurringMode,
+  SmsImportKind,
   SmsImportSourceType,
   SmsImportStatus,
   SmsParseMethod,
@@ -353,7 +353,7 @@ export type LoanDraft = {
   dueAt: string | null
   note: string
   rateToBase: string | null
-  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
   updatedAt: string
 }
 
@@ -370,7 +370,7 @@ export type RepaymentDraft = {
   occurredAt: string
   note: string
   rateToBase: string | null
-  source: 'manual' | 'nl' | 'voice' | 'recurring'
+  source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
   updatedAt: string
 }
 
@@ -491,6 +491,7 @@ export type LedgerRepository = {
   listPendingSmsImports(): Promise<SmsImport[]>
   findExistingSmsHashes(hashes: string[]): Promise<string[]>
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
+  updateSmsImportPeerAccount(id: string, peerAccountId: string, updatedAt: string): Promise<void>
   markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
   dismissSmsImport(id: string, updatedAt: string): Promise<void>
 
@@ -646,7 +647,7 @@ export type SmsImport = {
   receivedAt: string
   rawBody: string | null
   status: SmsImportStatus
-  kind: ActivityKind | null
+  kind: SmsImportKind | null
   transferDirection: SmsTransferDirection | null
   accountId: string | null
   peerAccountId: string | null
@@ -655,6 +656,11 @@ export type SmsImport = {
   fee: bigint
   title: string | null
   categoryId: string | null
+  loanId: string | null
+  contactId: string | null
+  loanDirection: LoanDirection | null
+  receivableId: string | null
+  recurringRuleId: string | null
   parseMethod: SmsParseMethod
   transactionId: string | null
   updatedAt: string
@@ -671,7 +677,7 @@ export type SmsImportDraft = {
   receivedAt: string
   rawBody: string | null
   status: SmsImportStatus
-  kind: ActivityKind | null
+  kind: SmsImportKind | null
   transferDirection: SmsTransferDirection | null
   accountId: string | null
   peerAccountId: string | null
@@ -680,6 +686,11 @@ export type SmsImportDraft = {
   fee: bigint
   title: string | null
   categoryId: string | null
+  loanId: string | null
+  contactId: string | null
+  loanDirection: LoanDirection | null
+  receivableId: string | null
+  recurringRuleId: string | null
   parseMethod: SmsParseMethod
   updatedAt: string
 }

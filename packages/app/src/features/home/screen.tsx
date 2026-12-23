@@ -49,6 +49,10 @@ export function HomeScreen() {
         items={home.sms.items}
         accountsById={home.sms.accountsById}
         categoriesById={home.sms.categoriesById}
+        loansById={home.sms.loansById}
+        contactsById={home.sms.contactsById}
+        receivablesById={home.sms.receivablesById}
+        recurringById={home.sms.recurringById}
         isScanning={home.sms.isScanning}
         onScan={home.sms.scanNow}
         onReview={home.sms.openReview}
@@ -127,6 +131,10 @@ export function HomeScreen() {
         item={home.sms.reviewing}
         accounts={home.sms.accounts}
         categories={home.sms.categories}
+        openLoans={home.sms.openLoans}
+        contacts={home.sms.contacts}
+        receivables={home.sms.receivables}
+        recurringRules={home.sms.recurringRules}
         isConfirming={home.sms.isConfirming}
         isDismissing={home.sms.isDismissing}
         onClose={home.sms.closeReview}

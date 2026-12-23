@@ -24,6 +24,8 @@ export type TransferPairEntry = {
   fromAsset: string
   toAccountId: string
   toAsset: string
+  /** Optional unsigned minor units of `fromAsset` (used for transfer deduplication). */
+  amount?: bigint
   occurredAt: string
 }
 

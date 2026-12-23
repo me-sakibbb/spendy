@@ -4,7 +4,9 @@ import type { CategoryCandidate } from './categorize'
 import {
   chunkSmsHashes,
   computeIdleSenderCatchupMs,
+  findDuplicateTransferMatch,
   isLikelyOtpOrNonTransactional,
+  matchAndRedactContactPhones,
   normalizePackageName,
   normalizeSmsSender,
   notificationDedupeInput,
@@ -700,5 +702,328 @@ describe('SMS pagination, chunking & watermark catch-up helpers', () => {
     expect(capped.reachedEnd).toBe(false)
     expect(capped.lastDateMs).toBe(1004)
     expect(capped.messages).toHaveLength(4)
+  })
+})
+
+describe('matchAndRedactContactPhones', () => {
+  const contacts = [
+    { id: 'c1', name: 'Rahim', phone: '+880 1711-223344' },
+    { id: 'c2', name: 'Karim', phone: '01812345678' },
+  ]
+
+  it('redacts matching BD phone numbers and detects contact name mentions', () => {
+    const res = matchAndRedactContactPhones(
+      'Received Tk 2,000.00 from 01711223344. Also Karim sent a note.',
+      contacts,
+    )
+    expect(res.redactedBody).toBe(
+      'Received Tk 2,000.00 from [Contact: Rahim]. Also Karim sent a note.',
+    )
+    expect(res.matchedContacts.map((c) => c.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('redacts +880 formatted numbers and leaves unknown numbers intact', () => {
+    const res = matchAndRedactContactPhones(
+      'Send Money Tk 500 to +8801711223344 and 01999999999',
+      contacts,
+    )
+    expect(res.redactedBody).toBe('Send Money Tk 500 to [Contact: Rahim] and 01999999999')
+    expect(res.matchedContacts.map((c) => c.id)).toEqual(['c1'])
+  })
+})
+
+describe('rich SMS prompt context and AI output parsing', () => {
+  const accounts = [
+    { id: 'a-bkash', name: 'bKash', type: 'mobile_wallet' as const, asset: 'BDT' },
+    { id: 'a-bank', name: 'City Bank', type: 'bank' as const, asset: 'BDT' },
+  ]
+  const contacts = [{ id: 'c-rahim', name: 'Rahim', phone: '01711223344' }]
+  const openLoans = [
+    {
+      id: 'l-1',
+      contactId: 'c-rahim',
+      contactName: 'Rahim',
+      direction: 'lent' as const,
+      asset: 'BDT',
+      remaining: 200_000n,
+      scale: 2,
+      note: 'Dinner split',
+    },
+  ]
+  const receivables = [
+    {
+      id: 'r-1',
+      title: 'Client invoice',
+      payerName: 'Acme Ltd',
+      contactId: null,
+      asset: 'BDT',
+      remaining: 5_000_000n,
+      scale: 2,
+    },
+  ]
+  const recurringRules = [
+    {
+      id: 'rec-1',
+      kind: 'expense' as const,
+      note: 'Internet bill',
+      accountId: 'a-bkash',
+      asset: 'BDT',
+      amount: 120_000n,
+      scale: 2,
+      nextDueDate: '2026-12-25',
+    },
+  ]
+
+  it('includes rich context without exposing any raw contact phone numbers', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'Received Tk 2,000.00 from 01711223344.',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      currentAccountId: 'a-bkash',
+      categories: SAMPLE_CATEGORIES,
+      accounts,
+      contacts,
+      openLoans,
+      receivables,
+      recurringRules,
+    })
+
+    expect(prompt.user).not.toContain('01711223344')
+    expect(prompt.user).toContain('[Contact: Rahim]')
+    const payload = JSON.parse(prompt.user) as Record<string, unknown>
+    expect(payload.otherAccounts).toHaveLength(1)
+    expect(payload.openLoans).toHaveLength(1)
+    expect(payload.contacts).toEqual([{ id: 1, name: 'Rahim', matchedInMessage: true }])
+    expect(payload.receivables).toHaveLength(1)
+    expect(payload.recurringRules).toHaveLength(1)
+  })
+
+  it('parses transfer, loan_repayment, loan, receivable_receipt, and recurring expense outputs', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'Test',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      currentAccountId: 'a-bkash',
+      categories: SAMPLE_CATEGORIES,
+      accounts,
+      contacts,
+      openLoans,
+      receivables,
+      recurringRules,
+    })
+    const extraMaps = {
+      accountIndexToId: prompt.accountIndexToId,
+      loanIndexToId: prompt.loanIndexToId,
+      contactIndexToId: prompt.contactIndexToId,
+      receivableIndexToId: prompt.receivableIndexToId,
+      recurringIndexToId: prompt.recurringIndexToId,
+      recurringKindById: prompt.recurringKindById,
+    }
+
+    expect(
+      parseSmsAiOutput(
+        JSON.stringify({
+          isTransactional: true,
+          kind: 'transfer',
+          transferDirection: 'in',
+          peerAccountId: 1,
+          amount: '5000',
+          fee: '0',
+          currency: 'BDT',
+          title: 'Add money from City Bank',
+          categoryId: null,
+        }),
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+        extraMaps,
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'transfer',
+      transferDirection: 'in',
+      peerAccountId: 'a-bank',
+      amount: 500_000n,
+    })
+
+    expect(
+      parseSmsAiOutput(
+        JSON.stringify({
+          isTransactional: true,
+          kind: 'loan_repayment',
+          loanId: 1,
+          amount: '2000',
+          fee: '0',
+          currency: 'BDT',
+          title: 'Repayment from Rahim',
+          categoryId: null,
+        }),
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+        extraMaps,
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'loan_repayment',
+      loanId: 'l-1',
+      amount: 200_000n,
+    })
+
+    expect(
+      parseSmsAiOutput(
+        JSON.stringify({
+          isTransactional: true,
+          kind: 'loan',
+          contactId: 1,
+          loanDirection: 'lent',
+          amount: '1000',
+          fee: '0',
+          currency: 'BDT',
+          title: 'Lent to Rahim',
+          categoryId: null,
+        }),
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+        extraMaps,
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'loan',
+      contactId: 'c-rahim',
+      loanDirection: 'lent',
+    })
+
+    expect(
+      parseSmsAiOutput(
+        JSON.stringify({
+          isTransactional: true,
+          kind: 'receivable_receipt',
+          receivableId: 1,
+          amount: '50000',
+          fee: '0',
+          currency: 'BDT',
+          title: 'Client invoice',
+          categoryId: null,
+        }),
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+        extraMaps,
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'receivable_receipt',
+      receivableId: 'r-1',
+    })
+
+    expect(
+      parseSmsAiOutput(
+        JSON.stringify({
+          isTransactional: true,
+          kind: 'expense',
+          amount: '1200',
+          fee: '0',
+          currency: 'BDT',
+          title: 'Internet bill',
+          categoryId: 1,
+          recurringRuleId: 1,
+        }),
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+        extraMaps,
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'expense',
+      recurringRuleId: 'rec-1',
+      categoryId: 'cat-food',
+    })
+  })
+})
+
+describe('findDuplicateTransferMatch', () => {
+  const baseMs = Date.parse('2026-12-24T10:00:00Z')
+
+  it('deduplicates opposite-leg pending transfers within 15 min and enriches missing peer', () => {
+    const res = findDuplicateTransferMatch({
+      accountId: 'a-bkash',
+      peerAccountId: 'a-bank',
+      transferDirection: 'in',
+      amount: 500_000n,
+      asset: 'BDT',
+      receivedAtMs: baseMs + 5 * 60_000,
+      pendingTransfers: [
+        {
+          id: 'p-1',
+          accountId: 'a-bank',
+          peerAccountId: null,
+          transferDirection: 'out',
+          amount: 500_000n,
+          asset: 'BDT',
+          receivedAt: new Date(baseMs).toISOString(),
+        },
+      ],
+      confirmedTransfers: [],
+    })
+    expect(res).toEqual({
+      duplicate: true,
+      enrichPendingId: 'p-1',
+      enrichPeerAccountId: 'a-bkash',
+    })
+  })
+
+  it('deduplicates against recent confirmed transfers and ignores outside window or wrong amount', () => {
+    const confirmed = [
+      {
+        fromAccountId: 'a-bank',
+        toAccountId: 'a-bkash',
+        amount: 500_000n,
+        asset: 'BDT',
+        occurredAt: new Date(baseMs).toISOString(),
+      },
+    ]
+    expect(
+      findDuplicateTransferMatch({
+        accountId: 'a-bkash',
+        peerAccountId: 'a-bank',
+        transferDirection: 'in',
+        amount: 500_000n,
+        asset: 'BDT',
+        receivedAtMs: baseMs + 2 * 60_000,
+        pendingTransfers: [],
+        confirmedTransfers: confirmed,
+      }),
+    ).toEqual({ duplicate: true })
+
+    expect(
+      findDuplicateTransferMatch({
+        accountId: 'a-bkash',
+        peerAccountId: 'a-bank',
+        transferDirection: 'in',
+        amount: 500_000n,
+        asset: 'BDT',
+        receivedAtMs: baseMs + 20 * 60_000,
+        pendingTransfers: [],
+        confirmedTransfers: confirmed,
+      }),
+    ).toEqual({ duplicate: false })
+
+    expect(
+      findDuplicateTransferMatch({
+        accountId: 'a-bkash',
+        peerAccountId: 'a-bank',
+        transferDirection: 'in',
+        amount: 400_000n,
+        asset: 'BDT',
+        receivedAtMs: baseMs + 2 * 60_000,
+        pendingTransfers: [],
+        confirmedTransfers: confirmed,
+      }),
+    ).toEqual({ duplicate: false })
   })
 })

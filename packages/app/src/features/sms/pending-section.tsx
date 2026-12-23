@@ -2,9 +2,12 @@ import { FIAT_CURRENCIES, formatMoney, type FiatCurrency } from '@spendy/core'
 import { AccountMark, cn, Icon, PressableScale, Text } from '@spendy/ui'
 import { Pressable, View } from 'react-native'
 
-import type { Category, SmsImport } from '../../data/ledger'
+import type { Category, Contact, SmsImport } from '../../data/ledger'
 import type { Account } from '../accounts/hooks'
 import { SectionHeader } from '../home/components'
+import type { LoanView } from '../loans/hooks'
+import type { ReceivableView } from '../receivables/hooks'
+import type { RecurringRuleItem } from '../recurring'
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso)
@@ -21,17 +24,25 @@ function canQuickConfirm(item: SmsImport): boolean {
   if (item.kind === 'transfer') {
     return Boolean(item.peerAccountId && item.peerAccountId !== item.accountId)
   }
+  if (item.kind === 'loan_repayment') return Boolean(item.loanId)
+  if (item.kind === 'loan') return Boolean(item.contactId && item.loanDirection)
+  if (item.kind === 'receivable_receipt') return Boolean(item.receivableId)
+  if (item.recurringRuleId) return true
   return Boolean(item.categoryId)
 }
 
 /**
- * Pending SMS transactions awaiting user confirmation (F51, Android-only).
+ * Pending SMS/app-notification transactions awaiting user confirmation (F51, Android-only).
  * Rendered on HomeScreen only when pending items exist.
  */
 export function PendingSmsSection({
   items,
   accountsById,
   categoriesById,
+  loansById,
+  contactsById,
+  receivablesById,
+  recurringById,
   isScanning,
   onScan,
   onReview,
@@ -41,6 +52,10 @@ export function PendingSmsSection({
   items: SmsImport[]
   accountsById: Map<string, Account>
   categoriesById: Map<string, Category>
+  loansById?: Map<string, LoanView>
+  contactsById?: Map<string, Contact>
+  receivablesById?: Map<string, ReceivableView>
+  recurringById?: Map<string, RecurringRuleItem>
   isScanning: boolean
   onScan: () => void
   onReview: (item: SmsImport) => void
@@ -62,20 +77,51 @@ export function PendingSmsSection({
           const scale = FIAT_CURRENCIES[asset].scale
           const amountLabel = item.amount !== null ? formatMoney(item.amount, asset, scale) : '—'
           const account = item.accountId ? accountsById.get(item.accountId) : undefined
+          const peerAccount = item.peerAccountId ? accountsById.get(item.peerAccountId) : undefined
           const category = item.categoryId ? categoriesById.get(item.categoryId) : undefined
-          const isIncome = item.kind === 'income'
+          const loan = item.loanId ? loansById?.get(item.loanId) : undefined
+          const contact = item.contactId ? contactsById?.get(item.contactId) : undefined
+          const receivable = item.receivableId ? receivablesById?.get(item.receivableId) : undefined
+          const recurring = item.recurringRuleId
+            ? recurringById?.get(item.recurringRuleId)
+            : undefined
+
+          const isIncome =
+            item.kind === 'income' ||
+            item.kind === 'receivable_receipt' ||
+            (item.kind === 'loan_repayment' && loan?.direction === 'lent') ||
+            (item.kind === 'loan' && item.loanDirection === 'borrowed')
           const isTransfer = item.kind === 'transfer'
           const isNotif = item.sourceType === 'notification'
           const timeLabel = formatShortTime(item.receivedAt)
 
-          const sourceLabel = isNotif ? `${item.senderAddress} (App)` : item.senderAddress
-          const subtitleParts = [
-            sourceLabel,
-            account?.name,
-            isTransfer ? 'Transfer' : category?.name,
-            timeLabel,
-          ].filter(Boolean)
+          let typeLabel: string | undefined = category?.name
+          let iconName = category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square')
 
+          if (isTransfer) {
+            iconName = 'arrow-left-right'
+            typeLabel = peerAccount
+              ? item.transferDirection === 'in'
+                ? `← ${peerAccount.name}`
+                : `→ ${peerAccount.name}`
+              : 'Transfer'
+          } else if (item.kind === 'loan_repayment') {
+            iconName = 'hand-coins'
+            typeLabel = loan ? `Loan repay · ${loan.contactName}` : 'Loan repay'
+          } else if (item.kind === 'loan') {
+            iconName = 'hand-coins'
+            const dirLabel = item.loanDirection === 'borrowed' ? 'Borrowed from' : 'Lent to'
+            typeLabel = contact ? `${dirLabel} ${contact.name}` : 'Loan'
+          } else if (item.kind === 'receivable_receipt') {
+            iconName = 'receipt'
+            typeLabel = receivable ? `Receivable · ${receivable.title}` : 'Receivable'
+          } else if (recurring) {
+            iconName = 'repeat'
+            typeLabel = `Recurring · ${recurring.note}`
+          }
+
+          const sourceLabel = isNotif ? `${item.senderAddress} (App)` : item.senderAddress
+          const subtitleParts = [sourceLabel, account?.name, typeLabel, timeLabel].filter(Boolean)
           const quickReady = canQuickConfirm(item)
 
           return (
@@ -86,14 +132,7 @@ export function PendingSmsSection({
               onPress={() => onReview(item)}
             >
               <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3">
-                <AccountMark
-                  icon={
-                    isTransfer
-                      ? 'arrow-left-right'
-                      : (category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square'))
-                  }
-                  color={category?.color ?? account?.color}
-                />
+                <AccountMark icon={iconName} color={category?.color ?? account?.color} />
 
                 <View className="min-w-0 flex-1 gap-0.5">
                   <Text className="text-[15px] font-medium" numberOfLines={1}>

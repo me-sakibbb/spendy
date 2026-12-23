@@ -3,8 +3,9 @@ import { z } from 'zod'
 import type { AccountType } from './accounts'
 import type { CategoryCandidate, CategoryRule } from './categorize'
 import { FIAT_CURRENCIES, type FiatCurrency } from './constants'
-import { parseAmount } from './money'
-import { ACTIVITY_KINDS, type ActivityKind } from './transactions'
+import { normalizePhone, type LoanDirection } from './loans'
+import { parseAmount, toTypedAmount } from './money'
+import { type ActivityKind } from './transactions'
 
 /**
  * Transactional SMS parsing (F51, system-design 4.7 & 9). Pure TS helpers shared by
@@ -24,15 +25,82 @@ export const MAX_SMS_TITLE_LENGTH = 120
 export const MAX_PACKAGE_NAME_LENGTH = 160
 export const MAX_APP_NAME_LENGTH = 80
 
+export const SMS_IMPORT_KINDS = [
+  'expense',
+  'income',
+  'transfer',
+  'loan_repayment',
+  'loan',
+  'receivable_receipt',
+] as const
+export type SmsImportKind = (typeof SMS_IMPORT_KINDS)[number]
+
+export const SMS_IMPORT_KIND_LABELS: Record<SmsImportKind, string> = {
+  expense: 'Expense',
+  income: 'Income',
+  transfer: 'Transfer',
+  loan_repayment: 'Loan repay',
+  loan: 'Loan',
+  receivable_receipt: 'Receivable',
+}
+
+export const TRANSFER_DEDUPE_WINDOW_MS = 15 * 60_000
+const MAX_PROMPT_CONTACTS = 40
+
 export type SmsImportSourceType = 'sms' | 'notification'
 export type SmsTransferDirection = 'out' | 'in'
 export type SmsImportStatus = 'pending' | 'confirmed' | 'dismissed' | 'ignored'
 export type SmsParseMethod = 'ai' | 'regex' | 'none'
 
+export type SmsAccountCandidate = {
+  id: string
+  name: string
+  type: AccountType
+  asset: string
+}
+
+export type SmsContactCandidate = {
+  id: string
+  name: string
+  phone: string | null
+}
+
+export type SmsOpenLoanCandidate = {
+  id: string
+  contactId: string
+  contactName: string
+  direction: LoanDirection
+  asset: string
+  remaining: bigint
+  scale: number
+  note: string | null
+}
+
+export type SmsReceivableCandidate = {
+  id: string
+  title: string
+  payerName: string | null
+  contactId: string | null
+  asset: string
+  remaining: bigint
+  scale: number
+}
+
+export type SmsRecurringCandidate = {
+  id: string
+  kind: 'expense' | 'income'
+  note: string
+  accountId: string
+  asset: string
+  amount: bigint
+  scale: number
+  nextDueDate: string
+}
+
 export type ParsedSmsTransaction =
   | {
       isTransactional: true
-      kind: ActivityKind
+      kind: SmsImportKind
       transferDirection: SmsTransferDirection | null
       /** Unsigned minor units in `asset`. */
       amount: bigint
@@ -41,6 +109,12 @@ export type ParsedSmsTransaction =
       asset: FiatCurrency
       title: string
       categoryId: string | null
+      peerAccountId?: string | null
+      loanId?: string | null
+      contactId?: string | null
+      loanDirection?: LoanDirection | null
+      receivableId?: string | null
+      recurringRuleId?: string | null
     }
   | {
       isTransactional: false
@@ -89,6 +163,7 @@ export type NotificationAppFormValues = z.output<typeof notificationAppFormSchem
 export const smsParseRequestSchema = z.object({
   sender: z.string().trim().min(1).max(MAX_SMS_SENDER_LENGTH),
   body: z.string().trim().min(1).max(MAX_SMS_BODY_LENGTH),
+  accountId: z.guid().optional(),
   accountName: z.string().trim().min(1).max(MAX_SMS_SENDER_LENGTH),
   accountAsset: z.enum(['BDT', 'USD']),
   source: z.enum(['sms', 'notification']).optional(),
@@ -100,13 +175,19 @@ export type SmsParseRequest = z.infer<typeof smsParseRequestSchema>
 export type SmsParseApiResult =
   | {
       isTransactional: true
-      kind: ActivityKind
+      kind: SmsImportKind
       transferDirection: SmsTransferDirection | null
       amount: string
       fee: string
       asset: FiatCurrency
       title: string
       categoryId: string | null
+      peerAccountId?: string | null
+      loanId?: string | null
+      contactId?: string | null
+      loanDirection?: LoanDirection | null
+      receivableId?: string | null
+      recurringRuleId?: string | null
     }
   | { isTransactional: false }
 
@@ -641,11 +722,78 @@ export function parseSmsRegex({
   }
 }
 
+const PHONE_CANDIDATE_PATTERN = /(?:\+?880|0)?1\d(?:[\s-]?\d){8}\b|\+?\d[\d\s-]{8,15}\d/g
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Matches contact phone numbers inside an SMS body server-side and replaces them with
+ * `[Contact: <Name>]` so raw phone numbers are never sent to Groq. Also detects direct
+ * contact name mentions in the message body.
+ */
+export function matchAndRedactContactPhones(
+  body: string,
+  contacts: readonly SmsContactCandidate[],
+): { redactedBody: string; matchedContacts: SmsContactCandidate[] } {
+  const byFull = new Map<string, SmsContactCandidate>()
+  const bySuffix10 = new Map<string, SmsContactCandidate>()
+
+  for (const contact of contacts) {
+    const norm = normalizePhone(contact.phone).replace(/^\+/, '')
+    if (!norm) continue
+    if (!byFull.has(norm)) byFull.set(norm, contact)
+    if (norm.length >= 10) {
+      const suffix = norm.slice(-10)
+      if (!bySuffix10.has(suffix)) bySuffix10.set(suffix, contact)
+    }
+  }
+
+  const matchedIds = new Set<string>()
+  const matchedContacts: SmsContactCandidate[] = []
+  const addMatched = (contact: SmsContactCandidate) => {
+    if (matchedIds.has(contact.id)) return
+    matchedIds.add(contact.id)
+    matchedContacts.push(contact)
+  }
+
+  const redactedBody = body.replace(PHONE_CANDIDATE_PATTERN, (rawMatch) => {
+    const digits = rawMatch.replace(/\D/g, '')
+    if (digits.length < 10) return rawMatch
+    const found =
+      byFull.get(digits) ?? (digits.length >= 10 ? bySuffix10.get(digits.slice(-10)) : undefined)
+    if (!found) return rawMatch
+    addMatched(found)
+    return `[Contact: ${found.name}]`
+  })
+
+  for (const contact of contacts) {
+    const name = contact.name.trim()
+    if (name.length < 3 || matchedIds.has(contact.id)) continue
+    const re = new RegExp(
+      `(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{M}\\p{N}])`,
+      'iu',
+    )
+    if (re.test(redactedBody)) {
+      addMatched(contact)
+    }
+  }
+
+  return { redactedBody, matchedContacts }
+}
+
 export type SmsParsePrompt = {
   system: string
   user: string
   expenseIndexToId: Map<number, string>
   incomeIndexToId: Map<number, string>
+  accountIndexToId: Map<number, string>
+  loanIndexToId: Map<number, string>
+  contactIndexToId: Map<number, string>
+  receivableIndexToId: Map<number, string>
+  recurringIndexToId: Map<number, string>
+  recurringKindById: Map<string, 'expense' | 'income'>
 }
 
 function buildIndexedCategories(
@@ -703,6 +851,12 @@ export function smsParsePrompt({
   categories,
   rules = [],
   source = 'sms',
+  accounts = [],
+  currentAccountId,
+  contacts = [],
+  openLoans = [],
+  receivables = [],
+  recurringRules = [],
 }: {
   sender: string
   body: string
@@ -711,9 +865,97 @@ export function smsParsePrompt({
   categories: readonly CategoryCandidate[]
   rules?: readonly CategoryRule[]
   source?: SmsImportSourceType
+  accounts?: readonly SmsAccountCandidate[]
+  currentAccountId?: string | null
+  contacts?: readonly SmsContactCandidate[]
+  openLoans?: readonly SmsOpenLoanCandidate[]
+  receivables?: readonly SmsReceivableCandidate[]
+  recurringRules?: readonly SmsRecurringCandidate[]
 }): SmsParsePrompt {
   const expense = buildIndexedCategories(categories, 'expense')
   const income = buildIndexedCategories(categories, 'income')
+
+  const { redactedBody, matchedContacts } = matchAndRedactContactPhones(body, contacts)
+  const matchedContactIds = new Set(matchedContacts.map((c) => c.id))
+  const openLoanContactIds = new Set(
+    openLoans.filter((l) => l.remaining > 0n).map((l) => l.contactId),
+  )
+
+  const accountIndexToId = new Map<number, string>()
+  const accountEntries = accounts
+    .filter((a) => !currentAccountId || a.id !== currentAccountId)
+    .map((a, i) => {
+      const idx = i + 1
+      accountIndexToId.set(idx, a.id)
+      return { id: idx, name: a.name, type: a.type, asset: a.asset }
+    })
+
+  const loanIndexToId = new Map<number, string>()
+  const loanEntries = openLoans
+    .filter((l) => l.remaining > 0n)
+    .map((l, i) => {
+      const idx = i + 1
+      loanIndexToId.set(idx, l.id)
+      return {
+        id: idx,
+        contact: l.contactName,
+        direction: l.direction,
+        asset: l.asset,
+        remaining: toTypedAmount(l.remaining, l.scale),
+        ...(l.note ? { note: l.note } : {}),
+        ...(matchedContactIds.has(l.contactId) ? { matchedInMessage: true } : {}),
+      }
+    })
+
+  // Prioritize matched contacts, then contacts with open loans, then others; NEVER include phone numbers.
+  const rankedContacts = [
+    ...matchedContacts,
+    ...contacts.filter((c) => !matchedContactIds.has(c.id) && openLoanContactIds.has(c.id)),
+    ...contacts.filter((c) => !matchedContactIds.has(c.id) && !openLoanContactIds.has(c.id)),
+  ].slice(0, MAX_PROMPT_CONTACTS)
+
+  const contactIndexToId = new Map<number, string>()
+  const contactEntries = rankedContacts.map((c, i) => {
+    const idx = i + 1
+    contactIndexToId.set(idx, c.id)
+    return {
+      id: idx,
+      name: c.name,
+      ...(matchedContactIds.has(c.id) ? { matchedInMessage: true } : {}),
+    }
+  })
+
+  const receivableIndexToId = new Map<number, string>()
+  const receivableEntries = receivables
+    .filter((r) => r.remaining > 0n)
+    .map((r, i) => {
+      const idx = i + 1
+      receivableIndexToId.set(idx, r.id)
+      return {
+        id: idx,
+        title: r.title,
+        ...(r.payerName ? { payer: r.payerName } : {}),
+        asset: r.asset,
+        remaining: toTypedAmount(r.remaining, r.scale),
+        ...(r.contactId && matchedContactIds.has(r.contactId) ? { matchedInMessage: true } : {}),
+      }
+    })
+
+  const recurringIndexToId = new Map<number, string>()
+  const recurringKindById = new Map<string, 'expense' | 'income'>()
+  const recurringEntries = recurringRules.map((r, i) => {
+    const idx = i + 1
+    recurringIndexToId.set(idx, r.id)
+    recurringKindById.set(r.id, r.kind)
+    return {
+      id: idx,
+      kind: r.kind,
+      name: r.note,
+      asset: r.asset,
+      amount: toTypedAmount(r.amount, r.scale),
+      nextDueDate: r.nextDueDate,
+    }
+  })
 
   const hints = [...rules]
     .filter((r) => expense.labelById.has(r.categoryId) || income.labelById.has(r.categoryId))
@@ -729,13 +971,20 @@ export function smsParsePrompt({
     'You are Spendy, a personal finance app used in Bangladesh.',
     'Extract structured transaction data from a single bank, card, MFS (bKash, Nagad, Rocket, Upay), or crypto-card (e.g. RedotPay) SMS or app push notification.',
     'Ignore OTPs, verification codes, promotional offers, failed/declined alerts, and balance-only inquiries by returning {"isTransactional":false}.',
+    'Note: known contact phone numbers have already been replaced with "[Contact: <Name>]" in the message text.',
     'For real transactions:',
-    '- Classify kind: "expense" (payment, purchase, send money, mobile recharge, bill pay), "income" (salary, received money, refund, cashback, interest), or "transfer" (ATM withdrawal, cash out to cash, add money from bank/card, inter-account bank/card transfer).',
-    '- When kind is "transfer", set transferDirection to "out" (leaving this account) or "in" (entering this account); otherwise null.',
+    '- Classify kind as ONE of:',
+    '  * "transfer": ATM withdrawal, cash out to cash, add money from bank/card/wallet, recharge transit card (Rapid Pass/MRT), or transfer between the user’s own accounts (use otherAccounts to pick peerAccountId). Set transferDirection to "out" (leaving this account) or "in" (entering this account).',
+    '  * "loan_repayment": Money received from or sent to a contact who matches an open loan in openLoans (especially when "[Contact: <Name>]" or the contact’s name appears with matching direction: "lent" loan expects incoming money, "borrowed" loan expects outgoing money). Set loanId from openLoans.',
+    '  * "loan": Money sent to ("lent") or received from ("borrowed") a known contact in contacts when it looks like a personal transfer/lending with NO matching open loan. Set contactId and loanDirection ("lent" | "borrowed"). Only pick "loan" when clearly matching a known contact — unknown recipients stay "expense"/"income".',
+    '  * "receivable_receipt": Incoming money that matches an expected entry in receivables (by payer/contact/title and currency/amount). Set receivableId from receivables.',
+    '  * "expense": Merchant payment, purchase, unknown send money, mobile recharge, utility bill pay, subscription. Set categoryId from expenseCategories, and if it clearly matches an active rule in recurringRules (same kind/currency and matching bill/merchant/amount), also set recurringRuleId.',
+    '  * "income": Salary, refund, cashback, interest, or incoming payment from someone not matching a loan/receivable. Set categoryId from incomeCategories, and if it matches recurringRules, also set recurringRuleId.',
+    '- Set unused link fields (transferDirection, peerAccountId, loanId, contactId, loanDirection, receivableId, recurringRuleId, categoryId) to null.',
     '- Extract amount as a plain positive decimal string (excluding any fee if listed separately) and fee as a plain decimal string ("0" if none).',
     '- Set currency to "BDT" or "USD" (treat USDT/USDC deductions on USD cards as "USD", defaulting to accountAsset if unclear).',
     'Then follow these 3 steps in order in your JSON:',
-    '1. "reasoning" (1 short sentence): First identify what the merchant/place actually is (coffee shop/cafe, restaurant/fast food, supermarket, pharmacy, retail/clothing, ride-hailing, subscription, transfer, bill/recharge) using your knowledge of Bangladesh and global brands and the message text, and note the exact timestamp and which meal period it falls in if it is a restaurant.',
+    '1. "reasoning" (1 short sentence): First identify whether this matches an own-account transfer, an open loan repayment, a new loan with a contact, an expected receivable, a recurring bill, or a regular merchant/income entry (using your knowledge of Bangladesh and global brands and the message time for meals).',
     '2. "title" (2-4 words, natural sentence case; capitalize first word and proper nouns/acronyms; lowercase connectors like at, from, and, for, to):',
     '   - Preserve exact merchant spelling (e.g. "Chillox", not "Chillax"), use well-known local short names/acronyms (e.g. "BEST FRIED CHICKEN" -> "BFC", "TABAQ COFFEE" -> "Tabaq", "STAR KABAB & RESTAURANT" -> "Star Kabab"), and NEVER copy raw ALL-CAPS POS/bank text, area/city/country names, legal/POS suffixes (POS, TXN, LTD, LIMITED, PVT, RESTAURANT, COFFEE, truncated codes like "(BF"), card/account numbers, dates, times, TrxID, or balances.',
     '   - Coffee shops / cafes (e.g. Tabaq Coffee, North End, Gloria Jean\'s, any Coffee/Cafe): ALWAYS "Coffee at <Short Place>" (never "Snacks").',
@@ -745,9 +994,9 @@ export function smsParsePrompt({
     '   - Retail / clothing stores: "Shopping from <Short Store>".',
     '   - Digital / recurring subscriptions: "<Service> Subscription".',
     '   - Ride-hailing: "<Service> ride".',
-    '   - Transfers, bills, recharges, income: concise plain purpose (e.g. "Bank transfer", "bKash cash out", "GP recharge", "DESCO bill", "Salary", "Cashback").',
-    '3. "categoryId": Using your reasoning, the title you just wrote, the message details, and pastUserPreferences, pick the best categoryId from expenseCategories (for "expense") or incomeCategories (for "income"), preferring specific subcategories when clear (e.g. restaurants/fast food/cafes -> Restaurants, supermarkets -> Groceries). For "transfer", set categoryId to null.',
-    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer","transferDirection":"out"|"in"|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","reasoning":"...","title":"...","categoryId":number|null}.',
+    '   - Transfers, loans, bills, recharges, income: concise plain purpose (e.g. "Bank transfer", "bKash cash out", "Repayment from Rahim", "Lent to Karim", "GP recharge", "DESCO bill", "Salary", "Cashback").',
+    '3. "categoryId" / link IDs: Pick the best IDs strictly from the provided lists (categoryId only for "expense" or "income", preferring specific subcategories when clear).',
+    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer"|"loan_repayment"|"loan"|"receivable_receipt","transferDirection":"out"|"in"|null,"peerAccountId":number|null,"loanId":number|null,"contactId":number|null,"loanDirection":"lent"|"borrowed"|null,"receivableId":number|null,"recurringRuleId":number|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","reasoning":"...","title":"...","categoryId":number|null}.',
   ].join('\n')
 
   const user = JSON.stringify({
@@ -755,9 +1004,14 @@ export function smsParsePrompt({
     sender: sender.trim(),
     accountName: accountName.trim(),
     accountAsset,
-    sms: body.trim().replace(/\s+/g, ' '),
+    sms: redactedBody.trim().replace(/\s+/g, ' '),
     expenseCategories: expense.entries,
     incomeCategories: income.entries,
+    ...(accountEntries.length > 0 ? { otherAccounts: accountEntries } : {}),
+    ...(loanEntries.length > 0 ? { openLoans: loanEntries } : {}),
+    ...(contactEntries.length > 0 ? { contacts: contactEntries } : {}),
+    ...(receivableEntries.length > 0 ? { receivables: receivableEntries } : {}),
+    ...(recurringEntries.length > 0 ? { recurringRules: recurringEntries } : {}),
     ...(hints.length > 0 ? { pastUserPreferences: hints } : {}),
   })
 
@@ -766,7 +1020,28 @@ export function smsParsePrompt({
     user,
     expenseIndexToId: expense.indexToId,
     incomeIndexToId: income.indexToId,
+    accountIndexToId,
+    loanIndexToId,
+    contactIndexToId,
+    receivableIndexToId,
+    recurringIndexToId,
+    recurringKindById,
   }
+}
+
+function resolveIndex(value: unknown, map: ReadonlyMap<number, string> | undefined): string | null {
+  if (!map || value === null || value === undefined) return null
+  const idx = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
+  return Number.isInteger(idx) ? (map.get(idx) ?? null) : null
+}
+
+export type SmsAiOutputMaps = {
+  accountIndexToId?: ReadonlyMap<number, string>
+  loanIndexToId?: ReadonlyMap<number, string>
+  contactIndexToId?: ReadonlyMap<number, string>
+  receivableIndexToId?: ReadonlyMap<number, string>
+  recurringIndexToId?: ReadonlyMap<number, string>
+  recurringKindById?: ReadonlyMap<string, 'expense' | 'income'>
 }
 
 /**
@@ -778,6 +1053,7 @@ export function parseSmsAiOutput(
   expenseIndexToId: ReadonlyMap<number, string>,
   incomeIndexToId: ReadonlyMap<number, string>,
   defaultAsset: FiatCurrency,
+  extraMaps?: SmsAiOutputMaps,
 ): ParsedSmsTransaction | null {
   const trimmed = text
     .trim()
@@ -801,10 +1077,10 @@ export function parseSmsAiOutput(
   if (obj.isTransactional !== true) return null
 
   const kindRaw = obj.kind
-  if (typeof kindRaw !== 'string' || !(ACTIVITY_KINDS as readonly string[]).includes(kindRaw)) {
+  if (typeof kindRaw !== 'string' || !(SMS_IMPORT_KINDS as readonly string[]).includes(kindRaw)) {
     return null
   }
-  const kind = kindRaw as ActivityKind
+  const kind = kindRaw as SmsImportKind
 
   const currencyRaw = obj.currency
   const asset: FiatCurrency =
@@ -830,28 +1106,45 @@ export function parseSmsAiOutput(
   const fee = feeParsed && feeParsed > 0n ? feeParsed : 0n
 
   let transferDirection: SmsTransferDirection | null = null
+  let peerAccountId: string | null = null
   if (kind === 'transfer') {
     transferDirection = obj.transferDirection === 'in' ? 'in' : 'out'
+    peerAccountId = resolveIndex(obj.peerAccountId, extraMaps?.accountIndexToId)
+  }
+
+  const loanId =
+    kind === 'loan_repayment' ? resolveIndex(obj.loanId, extraMaps?.loanIndexToId) : null
+
+  const contactId =
+    kind === 'loan' ? resolveIndex(obj.contactId, extraMaps?.contactIndexToId) : null
+  const loanDirection: LoanDirection | null =
+    kind === 'loan' && (obj.loanDirection === 'lent' || obj.loanDirection === 'borrowed')
+      ? obj.loanDirection
+      : null
+
+  const receivableId =
+    kind === 'receivable_receipt'
+      ? resolveIndex(obj.receivableId, extraMaps?.receivableIndexToId)
+      : null
+
+  let categoryId: string | null = null
+  let recurringRuleId: string | null = null
+  if (kind === 'expense' || kind === 'income') {
+    const map = kind === 'expense' ? expenseIndexToId : incomeIndexToId
+    categoryId = resolveIndex(obj.categoryId, map)
+    const candidateRuleId = resolveIndex(obj.recurringRuleId, extraMaps?.recurringIndexToId)
+    if (candidateRuleId) {
+      const ruleKind = extraMaps?.recurringKindById?.get(candidateRuleId)
+      if (!ruleKind || ruleKind === kind) {
+        recurringRuleId = candidateRuleId
+      }
+    }
   }
 
   const title =
     typeof obj.title === 'string' && obj.title.trim().length > 0
       ? obj.title.trim().replace(/\s+/g, ' ').slice(0, MAX_SMS_TITLE_LENGTH)
       : 'SMS Transaction'
-
-  let categoryId: string | null = null
-  if (kind !== 'transfer' && obj.categoryId !== null && obj.categoryId !== undefined) {
-    const idx =
-      typeof obj.categoryId === 'number'
-        ? obj.categoryId
-        : typeof obj.categoryId === 'string'
-          ? Number(obj.categoryId)
-          : NaN
-    if (Number.isInteger(idx)) {
-      const map = kind === 'expense' ? expenseIndexToId : incomeIndexToId
-      categoryId = map.get(idx) ?? null
-    }
-  }
 
   return {
     isTransactional: true,
@@ -862,5 +1155,103 @@ export function parseSmsAiOutput(
     asset,
     title,
     categoryId,
+    ...(peerAccountId ? { peerAccountId } : {}),
+    ...(loanId ? { loanId } : {}),
+    ...(contactId ? { contactId } : {}),
+    ...(loanDirection ? { loanDirection } : {}),
+    ...(receivableId ? { receivableId } : {}),
+    ...(recurringRuleId ? { recurringRuleId } : {}),
   }
+}
+
+export type PendingTransferCandidate = {
+  id: string
+  accountId: string | null
+  peerAccountId: string | null
+  transferDirection: SmsTransferDirection | null
+  amount: bigint | null
+  asset: string | null
+  receivedAt: string
+}
+
+export type ConfirmedTransferCandidate = {
+  fromAccountId: string
+  toAccountId: string
+  amount?: bigint
+  asset: string
+  occurredAt: string
+}
+
+export type DuplicateTransferResult =
+  { duplicate: false } | { duplicate: true; enrichPendingId?: string; enrichPeerAccountId?: string }
+
+/**
+ * Detects two-sided transfer alerts (e.g. City Bank debit + bKash Add Money) within
+ * `windowMs` (±15 min default) so transfers are never double-logged.
+ */
+export function findDuplicateTransferMatch({
+  accountId,
+  peerAccountId,
+  transferDirection,
+  amount,
+  asset,
+  receivedAtMs,
+  pendingTransfers,
+  confirmedTransfers,
+  windowMs = TRANSFER_DEDUPE_WINDOW_MS,
+}: {
+  accountId: string
+  peerAccountId: string | null
+  transferDirection: SmsTransferDirection | null
+  amount: bigint
+  asset: FiatCurrency
+  receivedAtMs: number
+  pendingTransfers: readonly PendingTransferCandidate[]
+  confirmedTransfers: readonly ConfirmedTransferCandidate[]
+  windowMs?: number
+}): DuplicateTransferResult {
+  if (!transferDirection || amount <= 0n) return { duplicate: false }
+
+  for (const confirmed of confirmedTransfers) {
+    if (confirmed.asset !== asset || confirmed.amount !== amount) continue
+    const occurredMs = Date.parse(confirmed.occurredAt)
+    if (Number.isNaN(occurredMs) || Math.abs(receivedAtMs - occurredMs) > windowMs) continue
+    const matchesOut =
+      transferDirection === 'out' &&
+      confirmed.fromAccountId === accountId &&
+      (!peerAccountId || confirmed.toAccountId === peerAccountId)
+    const matchesIn =
+      transferDirection === 'in' &&
+      confirmed.toAccountId === accountId &&
+      (!peerAccountId || confirmed.fromAccountId === peerAccountId)
+    if (matchesOut || matchesIn) {
+      return { duplicate: true }
+    }
+  }
+
+  for (const pending of pendingTransfers) {
+    if (!pending.accountId || pending.accountId === accountId) continue
+    if (!pending.transferDirection || pending.transferDirection === transferDirection) continue
+    if (pending.asset !== asset || pending.amount !== amount) continue
+    const pendingMs = Date.parse(pending.receivedAt)
+    if (Number.isNaN(pendingMs) || Math.abs(receivedAtMs - pendingMs) > windowMs) continue
+
+    const compatiblePeer =
+      pending.peerAccountId === accountId ||
+      peerAccountId === pending.accountId ||
+      pending.peerAccountId === null ||
+      peerAccountId === null
+    if (!compatiblePeer) continue
+
+    if (pending.peerAccountId === null) {
+      return {
+        duplicate: true,
+        enrichPendingId: pending.id,
+        enrichPeerAccountId: accountId,
+      }
+    }
+    return { duplicate: true }
+  }
+
+  return { duplicate: false }
 }
