@@ -843,6 +843,8 @@ export function useHomeScreen() {
         recent.refetch(),
         netWorth.refetch(),
         monthSummary.refetch(),
+        pendingSms.refetch(),
+        smsScanner.scanBackground(),
       ]).then(() => {
         setRefreshing(false)
         haptics.success()

@@ -1,22 +1,53 @@
 package com.spendy.app.sms
 
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class SpendyNotificationModule : Module() {
+  private fun hasNotificationAccess(context: Context): Boolean {
+    val enabled = Settings.Secure.getString(
+      context.contentResolver,
+      "enabled_notification_listeners",
+    ) ?: return false
+    return enabled.split(':').any { it.contains(context.packageName) }
+  }
+
+  private fun requestListenerRebindIfNeeded(context: Context): Boolean {
+    if (!hasNotificationAccess(context)) return false
+    if (!SpendyNotificationListenerService.isConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      try {
+        NotificationListenerService.requestRebind(
+          ComponentName(context, SpendyNotificationListenerService::class.java),
+        )
+      } catch (_: Exception) {
+        // Best-effort rebind; OEM battery settings may still require toggling access manually.
+      }
+    }
+    return SpendyNotificationListenerService.isConnected
+  }
+
   override fun definition() = ModuleDefinition {
     Name("SpendyNotification")
 
     AsyncFunction("hasPermission") {
       val context = appContext.reactContext ?: return@AsyncFunction false
-      val enabled = Settings.Secure.getString(
-        context.contentResolver,
-        "enabled_notification_listeners",
-      ) ?: return@AsyncFunction false
-      enabled.split(':').any { it.contains(context.packageName) }
+      hasNotificationAccess(context)
+    }
+
+    AsyncFunction("isListenerConnected") {
+      SpendyNotificationListenerService.isConnected
+    }
+
+    AsyncFunction("requestRebind") {
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      requestListenerRebindIfNeeded(context)
     }
 
     AsyncFunction("openPermissionSettings") {
@@ -31,6 +62,7 @@ class SpendyNotificationModule : Module() {
     AsyncFunction("setWatchedPackages") { packages: List<String> ->
       val context = appContext.reactContext ?: return@AsyncFunction Unit
       NotificationStore.setWatchedPackages(context, packages)
+      requestListenerRebindIfNeeded(context)
     }
 
     AsyncFunction("listInstalledApps") {
@@ -58,6 +90,7 @@ class SpendyNotificationModule : Module() {
 
     AsyncFunction("readQueuedNotifications") { sinceMs: Double, limit: Int ->
       val context = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any>>()
+      requestListenerRebindIfNeeded(context)
       NotificationStore.readSince(context, sinceMs.toLong(), limit)
     }
   }

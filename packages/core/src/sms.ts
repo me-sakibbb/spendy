@@ -12,6 +12,12 @@ import { ACTIVITY_KINDS, type ActivityKind } from './transactions'
  */
 
 export const SMS_OVERLAP_MS = 60_000
+export const SMS_HASH_QUERY_CHUNK_SIZE = 50
+export const SMS_INBOX_PAGE_SIZE = 500
+export const SMS_INBOX_MAX_PAGES = 20
+export const SMS_CLOCK_SKEW_MS = 5_000
+export const SMS_IDLE_WATERMARK_MARGIN_MS = 5 * 60_000
+export const SMS_IDLE_WATERMARK_STALE_MS = 6 * 60 * 60_000
 export const MAX_SMS_SENDER_LENGTH = 60
 export const MAX_SMS_BODY_LENGTH = 1000
 export const MAX_SMS_TITLE_LENGTH = 120
@@ -166,6 +172,105 @@ export function notificationDedupeInput(
   body: string,
 ): string {
   return `notif|${normalizePackageName(packageName)}|${Math.trunc(postedAtMs)}|${body.trim().replace(/\s+/g, ' ')}`
+}
+
+/**
+ * Deduplicates non-empty SMS/notification hashes (preserving order) and splits them into
+ * bounded chunks so PostgREST `.in()` GET queries never exceed URL length limits.
+ */
+export function chunkSmsHashes(
+  hashes: readonly string[],
+  chunkSize = SMS_HASH_QUERY_CHUNK_SIZE,
+): string[][] {
+  const size = Math.max(1, Math.trunc(chunkSize))
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const raw of hashes) {
+    if (!raw || seen.has(raw)) continue
+    seen.add(raw)
+    unique.push(raw)
+  }
+  const chunks: string[][] = []
+  for (let i = 0; i < unique.length; i += size) {
+    chunks.push(unique.slice(i, i + size))
+  }
+  return chunks
+}
+
+/**
+ * Computes the lower-bound timestamp (epoch ms) to scan for one sender, respecting both its
+ * setup creation time (with small clock skew margin) and its advancing watermark overlap.
+ */
+export function senderScanSinceMs(source: { createdAt: string; watermarkMs: number }): number {
+  const parsedCreated = Date.parse(source.createdAt)
+  const createdMs = Number.isFinite(parsedCreated)
+    ? Math.min(parsedCreated, source.watermarkMs) - SMS_CLOCK_SKEW_MS
+    : source.watermarkMs - SMS_CLOCK_SKEW_MS
+  return Math.max(createdMs, source.watermarkMs - SMS_OVERLAP_MS)
+}
+
+/**
+ * Computes a safe catch-up watermark for an idle sender so its old watermark doesn't force
+ * full inbox scans forever. Returns `null` when no advance is needed.
+ */
+export function computeIdleSenderCatchupMs(input: {
+  currentWatermarkMs: number
+  scanStartedAtMs: number
+  reachedInboxEnd: boolean
+  lastScannedSmsDateMs: number | null
+  minSinceMs: number
+}): number | null {
+  if (input.reachedInboxEnd) {
+    const target = input.scanStartedAtMs - SMS_IDLE_WATERMARK_MARGIN_MS
+    return target - input.currentWatermarkMs > SMS_IDLE_WATERMARK_STALE_MS ? target : null
+  }
+  if (input.lastScannedSmsDateMs !== null && input.lastScannedSmsDateMs > input.minSinceMs) {
+    const target = input.lastScannedSmsDateMs - SMS_OVERLAP_MS
+    return target > input.currentWatermarkMs ? target : null
+  }
+  return null
+}
+
+/**
+ * Reads an ascending-sorted SMS inbox across multiple pages so busy inboxes with >200
+ * non-matching messages (OTPs, carrier promos) never starve newer bank SMS.
+ */
+export async function readSmsInboxPaginated<T extends { id: string; date: number }>(
+  readPage: (sinceMs: number, limit: number) => Promise<T[]>,
+  sinceMs: number,
+  options?: { pageSize?: number; maxPages?: number },
+): Promise<{ messages: T[]; reachedEnd: boolean; lastDateMs: number | null }> {
+  const pageSize = Math.max(1, Math.trunc(options?.pageSize ?? SMS_INBOX_PAGE_SIZE))
+  const maxPages = Math.max(1, Math.trunc(options?.maxPages ?? SMS_INBOX_MAX_PAGES))
+  const messages: T[] = []
+  const seenIds = new Set<string>()
+  let cursorMs = sinceMs
+  let lastDateMs: number | null = null
+
+  for (let page = 0; page < maxPages; page++) {
+    const batch = await readPage(cursorMs, pageSize)
+    if (batch.length === 0) {
+      return { messages, reachedEnd: true, lastDateMs }
+    }
+
+    let maxDateInBatch = batch[0]!.date
+    for (const msg of batch) {
+      if (msg.date > maxDateInBatch) maxDateInBatch = msg.date
+      if (seenIds.has(msg.id)) continue
+      seenIds.add(msg.id)
+      messages.push(msg)
+    }
+
+    lastDateMs = lastDateMs === null ? maxDateInBatch : Math.max(lastDateMs, maxDateInBatch)
+
+    if (batch.length < pageSize) {
+      return { messages, reachedEnd: true, lastDateMs }
+    }
+
+    cursorMs = maxDateInBatch > cursorMs ? maxDateInBatch : maxDateInBatch + 1
+  }
+
+  return { messages, reachedEnd: false, lastDateMs }
 }
 
 const KNOWN_MFS_SENDERS: { pattern: RegExp; aliases: readonly string[] }[] = [

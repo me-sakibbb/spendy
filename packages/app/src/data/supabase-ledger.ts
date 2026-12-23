@@ -1,4 +1,5 @@
 import {
+  chunkSmsHashes,
   feePresetRuleSchema,
   monthDate,
   monthOfDate,
@@ -1211,13 +1212,20 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
     },
 
     async findExistingSmsHashes(hashes) {
-      if (hashes.length === 0) return []
-      const { data, error } = await supabase
-        .from('sms_imports')
-        .select('sms_hash')
-        .in('sms_hash', hashes)
-      if (error) throw error
-      return (data ?? []).map((r) => r.sms_hash)
+      const chunks = chunkSmsHashes(hashes)
+      if (chunks.length === 0) return []
+      const found: string[] = []
+      for (const chunk of chunks) {
+        const { data, error } = await supabase
+          .from('sms_imports')
+          .select('sms_hash')
+          .in('sms_hash', chunk)
+        if (error) throw error
+        for (const row of data ?? []) {
+          found.push(row.sms_hash)
+        }
+      }
+      return found
     },
 
     async insertSmsImports(drafts) {

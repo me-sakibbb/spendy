@@ -4,6 +4,8 @@ import * as Crypto from 'expo-crypto'
 
 type NativeSpendyNotificationModule = {
   hasPermission: () => Promise<boolean>
+  isListenerConnected?: () => Promise<boolean>
+  requestRebind?: () => Promise<boolean>
   openPermissionSettings: () => Promise<boolean>
   setWatchedPackages: (packages: string[]) => Promise<void>
   listInstalledApps: () => Promise<InstalledApp[]>
@@ -18,6 +20,14 @@ export const notificationReader: NotificationReader = {
   hasPermission: async () => {
     if (!nativeModule) return false
     return nativeModule.hasPermission()
+  },
+  isListenerConnected: async () => {
+    if (typeof nativeModule?.isListenerConnected !== 'function') return null
+    return nativeModule.isListenerConnected()
+  },
+  requestRebind: async () => {
+    if (typeof nativeModule?.requestRebind !== 'function') return false
+    return nativeModule.requestRebind()
   },
   openPermissionSettings: async () => {
     if (!nativeModule) return false

@@ -70,6 +70,8 @@ export type DeviceAppNotification = {
 export type NotificationReader = {
   isAvailable: boolean
   hasPermission: () => Promise<boolean>
+  isListenerConnected?: () => Promise<boolean | null>
+  requestRebind?: () => Promise<boolean>
   openPermissionSettings: () => Promise<boolean>
   setWatchedPackages: (packages: string[]) => Promise<void>
   listInstalledApps: () => Promise<InstalledApp[]>

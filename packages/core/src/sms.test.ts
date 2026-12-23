@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 
 import type { CategoryCandidate } from './categorize'
 import {
+  chunkSmsHashes,
+  computeIdleSenderCatchupMs,
   isLikelyOtpOrNonTransactional,
   normalizePackageName,
   normalizeSmsSender,
   notificationDedupeInput,
   parseSmsAiOutput,
   parseSmsRegex,
+  readSmsInboxPaginated,
+  senderScanSinceMs,
+  SMS_IDLE_WATERMARK_MARGIN_MS,
+  SMS_IDLE_WATERMARK_STALE_MS,
+  SMS_OVERLAP_MS,
   smsDedupeInput,
   smsParsePrompt,
   smsParseRequestSchema,
@@ -539,5 +546,159 @@ describe('App notification helpers & RedotPay parsing', () => {
       source: 'notification',
     })
     expect(JSON.parse(prompt.user).source).toBe('notification')
+  })
+})
+
+describe('SMS pagination, chunking & watermark catch-up helpers', () => {
+  it('deduplicates and chunks hashes safely for PostgREST .in() queries', () => {
+    expect(chunkSmsHashes([])).toEqual([])
+    expect(chunkSmsHashes(['a', '', 'b', 'a', 'c'], 2)).toEqual([['a', 'b'], ['c']])
+    expect(chunkSmsHashes(['a', 'b', 'c', 'd'], 2)).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ])
+
+    const many = Array.from({ length: 160 }, (_, i) => `hash-${i}`)
+    const chunks = chunkSmsHashes(many)
+    expect(chunks.map((c) => c.length)).toEqual([50, 50, 50, 10])
+    expect(chunks.flat()).toEqual(many)
+  })
+
+  it('computes per-sender lower bounds with clock skew and overlap', () => {
+    const createdAt = '2026-12-01T10:00:00.000Z'
+    const createdMs = Date.parse(createdAt)
+    expect(senderScanSinceMs({ createdAt, watermarkMs: createdMs })).toBe(createdMs - 5_000)
+
+    const advanced = createdMs + 2 * 60 * 60_000
+    expect(senderScanSinceMs({ createdAt, watermarkMs: advanced })).toBe(advanced - SMS_OVERLAP_MS)
+
+    const invalid = senderScanSinceMs({ createdAt: 'not-a-date', watermarkMs: advanced })
+    expect(invalid).toBe(advanced - 5_000)
+  })
+
+  it('computes idle sender catch-up watermarks safely', () => {
+    const now = 1_800_000_000_000
+    const staleWm = now - SMS_IDLE_WATERMARK_STALE_MS - SMS_IDLE_WATERMARK_MARGIN_MS - 1_000
+    expect(
+      computeIdleSenderCatchupMs({
+        currentWatermarkMs: staleWm,
+        scanStartedAtMs: now,
+        reachedInboxEnd: true,
+        lastScannedSmsDateMs: now - 10_000,
+        minSinceMs: staleWm,
+      }),
+    ).toBe(now - SMS_IDLE_WATERMARK_MARGIN_MS)
+
+    const recentWm = now - 60_000
+    expect(
+      computeIdleSenderCatchupMs({
+        currentWatermarkMs: recentWm,
+        scanStartedAtMs: now,
+        reachedInboxEnd: true,
+        lastScannedSmsDateMs: now - 10_000,
+        minSinceMs: recentWm,
+      }),
+    ).toBeNull()
+
+    const pageEnd = staleWm + 500_000
+    expect(
+      computeIdleSenderCatchupMs({
+        currentWatermarkMs: staleWm,
+        scanStartedAtMs: now,
+        reachedInboxEnd: false,
+        lastScannedSmsDateMs: pageEnd,
+        minSinceMs: staleWm,
+      }),
+    ).toBe(pageEnd - SMS_OVERLAP_MS)
+
+    expect(
+      computeIdleSenderCatchupMs({
+        currentWatermarkMs: staleWm,
+        scanStartedAtMs: now,
+        reachedInboxEnd: false,
+        lastScannedSmsDateMs: staleWm,
+        minSinceMs: staleWm,
+      }),
+    ).toBeNull()
+  })
+
+  it('reads ascending inbox pages past 500 items and deduplicates boundary timestamps', async () => {
+    const empty = await readSmsInboxPaginated(async () => [], 1000)
+    expect(empty).toEqual({ messages: [], reachedEnd: true, lastDateMs: null })
+
+    const partial = await readSmsInboxPaginated(
+      async () => [
+        { id: '1', date: 1000 },
+        { id: '2', date: 2000 },
+      ],
+      1000,
+      { pageSize: 5 },
+    )
+    expect(partial).toEqual({
+      messages: [
+        { id: '1', date: 1000 },
+        { id: '2', date: 2000 },
+      ],
+      reachedEnd: true,
+      lastDateMs: 2000,
+    })
+
+    // Multi-page inbox with overlapping boundary timestamp at 1002.
+    const inbox = [
+      { id: '1', date: 1000 },
+      { id: '2', date: 1001 },
+      { id: '3', date: 1002 },
+      { id: '4', date: 1002 },
+      { id: '5', date: 1003 },
+      { id: '6', date: 1004 },
+      { id: '7', date: 1005 },
+    ]
+    const seenCursors: number[] = []
+    const multi = await readSmsInboxPaginated(
+      async (since, limit) => {
+        seenCursors.push(since)
+        return inbox.filter((m) => m.date >= since).slice(0, limit)
+      },
+      1000,
+      { pageSize: 3, maxPages: 5 },
+    )
+    expect(seenCursors).toEqual([1000, 1002, 1003, 1005])
+    expect(multi.reachedEnd).toBe(true)
+    expect(multi.lastDateMs).toBe(1005)
+    expect(multi.messages.map((m) => m.id)).toEqual(['1', '2', '3', '4', '5', '6', '7'])
+
+    // Same-timestamp page advances cursor by +1ms to avoid infinite loops.
+    const sameTsCursors: number[] = []
+    const sameTs = await readSmsInboxPaginated(
+      async (since, limit) => {
+        sameTsCursors.push(since)
+        if (since === 5000) {
+          return [
+            { id: 'a', date: 5000 },
+            { id: 'b', date: 5000 },
+          ].slice(0, limit)
+        }
+        return []
+      },
+      5000,
+      { pageSize: 2, maxPages: 5 },
+    )
+    expect(sameTsCursors).toEqual([5000, 5001])
+    expect(sameTs.reachedEnd).toBe(true)
+    expect(sameTs.lastDateMs).toBe(5000)
+    expect(sameTs.messages.map((m) => m.id)).toEqual(['a', 'b'])
+
+    // Hitting maxPages returns reachedEnd: false.
+    const capped = await readSmsInboxPaginated(
+      async (since) => [
+        { id: `m-${since}`, date: since + 1 },
+        { id: `m-${since}-b`, date: since + 2 },
+      ],
+      1000,
+      { pageSize: 2, maxPages: 2 },
+    )
+    expect(capped.reachedEnd).toBe(false)
+    expect(capped.lastDateMs).toBe(1004)
+    expect(capped.messages).toHaveLength(4)
   })
 })

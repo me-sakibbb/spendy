@@ -87,6 +87,7 @@ export function SmsSettingsScreen() {
 
   const [hasPermission, setHasPermission] = useState<boolean | null>(null)
   const [hasNotifPermission, setHasNotifPermission] = useState<boolean | null>(null)
+  const [isListenerConnected, setIsListenerConnected] = useState<boolean | null>(null)
   const [recentSenders, setRecentSenders] = useState<string[]>([])
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([])
   const [bufferedNotifs, setBufferedNotifs] = useState<DeviceAppNotification[]>([])
@@ -132,6 +133,12 @@ export function SmsSettingsScreen() {
         .hasPermission()
         .then(setHasNotifPermission)
         .catch(() => {})
+      if (notificationReader.isListenerConnected) {
+        void notificationReader
+          .isListenerConnected()
+          .then(setIsListenerConnected)
+          .catch(() => {})
+      }
       void notificationReader
         .readQueuedNotifications(0, 20)
         .then((items) => setBufferedNotifs([...items].reverse()))
@@ -147,6 +154,20 @@ export function SmsSettingsScreen() {
     })
     return () => sub.remove()
   }, [notificationReader, scanner.lastSummary?.scannedAt])
+
+  const reconnectNotificationListener = async () => {
+    if (!notificationReader?.requestRebind) return
+    await notificationReader.requestRebind().catch(() => false)
+    if (notificationReader.isListenerConnected) {
+      const connected = await notificationReader.isListenerConnected().catch(() => null)
+      setIsListenerConnected(connected)
+      toast.show({
+        message: connected
+          ? 'Notification listener connected.'
+          : 'Rebind requested — toggle Spendy off & on in Notification access if it stays paused.',
+      })
+    }
+  }
 
   const requestSmsPermission = async () => {
     if (!smsReader) return
@@ -397,6 +418,10 @@ export function SmsSettingsScreen() {
             </Text>
           ) : null}
 
+          {scanner.lastError ? (
+            <Text className="text-destructive text-xs">Scan error: {scanner.lastError}</Text>
+          ) : null}
+
           {senders.length === 0 ? (
             <View className="bg-card border-border gap-2 rounded-lg border p-4">
               <Text className="font-medium">No senders added yet</Text>
@@ -515,6 +540,30 @@ export function SmsSettingsScreen() {
                   <Text className="text-link text-xs font-semibold">Open access</Text>
                 </Button>
               </View>
+              {hasNotifPermission === true && isListenerConnected === false ? (
+                <View className="bg-secondary/70 border-border gap-2 rounded-md border p-3">
+                  <Text className="text-muted-foreground text-xs leading-4">
+                    Android paused the background notification listener. Tap Reconnect or toggle
+                    Spendy off &amp; on in Notification access.
+                  </Text>
+                  <View className="flex-row gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => void reconnectNotificationListener()}
+                    >
+                      <Text>Reconnect</Text>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => void notificationReader.openPermissionSettings()}
+                    >
+                      <Text className="text-link text-xs font-semibold">Open access</Text>
+                    </Button>
+                  </View>
+                </View>
+              ) : null}
               {bufferedNotifs.length === 0 ? (
                 <Text className="text-muted-foreground text-xs leading-4">
                   No alerts buffered from watched apps yet. If you just enabled Notification access,
