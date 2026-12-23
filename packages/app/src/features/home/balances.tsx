@@ -4,7 +4,7 @@ import { PanResponder, Platform, Pressable, ScrollView, View } from 'react-nativ
 
 import { useHaptics } from '../../provider/services'
 import { SectionHeader } from './components'
-import type { HomeAccountBalance, LowCashAlertView } from './hooks'
+import type { HomeAccountBalance, LowBalanceAlertView } from './hooks'
 
 const CARD_WIDTH = 152
 const CARD_GAP = 10
@@ -18,20 +18,22 @@ type DragState = {
 
 type HomeBalancesProps = {
   accounts: HomeAccountBalance[] | null
-  lowCash: LowCashAlertView | null
+  lowBalanceAlerts: LowBalanceAlertView[]
   onOpenAccount: (id: string) => void
+  onTransfer: (fromAccountId: string | undefined, toAccountId: string) => void
   onOpenMoney: () => void
   onReorder: (fromIndex: number, toIndex: number) => void
 }
 
 /**
- * Low cash alert banner + horizontal strip of pinned account balances, shown above Quick Log
+ * Low balance alert banners + horizontal strip of pinned account balances, shown above Quick Log
  * on Home. Supports drag-to-reorder: drag horizontally on web, or long-press and drag on mobile.
  */
 export function HomeBalances({
   accounts,
-  lowCash,
+  lowBalanceAlerts,
   onOpenAccount,
+  onTransfer,
   onOpenMoney,
   onReorder,
 }: HomeBalancesProps) {
@@ -123,30 +125,50 @@ export function HomeBalances({
   )
 
   const hasAccounts = Boolean(accounts && accounts.length > 0)
-  if (!lowCash && !hasAccounts) return null
+  if (lowBalanceAlerts.length === 0 && !hasAccounts) return null
 
   return (
     <View className="gap-3">
-      {lowCash ? (
-        <Pressable
-          onPress={lowCash.accountId ? () => onOpenAccount(lowCash.accountId!) : onOpenMoney}
-          accessibilityRole="button"
-          accessibilityLabel={`Running low on cash. ${lowCash.subtitle}`}
-          className="flex-row items-center gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-3 active:opacity-80"
-        >
-          <View className="h-9 w-9 items-center justify-center rounded-lg bg-amber-500/20">
-            <Icon name="alert-circle" size={18} color="#F59E0B" />
-          </View>
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text className="text-sm font-semibold text-amber-600 dark:text-amber-400">
-              Running low on cash
-            </Text>
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {lowCash.subtitle}
-            </Text>
-          </View>
-          <Icon name="chevron-right" size={16} className="text-muted-foreground" />
-        </Pressable>
+      {lowBalanceAlerts.length > 0 ? (
+        <View className="gap-2">
+          {lowBalanceAlerts.map((alert) => (
+            <View
+              key={alert.accountId}
+              className="gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5"
+            >
+              <Pressable
+                onPress={() => onOpenAccount(alert.accountId)}
+                accessibilityRole="button"
+                accessibilityLabel={`${alert.title}. ${alert.subtitle}`}
+                className="flex-row items-center gap-3 active:opacity-80"
+              >
+                <View className="h-9 w-9 items-center justify-center rounded-lg bg-amber-500/20">
+                  <Icon name="alert-circle" size={18} color="#F59E0B" />
+                </View>
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+                    {alert.title}
+                  </Text>
+                  <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                    {alert.subtitle}
+                  </Text>
+                </View>
+                <Icon name="chevron-right" size={16} className="text-muted-foreground" />
+              </Pressable>
+              <Pressable
+                onPress={() => onTransfer(alert.action.fromAccountId, alert.action.toAccountId)}
+                accessibilityRole="button"
+                accessibilityLabel={alert.action.label}
+                className="flex-row items-center justify-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-2 active:opacity-75"
+              >
+                <Icon name="arrow-left-right" size={14} color="#F59E0B" />
+                <Text className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  {alert.action.label}
+                </Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
       ) : null}
 
       {hasAccounts && accounts ? (

@@ -11,6 +11,12 @@ export const ROUTES = {
   recurringEdit: (id: string) => `/recurring/${id}/edit`,
   add: '/add',
   addWithCategory: (categoryId: string) => `/add?category=${encodeURIComponent(categoryId)}`,
+  addTransfer: (params?: { fromAccountId?: string; toAccountId?: string }) => {
+    const query = new URLSearchParams({ mode: 'transfer' })
+    if (params?.fromAccountId) query.set('from', params.fromAccountId)
+    if (params?.toAccountId) query.set('to', params.toAccountId)
+    return `/add?${query.toString()}`
+  },
   budgets: '/budgets',
   /** Reports (F23-F26) live in the Budgets tab, behind its Budgets | Reports switch. */
   reports: '/budgets?view=reports',

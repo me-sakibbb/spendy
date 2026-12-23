@@ -30,6 +30,19 @@ export function useTransfer(groupId: string | null | undefined) {
   })
 }
 
+/** Recent completed transfer pairs (out -> in), for low-balance top-up suggestions. */
+export function useTransferPairs() {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.transferPairs(userId),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+    queryFn: () => ledger.listTransferPairs(500),
+  })
+}
+
 /**
  * Deletes a whole transfer (out, in and fee legs) with an Undo toast (F16). Its rows leave
  * every loaded list right away; Undo restores exactly the legs that were deleted.

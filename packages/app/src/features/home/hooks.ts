@@ -1,4 +1,5 @@
 import {
+  computeLowBalanceAlerts,
   convertMinor,
   FIAT_CURRENCIES,
   formatMonthLabel,
@@ -56,6 +57,7 @@ import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
 import { quickCategories, useQuickAddDefaults, useTransactionList } from '../transactions/hooks'
+import { useTransferPairs } from '../transfers/hooks'
 
 /** Shown in place of every amount while amounts are hidden. */
 export const HIDDEN_AMOUNT = '৳ ••••'
@@ -606,10 +608,15 @@ export type HomeAccountBalance = {
   balanceLabel: string
 }
 
-export type LowCashAlertView = {
-  /** Single cash account id if only one exists, otherwise null (opens Money). */
-  accountId: string | null
+export type LowBalanceAlertView = {
+  accountId: string
+  title: string
   subtitle: string
+  action: {
+    label: string
+    fromAccountId?: string
+    toAccountId: string
+  }
 }
 
 /** Everything Home shows, composed from the section hooks above. */
@@ -631,6 +638,7 @@ export function useHomeScreen() {
   const recent = useRecentActivity()
   const netWorth = useNetWorth()
   const rates = useRates().data
+  const transferPairs = useTransferPairs()
   const monthSummary = useMonthSummaryTile()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -710,32 +718,46 @@ export function useHomeScreen() {
       }))
   }, [netWorth.data, hidden])
 
-  const lowCashAlert = useMemo((): LowCashAlertView | null => {
-    if (!netWorth.data) return null
-    const threshold = BigInt(profile?.low_cash_threshold_base ?? 50_000)
-    if (threshold <= 0n) return null
-
-    const cashAccounts = netWorth.data.active.filter((a) => a.type === 'cash')
-    if (cashAccounts.length === 0) return null
-
-    let totalBase = 0n
-    for (const acc of cashAccounts) {
+  const lowBalanceAlerts = useMemo((): LowBalanceAlertView[] => {
+    if (!netWorth.data) return []
+    const inputs = netWorth.data.active.map((acc) => {
+      let balanceBase: bigint | null = null
       if (acc.asset === 'BDT') {
-        totalBase += acc.balance
+        balanceBase = acc.balance
       } else if (acc.asset === 'USD' && rates?.usdBdt) {
-        totalBase += convertMinor(acc.balance, acc.scale, rates.usdBdt, FIAT_CURRENCIES.BDT.scale)
+        balanceBase = convertMinor(acc.balance, acc.scale, rates.usdBdt, FIAT_CURRENCIES.BDT.scale)
       }
-    }
-
-    if (totalBase >= threshold) return null
-
-    return {
-      accountId: cashAccounts.length === 1 ? (cashAccounts[0]?.id ?? null) : null,
+      return {
+        id: acc.id,
+        name: acc.name,
+        type: acc.type,
+        asset: acc.asset,
+        scale: acc.scale,
+        balance: acc.balance,
+        balanceBase,
+        lowBalanceThresholdBase: acc.lowBalanceThresholdBase,
+        isLiquid: acc.isLiquid,
+        archived: acc.archived,
+      }
+    })
+    return computeLowBalanceAlerts({
+      accounts: inputs,
+      transferPairs: transferPairs.data ?? [],
+    }).map((alert) => ({
+      accountId: alert.accountId,
+      title: `Running low on ${alert.accountName}`,
       subtitle: hidden
-        ? `Cash balance is below ${formatBdtWhole(threshold)}`
-        : `${formatBdt(totalBase)} left in Cash (below ${formatBdtWhole(threshold)})`,
-    }
-  }, [netWorth.data, profile?.low_cash_threshold_base, rates?.usdBdt, hidden])
+        ? `Balance is below ${formatBdtWhole(alert.thresholdBase)}`
+        : `${formatBdt(alert.balanceBase)} left · below ${formatBdtWhole(alert.thresholdBase)}`,
+      action: alert.suggestion
+        ? {
+            label: alert.suggestion.actionLabel,
+            fromAccountId: alert.suggestion.fromAccountId,
+            toAccountId: alert.accountId,
+          }
+        : { label: 'Transfer', toAccountId: alert.accountId },
+    }))
+  }, [netWorth.data, rates?.usdBdt, transferPairs.data, hidden])
 
   const smsScanner = useSmsScanner()
   const pendingSms = usePendingSmsImports()
@@ -762,7 +784,11 @@ export function useHomeScreen() {
     retryHero: () => void safe.refetch(),
 
     homeBalances,
-    lowCashAlert,
+    lowBalanceAlerts,
+    openTransfer: (fromAccountId: string | undefined, toAccountId: string) => {
+      haptics.tap()
+      router.push(ROUTES.addTransfer({ fromAccountId, toAccountId }))
+    },
     reorderHomeBalances: (fromIndex: number, toIndex: number) => {
       if (!netWorth.data) return
       reorderHome.reorder(netWorth.data.active, fromIndex, toIndex)
@@ -842,6 +868,7 @@ export function useHomeScreen() {
         watchlist.refetch(),
         recent.refetch(),
         netWorth.refetch(),
+        transferPairs.refetch(),
         monthSummary.refetch(),
         pendingSms.refetch(),
         smsScanner.scanBackground(),

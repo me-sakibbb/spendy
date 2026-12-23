@@ -23,6 +23,7 @@ import {
   type SmsParseMethod,
   type SmsTransferDirection,
   type TransactionKind,
+  type TransferPairEntry,
 } from '@spendy/core'
 import type { SpendyClient } from '@spendy/supabase'
 
@@ -582,6 +583,57 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           asset: row.asset,
           kind: row.kind,
           occurredAt: row.occurred_at,
+        })
+      }
+      return out
+    },
+
+    async listTransferPairs(limit = 500) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('group_id, kind, account_id, asset, occurred_at')
+        .in('kind', ['transfer_out', 'transfer_in'])
+        .is('deleted_at', null)
+        .not('group_id', 'is', null)
+        .order('occurred_at', { ascending: false })
+        .limit(limit * 2)
+      if (error) throw error
+
+      const byGroup = new Map<
+        string,
+        {
+          out?: { accountId: string; asset: string; occurredAt: string }
+          in?: { accountId: string; asset: string; occurredAt: string }
+        }
+      >()
+      for (const row of data) {
+        if (!row.group_id) continue
+        const pair = byGroup.get(row.group_id) ?? {}
+        if (row.kind === 'transfer_out') {
+          pair.out = {
+            accountId: row.account_id,
+            asset: row.asset,
+            occurredAt: row.occurred_at,
+          }
+        } else if (row.kind === 'transfer_in') {
+          pair.in = {
+            accountId: row.account_id,
+            asset: row.asset,
+            occurredAt: row.occurred_at,
+          }
+        }
+        byGroup.set(row.group_id, pair)
+      }
+
+      const out: TransferPairEntry[] = []
+      for (const pair of byGroup.values()) {
+        if (!pair.out || !pair.in) continue
+        out.push({
+          fromAccountId: pair.out.accountId,
+          fromAsset: pair.out.asset,
+          toAccountId: pair.in.accountId,
+          toAsset: pair.in.asset,
+          occurredAt: pair.out.occurredAt,
         })
       }
       return out

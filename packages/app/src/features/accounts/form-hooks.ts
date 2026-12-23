@@ -11,6 +11,7 @@ import {
   nextAccountName,
   parseAmount,
   reconcileSchema,
+  toTypedAmount,
   type AccountEditValues,
   type AccountFormValues,
   type AccountType,
@@ -288,6 +289,10 @@ export function useEditAccount(account: Account) {
     includeInNetWorth: account.includeInNetWorth,
     showOnHome: account.showOnHome,
     isLiquid: account.isLiquid,
+    lowBalanceThreshold:
+      account.lowBalanceThresholdBase > 0n
+        ? toTypedAmount(account.lowBalanceThresholdBase, FIAT_CURRENCIES.BDT.scale)
+        : '0',
   })
 
   const compatibleAll = useMemo(
@@ -318,6 +323,12 @@ export function useEditAccount(account: Account) {
 
   const save = useMutation({
     mutationFn: async (values: AccountEditValues) => {
+      const rawThreshold = values.lowBalanceThreshold.trim()
+      const thresholdBase =
+        rawThreshold === '' ? 0n : parseAmount(rawThreshold, FIAT_CURRENCIES.BDT.scale)
+      if (thresholdBase === null || thresholdBase < 0n) {
+        throw new Error('Enter a valid BDT amount (or 0 to turn off)')
+      }
       const { error } = await supabase
         .from('accounts')
         .update({
@@ -328,6 +339,7 @@ export function useEditAccount(account: Account) {
           include_in_net_worth: values.includeInNetWorth,
           show_on_home: values.showOnHome,
           is_liquid: values.isLiquid,
+          low_balance_threshold_base: Number(thresholdBase),
           updated_at: new Date().toISOString(),
         })
         .eq('id', account.id)

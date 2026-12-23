@@ -1,7 +1,10 @@
 import {
+  BASE_CURRENCY,
   DISPLAY_CURRENCIES,
   EXPORT_RANGE_LABELS,
   EXPORT_RANGES,
+  FIAT_CURRENCIES,
+  formatMoney,
   initials,
   THEMES,
   type ExportRange,
@@ -25,7 +28,7 @@ import {
   Text,
 } from '@spendy/ui'
 import { useState } from 'react'
-import { Platform, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
@@ -35,7 +38,7 @@ import { useSession } from '../auth/session'
 import { useIsAdmin, useProfile } from '../profile/hooks'
 import {
   useEditDisplayName,
-  useEditLowCashThreshold,
+  useEditLowBalanceAlerts,
   useExportTransactionsCsv,
   usePreferenceSettings,
   useResetUserData,
@@ -75,7 +78,7 @@ export function SettingsScreen() {
   const { signOut, isPending: isSigningOut } = useSignOut()
   const { reset, isPending: isResetting } = useResetUserData()
   const editName = useEditDisplayName()
-  const lowCash = useEditLowCashThreshold()
+  const lowAlerts = useEditLowBalanceAlerts()
   const prefs = usePreferenceSettings()
   const csvExport = useExportTransactionsCsv()
 
@@ -127,11 +130,11 @@ export function SettingsScreen() {
           onPress={() => setCurrencyOpen(true)}
         />
         <ListRow
-          title="Low cash alert"
-          subtitle={lowCash.subtitle}
+          title="Low balance alerts"
+          subtitle={lowAlerts.subtitle}
           leading={<AccountMark icon="alert-circle" />}
           trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
-          onPress={lowCash.openSheet}
+          onPress={lowAlerts.openSheet}
         />
         <ListRow
           title="Smart suggestions"
@@ -276,63 +279,95 @@ export function SettingsScreen() {
         </View>
       </BottomSheet>
 
-      {/* Edit low cash threshold */}
-      <BottomSheet open={lowCash.open} onClose={lowCash.closeSheet} label="Low cash alert">
-        <View className="gap-4">
-          <View className="gap-1">
-            <Text role="heading" className="text-lg font-semibold tracking-tight">
-              Low cash alert
-            </Text>
-            <Text className="text-muted-foreground text-sm">
-              Show a warning on Home when your total Cash balance drops below this amount. Set 0 to
-              turn off.
-            </Text>
-          </View>
-          <Field label="Threshold (BDT ৳)" error={lowCash.error ?? undefined}>
-            <Input
-              value={lowCash.draft}
-              onChangeText={lowCash.setDraft}
-              placeholder="500"
-              keyboardType="decimal-pad"
-              autoFocus
-              onSubmitEditing={() => void lowCash.save()}
-            />
-          </Field>
-          <View className="flex-row flex-wrap gap-2">
-            {[
-              { label: 'Off', value: '0' },
-              { label: '৳500', value: '500' },
-              { label: '৳1,000', value: '1000' },
-              { label: '৳2,000', value: '2000' },
-            ].map((preset) => (
+      {/* Edit per-account low balance alerts */}
+      <BottomSheet open={lowAlerts.open} onClose={lowAlerts.closeSheet} label="Low balance alerts">
+        {lowAlerts.selectedAccount ? (
+          <View className="gap-4">
+            <View className="gap-1">
+              <Text role="heading" className="text-lg font-semibold tracking-tight">
+                {lowAlerts.selectedAccount.name}
+              </Text>
+              <Text className="text-muted-foreground text-sm">
+                Show an alert on Home when this account drops below this BDT amount. Set 0 to turn
+                off.
+              </Text>
+            </View>
+            <Field label="Threshold (BDT ৳)" error={lowAlerts.error ?? undefined}>
+              <Input
+                value={lowAlerts.draft}
+                onChangeText={lowAlerts.setDraft}
+                placeholder="500"
+                keyboardType="decimal-pad"
+                autoFocus
+                onSubmitEditing={() => void lowAlerts.save()}
+              />
+            </Field>
+            <View className="flex-row flex-wrap gap-2">
+              {[
+                { label: 'Off', value: '0' },
+                { label: '৳200', value: '200' },
+                { label: '৳500', value: '500' },
+                { label: '৳1,000', value: '1000' },
+                { label: '৳2,000', value: '2000' },
+              ].map((preset) => (
+                <Button
+                  key={preset.value}
+                  variant={lowAlerts.draft === preset.value ? 'default' : 'secondary'}
+                  size="sm"
+                  onPress={() => lowAlerts.setDraft(preset.value)}
+                >
+                  <Text>{preset.label}</Text>
+                </Button>
+              ))}
+            </View>
+            <View className="flex-row gap-3">
               <Button
-                key={preset.value}
-                variant={lowCash.draft === preset.value ? 'default' : 'secondary'}
-                size="sm"
-                onPress={() => lowCash.setDraft(preset.value)}
+                variant="secondary"
+                className="flex-1"
+                disabled={lowAlerts.isPending}
+                onPress={lowAlerts.backToList}
               >
-                <Text>{preset.label}</Text>
+                <Text>Back</Text>
               </Button>
-            ))}
+              <Button
+                className="flex-1"
+                loading={lowAlerts.isPending}
+                onPress={() => void lowAlerts.save()}
+              >
+                <Text>Save</Text>
+              </Button>
+            </View>
           </View>
-          <View className="flex-row gap-3">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              disabled={lowCash.isPending}
-              onPress={lowCash.closeSheet}
-            >
-              <Text>Cancel</Text>
-            </Button>
-            <Button
-              className="flex-1"
-              loading={lowCash.isPending}
-              onPress={() => void lowCash.save()}
-            >
-              <Text>Save</Text>
-            </Button>
+        ) : (
+          <View className="gap-4">
+            <View className="gap-1">
+              <Text role="heading" className="text-lg font-semibold tracking-tight">
+                Low balance alerts
+              </Text>
+              <Text className="text-muted-foreground text-sm">
+                Pick an account to set or turn off its Home alert threshold.
+              </Text>
+            </View>
+            <ScrollView className="max-h-80" nestedScrollEnabled contentContainerClassName="gap-2">
+              {lowAlerts.accounts.map((account) => (
+                <ListRow
+                  key={account.id}
+                  title={account.name}
+                  subtitle={
+                    account.lowBalanceThresholdBase > 0n
+                      ? `Below ${formatMoney(account.lowBalanceThresholdBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
+                      : 'Off'
+                  }
+                  leading={<AccountMark icon={account.icon} color={account.color} />}
+                  trailing={
+                    <Icon name="chevron-right" size={16} className="text-muted-foreground" />
+                  }
+                  onPress={() => lowAlerts.selectAccount(account.id)}
+                />
+              ))}
+            </ScrollView>
           </View>
-        </View>
+        )}
       </BottomSheet>
 
       {/* Appearance picker */}

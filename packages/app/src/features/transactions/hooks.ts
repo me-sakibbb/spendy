@@ -36,6 +36,7 @@ export function useInvalidateLedger() {
       queryClient.invalidateQueries({ queryKey: queryKeys.quickAddDefaults(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.categoryRecentAccounts(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.noteAccountHistory(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.transferPairs(userId) }),
       queryClient.invalidateQueries({ queryKey: ['tags', userId] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.budgetsAll(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),

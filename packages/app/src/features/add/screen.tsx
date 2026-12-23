@@ -14,9 +14,17 @@ export function AddTransactionScreen() {
   const router = useAppRouter()
   // Both forms stay mounted in state, so switching type keeps what was typed in each.
   // Home's quick log opens /add?category=<id> with that category picked.
-  const entry = useTransactionEditor(null, { categoryId: useSearchParam('category') })
-  const transfer = useTransferEditor(null)
-  const [isTransfer, setIsTransfer] = useState(false)
+  // Low-balance alerts open /add?mode=transfer&from=<id>&to=<id> pre-filled in Transfer mode.
+  const categoryParam = useSearchParam('category')
+  const modeParam = useSearchParam('mode')
+  const fromParam = useSearchParam('from')
+  const toParam = useSearchParam('to')
+  const entry = useTransactionEditor(null, { categoryId: categoryParam })
+  const transfer = useTransferEditor(null, {
+    initialFromAccountId: fromParam,
+    initialToAccountId: toParam,
+  })
+  const [isTransfer, setIsTransfer] = useState(modeParam === 'transfer')
 
   const close = (
     <Pressable

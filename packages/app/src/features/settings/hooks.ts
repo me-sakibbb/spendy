@@ -21,7 +21,7 @@ import type { LedgerTransaction, TransactionCursor, TransactionFilter } from '..
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
-import { useAccounts } from '../accounts/hooks'
+import { useAccounts, useSetAccountLowBalanceThreshold } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
@@ -105,38 +105,73 @@ export function useEditDisplayName() {
   }
 }
 
-export const DEFAULT_LOW_CASH_THRESHOLD_BASE = 50_000n
-
-/** Edits the low-cash alert threshold in BDT (0 disables the alert). */
-export function useEditLowCashThreshold() {
-  const raw = useProfile().data?.low_cash_threshold_base
-  const currentBase =
-    raw !== undefined && raw !== null ? BigInt(raw) : DEFAULT_LOW_CASH_THRESHOLD_BASE
-  const updateProfile = useUpdateProfile()
+/** Edits per-account low-balance alert thresholds in BDT (0 disables an account's alert). */
+export function useEditLowBalanceAlerts() {
+  const accountsQuery = useAccounts()
+  const setThreshold = useSetAccountLowBalanceThreshold()
   const haptics = useHaptics()
   const toast = useToast()
   const analytics = useAnalytics()
 
   const [open, setOpen] = useState(false)
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
 
+  const accounts = (accountsQuery.data ?? [])
+    .filter((a) => !a.archived)
+    .sort((a, b) => {
+      const aEnabled = a.lowBalanceThresholdBase > 0n ? 0 : 1
+      const bEnabled = b.lowBalanceThresholdBase > 0n ? 0 : 1
+      return aEnabled - bEnabled
+    })
+
+  const enabledAccounts = accounts.filter((a) => a.lowBalanceThresholdBase > 0n)
   const subtitle =
-    currentBase > 0n
-      ? `Alert on Home below ${formatMoney(currentBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
-      : 'Off'
+    enabledAccounts.length === 0
+      ? 'Off'
+      : enabledAccounts.length <= 3
+        ? enabledAccounts.map((a) => a.name).join(', ')
+        : `${enabledAccounts.length} accounts`
+
+  const selectedAccount = selectedAccountId
+    ? (accounts.find((a) => a.id === selectedAccountId) ?? null)
+    : null
 
   function openSheet() {
-    setDraft(currentBase > 0n ? toTypedAmount(currentBase, FIAT_CURRENCIES.BDT.scale) : '0')
+    setSelectedAccountId(null)
     setValidationError(null)
     setOpen(true)
   }
 
   function closeSheet() {
-    if (!updateProfile.isPending) setOpen(false)
+    if (!setThreshold.isPending) {
+      setOpen(false)
+      setSelectedAccountId(null)
+    }
+  }
+
+  function selectAccount(accountId: string) {
+    const target = accounts.find((a) => a.id === accountId)
+    if (!target) return
+    setSelectedAccountId(accountId)
+    setDraft(
+      target.lowBalanceThresholdBase > 0n
+        ? toTypedAmount(target.lowBalanceThresholdBase, FIAT_CURRENCIES.BDT.scale)
+        : '0',
+    )
+    setValidationError(null)
+  }
+
+  function backToList() {
+    if (!setThreshold.isPending) {
+      setSelectedAccountId(null)
+      setValidationError(null)
+    }
   }
 
   async function save(overrideAmount?: string) {
+    if (!selectedAccount) return
     const input = (overrideAmount ?? draft).trim()
     const parsed = input === '' ? 0n : parseAmount(input, FIAT_CURRENCIES.BDT.scale)
     if (parsed === null || parsed < 0n) {
@@ -144,20 +179,22 @@ export function useEditLowCashThreshold() {
       return
     }
     setValidationError(null)
-    await updateProfile.mutateAsync({ low_cash_threshold_base: Number(parsed) })
-    analytics.capture('low_cash_threshold_updated', { enabled: parsed > 0n })
+    await setThreshold.mutateAsync({ accountId: selectedAccount.id, thresholdBase: parsed })
+    analytics.capture('low_balance_threshold_updated', { enabled: parsed > 0n })
     haptics.success()
     toast.show({
       message:
         parsed > 0n
-          ? `Low cash alert set to ${formatMoney(parsed, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
-          : 'Low cash alert turned off',
+          ? `${selectedAccount.name} alert set to ${formatMoney(parsed, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
+          : `${selectedAccount.name} alert turned off`,
     })
-    setOpen(false)
+    setSelectedAccountId(null)
   }
 
   return {
     open,
+    accounts,
+    selectedAccount,
     draft,
     subtitle,
     setDraft: (value: string) => {
@@ -165,9 +202,11 @@ export function useEditLowCashThreshold() {
       if (validationError) setValidationError(null)
     },
     error: validationError,
-    isPending: updateProfile.isPending,
+    isPending: setThreshold.isPending,
     openSheet,
     closeSheet,
+    selectAccount,
+    backToList,
     save,
   }
 }

@@ -95,7 +95,10 @@ function initialFeeChoice(existing: Transfer | null, presets: FeePreset[]): FeeC
  * Transfer add and edit (F16, F17). For edits, render it only once the transfer, accounts and
  * fee presets have loaded (see EditTransfer), so the initial values are right.
  */
-export function useTransferEditor(existing: Transfer | null) {
+export function useTransferEditor(
+  existing: Transfer | null,
+  options?: { initialFromAccountId?: string; initialToAccountId?: string },
+) {
   const router = useAppRouter()
   const ledger = useLedger()
   const { randomBytes } = useServices()
@@ -110,6 +113,7 @@ export function useTransferEditor(existing: Transfer | null) {
   const [feeChoice, setFeeChoice] = useState<FeeChoice>(() =>
     initialFeeChoice(existing, presets.data ?? []),
   )
+  const initializedRef = useRef(Boolean(existing))
 
   const form = useZodForm(transferFormSchema, initialValues(existing, accounts.data ?? []))
   const {
@@ -164,16 +168,41 @@ export function useTransferEditor(existing: Transfer | null) {
     fromSel.isValid && toSel.isValid && effectiveFromAsset === effectiveToAsset && fromFx.isForeign,
   )
 
-  // New transfers start from the last used non-portfolio account.
+  // New transfers start from the requested pair (e.g. low-balance alert) or last used account.
   useEffect(() => {
-    if (existing || form.getValues('fromAccountId') || !accounts.data || defaults.isPending) return
-    const fallback = defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
-    if (fallback) {
-      const acc = accounts.data.find((a) => a.id === fallback)
-      form.setValue('fromAccountId', fallback)
-      form.setValue('fromAsset', acc?.asset ?? '')
+    if (existing || initializedRef.current || !accounts.data) return
+    const hasPresetPair = Boolean(options?.initialFromAccountId || options?.initialToAccountId)
+    if (!hasPresetPair && defaults.isPending) return
+    initializedRef.current = true
+
+    const preferredFrom = options?.initialFromAccountId
+      ? accountOptions.find((a) => a.id === options.initialFromAccountId)
+      : undefined
+    const fallbackId =
+      preferredFrom?.id ?? defaultNonPortfolioAccountId(accounts.data, defaults.data?.accountId)
+    const fromAcc = fallbackId ? accountOptions.find((a) => a.id === fallbackId) : undefined
+    if (fromAcc && !form.getValues('fromAccountId')) {
+      form.setValue('fromAccountId', fromAcc.id)
+      form.setValue('fromAsset', fromAcc.asset)
     }
-  }, [existing, form, accounts.data, defaults.isPending, defaults.data?.accountId])
+
+    if (options?.initialToAccountId) {
+      const toAcc = accountOptions.find((a) => a.id === options.initialToAccountId)
+      if (toAcc && toAcc.id !== (fromAcc?.id ?? form.getValues('fromAccountId'))) {
+        form.setValue('toAccountId', toAcc.id)
+        form.setValue('toAsset', toAcc.asset)
+      }
+    }
+  }, [
+    existing,
+    accounts.data,
+    accountOptions,
+    defaults.isPending,
+    defaults.data?.accountId,
+    options?.initialFromAccountId,
+    options?.initialToAccountId,
+    form,
+  ])
 
   // Auto-fill Received at 1:1 for USDT/USDC <-> USD transfers until the user edits Received.
   useEffect(() => {

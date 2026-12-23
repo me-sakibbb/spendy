@@ -128,6 +128,14 @@ function EditAccount({ account }: { account: AccountView }) {
           </View>
         )}
       />
+      <FormInput
+        control={edit.form.control}
+        name="lowBalanceThreshold"
+        label="Low balance alert (BDT)"
+        hint="Show an alert on Home below this BDT amount. Set 0 to turn off."
+        placeholder="0"
+        keyboardType="decimal-pad"
+      />
       <Text className="text-muted-foreground text-sm">
         Type ({account.typeLabel}) and currency ({account.asset}) can't be changed. To correct the
         balance, use Reconcile.

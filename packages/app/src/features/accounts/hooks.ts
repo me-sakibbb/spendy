@@ -46,6 +46,7 @@ import { useToast } from '../toast/toast'
 // accounts -> assets embed is ambiguous to PostgREST.
 const ACCOUNT_COLUMNS = `
   id, template_id, name, type, icon, color, sort_order, archived_at, include_in_net_worth, show_on_home, is_liquid,
+  low_balance_threshold_base::text,
   currency:assets!accounts_asset_fkey(code, scale),
   balances:account_balances(
     balance::text,
@@ -87,6 +88,8 @@ export type Account = {
   includeInNetWorth: boolean
   showOnHome: boolean
   isLiquid: boolean
+  /** Low-balance alert threshold in BDT poisha (0n disables). */
+  lowBalanceThresholdBase: bigint
   /** Balance in the account's own asset, minor units. */
   balance: bigint
   /** Every asset the account holds (several for crypto exchanges, F33). */
@@ -120,6 +123,7 @@ function toAccount(row: AccountRow): Account {
     includeInNetWorth: row.include_in_net_worth,
     showOnHome: row.show_on_home,
     isLiquid: row.is_liquid,
+    lowBalanceThresholdBase: BigInt(row.low_balance_threshold_base ?? '0'),
     balance: holdings.find((h) => h.asset === row.currency.code)?.balance ?? 0n,
     holdings,
   }
@@ -1051,6 +1055,32 @@ export function useAutoAccountLiquidity(
     isDetecting,
     resolveNow,
   }
+}
+
+/** Updates an account's per-account low-balance alert threshold in BDT poisha (0n disables). */
+export function useSetAccountLowBalanceThreshold() {
+  const supabase = useSupabase()
+  const invalidate = useInvalidateAccounts()
+
+  return useMutation({
+    mutationFn: async ({
+      accountId,
+      thresholdBase,
+    }: {
+      accountId: string
+      thresholdBase: bigint
+    }) => {
+      const { error } = await supabase
+        .from('accounts')
+        .update({
+          low_balance_threshold_base: Number(thresholdBase),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', accountId)
+      if (error) throw error
+    },
+    onSuccess: invalidate,
+  })
 }
 
 export { useInvalidateAccounts }

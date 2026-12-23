@@ -22,6 +22,7 @@ export const queryKeys = {
   categoryRecentAccounts: (userId: string | undefined) =>
     ['category-recent-accounts', userId] as const,
   noteAccountHistory: (userId: string | undefined) => ['note-account-history', userId] as const,
+  transferPairs: (userId: string | undefined) => ['transfer-pairs', userId] as const,
   aiCategoryAll: (userId: string | undefined) => ['ai-category', userId] as const,
   aiCategory: (userId: string | undefined, kind: EntryKind, note: string) =>
     ['ai-category', userId, kind, note] as const,

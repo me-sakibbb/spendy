@@ -20,6 +20,7 @@ import type {
   SmsParseMethod,
   SmsTransferDirection,
   TransactionKind,
+  TransferPairEntry,
 } from '@spendy/core'
 
 /**
@@ -421,6 +422,8 @@ export type LedgerRepository = {
   listCategoryRecentAccounts(): Promise<CategoryRecentAccount[]>
   /** Recent expense/income rows with non-empty notes for title-based account prediction. */
   listNoteAccountHistory(limit?: number): Promise<NoteAccountHistoryEntry[]>
+  /** Recent completed transfer (out -> in) pairs for suggesting top-up sources. */
+  listTransferPairs(limit?: number): Promise<TransferPairEntry[]>
   /** Learned auto-category rules for these note keywords only (never the whole table). */
   findCategoryRules(patterns: string[]): Promise<CategoryRule[]>
   /** Files a saved note's keywords under the category it was saved with (F15 learning). */

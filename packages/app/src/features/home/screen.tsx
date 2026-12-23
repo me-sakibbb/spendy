@@ -38,8 +38,9 @@ export function HomeScreen() {
 
       <HomeBalances
         accounts={home.homeBalances}
-        lowCash={home.lowCashAlert}
+        lowBalanceAlerts={home.lowBalanceAlerts}
         onOpenAccount={home.go.account}
+        onTransfer={home.openTransfer}
         onOpenMoney={home.go.money}
         onReorder={home.reorderHomeBalances}
       />

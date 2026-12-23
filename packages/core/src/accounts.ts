@@ -168,6 +168,7 @@ export const accountEditSchema = z.object({
   includeInNetWorth: z.boolean(),
   showOnHome: z.boolean(),
   isLiquid: z.boolean(),
+  lowBalanceThreshold: amountInputSchema,
 })
 
 export type AccountEditInput = z.input<typeof accountEditSchema>

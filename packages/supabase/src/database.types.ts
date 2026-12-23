@@ -93,6 +93,7 @@ export type Database = {
           id: string
           include_in_net_worth: boolean
           is_liquid: boolean
+          low_balance_threshold_base: number
           name: string
           opening_balance: number
           server_seq: number
@@ -114,6 +115,7 @@ export type Database = {
           id?: string
           include_in_net_worth?: boolean
           is_liquid?: boolean
+          low_balance_threshold_base?: number
           name: string
           opening_balance?: number
           server_seq: number
@@ -134,6 +136,7 @@ export type Database = {
           id?: string
           include_in_net_worth?: boolean
           is_liquid?: boolean
+          low_balance_threshold_base?: number
           name?: string
           opening_balance?: number
           server_seq?: number
@@ -2001,6 +2004,7 @@ export type Database = {
           p_color: string
           p_icon: string
           p_is_liquid?: boolean
+          p_low_balance_threshold_base?: string
           p_name: string
           p_opening_balance: string
           p_template_id: string
