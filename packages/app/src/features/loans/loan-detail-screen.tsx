@@ -46,7 +46,6 @@ export function LoanDetailScreen() {
 
   const [repayOpen, setRepayOpen] = useState(false)
   const [editingRepayment, setEditingRepayment] = useState<LoanRepayment | null>(null)
-  const [prefillAmount, setPrefillAmount] = useState<bigint | null>(null)
 
   const loan = id ? (loans.data?.byId.get(id) ?? null) : null
 
@@ -56,17 +55,15 @@ export function LoanDetailScreen() {
     router.back(ROUTES.loans)
   }
 
-  function openNewRepayment(prefill: bigint | null = null) {
+  function openNewRepayment() {
     haptics.tap()
     setEditingRepayment(null)
-    setPrefillAmount(prefill)
     setRepayOpen(true)
   }
 
   function openEditRepayment(repayment: LoanRepayment) {
     haptics.tap()
     setEditingRepayment(repayment)
-    setPrefillAmount(null)
     setRepayOpen(true)
   }
 
@@ -177,21 +174,10 @@ export function LoanDetailScreen() {
             ) : null}
           </View>
 
-          <View className="flex-row gap-3">
-            <Button size="lg" className="flex-1 gap-2" onPress={() => openNewRepayment(null)}>
-              <Icon name="hand-coins" size={20} className="text-primary-foreground" />
-              <Text>{isSettled ? 'Add repayment' : 'Record repayment'}</Text>
-            </Button>
-            {!isSettled ? (
-              <Button
-                size="lg"
-                variant="secondary"
-                onPress={() => openNewRepayment(loan.remaining)}
-              >
-                <Text>Settle</Text>
-              </Button>
-            ) : null}
-          </View>
+          <Button size="lg" className="gap-2" onPress={openNewRepayment}>
+            <Icon name="hand-coins" size={20} className="text-primary-foreground" />
+            <Text>{isSettled ? 'Add payment' : 'Record payment'}</Text>
+          </Button>
 
           {loan.splitExpenseId ? (
             <Button
@@ -266,7 +252,6 @@ export function LoanDetailScreen() {
             open={repayOpen}
             loan={loan}
             repayment={editingRepayment}
-            prefillAmount={prefillAmount}
             onClose={() => setRepayOpen(false)}
             onDelete={(repId) => void deleteRepayment.remove(repId)}
           />

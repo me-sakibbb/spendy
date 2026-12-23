@@ -63,6 +63,58 @@ export function summarizeLoan(principal: bigint, repaymentAmounts: readonly bigi
   return { repaid, remaining, overpaid, progress, status }
 }
 
+export type OpenLoanSlot = {
+  id: string
+  remaining: bigint
+  openedAt: string
+}
+
+export type ContactRepaymentAllocation = {
+  loanId: string
+  amount: bigint
+  settles: boolean
+}
+
+function compareLoanOldestFirst(a: OpenLoanSlot, b: OpenLoanSlot): number {
+  const timeA = Date.parse(a.openedAt)
+  const timeB = Date.parse(b.openedAt)
+  if (!Number.isNaN(timeA) && !Number.isNaN(timeB) && timeA !== timeB) {
+    return timeA - timeB
+  }
+  const strCmp = a.openedAt.localeCompare(b.openedAt)
+  if (strCmp !== 0) return strCmp
+  return a.id.localeCompare(b.id)
+}
+
+/**
+ * Allocates a per-contact repayment oldest-first (FIFO) across open loans in one direction
+ * and currency. Any overpayment beyond the total remaining attaches to the newest loan,
+ * matching decision 2026-11-22.
+ */
+export function allocateContactRepayment(
+  loans: readonly OpenLoanSlot[],
+  amount: bigint,
+): ContactRepaymentAllocation[] {
+  if (amount <= 0n) return []
+  const open = loans.filter((l) => l.remaining > 0n).sort(compareLoanOldestFirst)
+  if (open.length === 0) return []
+
+  const allocations: ContactRepaymentAllocation[] = []
+  let left = amount
+  for (let i = 0; i < open.length && left > 0n; i += 1) {
+    const loan = open[i]!
+    const isLast = i === open.length - 1
+    const applied = isLast || left < loan.remaining ? left : loan.remaining
+    allocations.push({
+      loanId: loan.id,
+      amount: applied,
+      settles: applied >= loan.remaining,
+    })
+    left -= applied
+  }
+  return allocations
+}
+
 /**
  * Computes day difference `b - a` for two YYYY-MM-DD day keys.
  */

@@ -1,9 +1,11 @@
 import {
+  allocateContactRepayment,
   BASE_CURRENCY,
   canHaveTransactionFee,
   dayKey,
   FIAT_CURRENCIES,
   formatDayHeading,
+  formatMoney,
   formatTime,
   loanFormSchema,
   parseAmount,
@@ -23,9 +25,10 @@ import { useFxRateOverride } from '../../components/fx-rate-pill'
 import type { LoanRepayment } from '../../data/ledger'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
-import { useAccounts, useRates } from '../accounts/hooks'
+import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage, UserError } from '../auth/errors'
 import { useContacts } from '../contacts/hooks'
+import { useToast } from '../toast/toast'
 import { useInvalidateLedger } from '../transactions/hooks'
 import type { LoanView } from './hooks'
 
@@ -206,6 +209,56 @@ export type RepaymentQuickPreset = {
   input: string
 }
 
+function buildRepaymentPresets(remaining: bigint, scale: number): RepaymentQuickPreset[] {
+  if (remaining <= 0n) return []
+  const items: RepaymentQuickPreset[] = []
+  const q25 = remaining / 4n
+  const q50 = remaining / 2n
+  if (q25 > 0n && q25 !== remaining) {
+    items.push({ label: '25%', amount: q25, input: toInputAmount(q25, scale) })
+  }
+  if (q50 > 0n && q50 !== remaining && q50 !== q25) {
+    items.push({ label: '50%', amount: q50, input: toInputAmount(q50, scale) })
+  }
+  items.push({
+    label: 'Full',
+    amount: remaining,
+    input: toInputAmount(remaining, scale),
+  })
+  return items
+}
+
+function defaultContactDirection(openLoans: readonly LoanView[], netBase: bigint): LoanDirection {
+  const hasLent = openLoans.some((l) => l.direction === 'lent' && l.remaining > 0n)
+  const hasBorrowed = openLoans.some((l) => l.direction === 'borrowed' && l.remaining > 0n)
+  if (hasLent && !hasBorrowed) return 'lent'
+  if (hasBorrowed && !hasLent) return 'borrowed'
+  return netBase < 0n ? 'borrowed' : 'lent'
+}
+
+function assetsForDirection(
+  openLoans: readonly LoanView[],
+  direction: LoanDirection,
+): LoanCurrency[] {
+  const list = openLoans.filter((l) => l.direction === direction && l.remaining > 0n)
+  const out: LoanCurrency[] = []
+  if (list.some((l) => l.asset === 'BDT')) out.push('BDT')
+  if (list.some((l) => l.asset === 'USD')) out.push('USD')
+  return out
+}
+
+function pickDefaultAccountId(
+  bucketLoans: readonly LoanView[],
+  matchingAccounts: readonly Account[],
+): string {
+  for (const loan of bucketLoans) {
+    if (loan.accountId && matchingAccounts.some((a) => a.id === loan.accountId)) {
+      return loan.accountId
+    }
+  }
+  return matchingAccounts[0]?.id ?? ''
+}
+
 export function useRepaymentEditor({
   loan,
   repayment,
@@ -261,24 +314,10 @@ export function useRepaymentEditor({
     form.clearErrors('fee')
   }, [canHaveFee, form])
 
-  const presets = useMemo<RepaymentQuickPreset[]>(() => {
-    if (repayment || loan.remaining <= 0n) return []
-    const items: RepaymentQuickPreset[] = []
-    const q25 = loan.remaining / 4n
-    const q50 = loan.remaining / 2n
-    if (q25 > 0n && q25 !== loan.remaining) {
-      items.push({ label: '25%', amount: q25, input: toInputAmount(q25, loan.scale) })
-    }
-    if (q50 > 0n && q50 !== loan.remaining && q50 !== q25) {
-      items.push({ label: '50%', amount: q50, input: toInputAmount(q50, loan.scale) })
-    }
-    items.push({
-      label: 'Full',
-      amount: loan.remaining,
-      input: toInputAmount(loan.remaining, loan.scale),
-    })
-    return items
-  }, [loan.remaining, loan.scale, repayment])
+  const presets = useMemo<RepaymentQuickPreset[]>(
+    () => (repayment ? [] : buildRepaymentPresets(loan.remaining, loan.scale)),
+    [loan.remaining, loan.scale, repayment],
+  )
 
   const fx = useFxRateOverride({
     asset: loan.asset,
@@ -351,6 +390,285 @@ export function useRepaymentEditor({
         fee: target && target.fee > 0n ? toInputAmount(target.fee, loan.scale) : '0',
         occurredAt: target ? new Date(target.occurredAt) : new Date(),
         note: target?.note ?? '',
+      })
+    },
+  }
+}
+
+export type ContactAllocationView = {
+  loanId: string
+  loanLabel: string
+  amountLabel: string
+  settles: boolean
+}
+
+/** Records a partial or full FIFO payment across a person's open loans (F27, F29). */
+export function useContactRepaymentEditor({
+  openLoans,
+  netBase,
+  onSaved,
+}: {
+  openLoans: readonly LoanView[]
+  netBase: bigint
+  onSaved: () => void
+}) {
+  const ledger = useLedger()
+  const { randomBytes } = useServices()
+  const haptics = useHaptics()
+  const toast = useToast()
+  const invalidate = useInvalidateLedger()
+  const accountsQuery = useAccounts()
+  const ratesQuery = useRates()
+  const [serverError, setServerError] = useState<string | null>(null)
+
+  const hasLent = useMemo(
+    () => openLoans.some((l) => l.direction === 'lent' && l.remaining > 0n),
+    [openLoans],
+  )
+  const hasBorrowed = useMemo(
+    () => openLoans.some((l) => l.direction === 'borrowed' && l.remaining > 0n),
+    [openLoans],
+  )
+
+  const [directionState, setDirectionState] = useState<LoanDirection>(() =>
+    defaultContactDirection(openLoans, netBase),
+  )
+  const direction: LoanDirection =
+    directionState === 'lent' && !hasLent && hasBorrowed
+      ? 'borrowed'
+      : directionState === 'borrowed' && !hasBorrowed && hasLent
+        ? 'lent'
+        : directionState
+
+  const availableAssets = useMemo(
+    () => assetsForDirection(openLoans, direction),
+    [openLoans, direction],
+  )
+  const [assetState, setAssetState] = useState<LoanCurrency>(
+    () => assetsForDirection(openLoans, defaultContactDirection(openLoans, netBase))[0] ?? 'BDT',
+  )
+  const asset: LoanCurrency = availableAssets.includes(assetState)
+    ? assetState
+    : (availableAssets[0] ?? 'BDT')
+
+  const bucketLoans = useMemo(
+    () =>
+      openLoans.filter((l) => l.direction === direction && l.remaining > 0n && l.asset === asset),
+    [openLoans, direction, asset],
+  )
+
+  const totalRemaining = useMemo(
+    () => bucketLoans.reduce((sum, l) => sum + l.remaining, 0n),
+    [bucketLoans],
+  )
+  const scale =
+    bucketLoans[0]?.scale ??
+    (asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale)
+  const totalRemainingLabel = formatMoney(totalRemaining, asset, scale)
+
+  const matchingAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((a) => !a.archived && a.asset === asset),
+    [accountsQuery.data, asset],
+  )
+
+  const form = useZodForm(repaymentFormSchema, {
+    accountId: pickDefaultAccountId(bucketLoans, matchingAccounts),
+    amount: '',
+    fee: '0',
+    occurredAt: new Date(),
+    note: '',
+  })
+
+  const selectedAccountId = form.watch('accountId')
+  const selectedAccount = matchingAccounts.find((a) => a.id === selectedAccountId) ?? null
+  const canHaveFee = canHaveTransactionFee(selectedAccount?.type, direction === 'borrowed')
+
+  useEffect(() => {
+    if (canHaveFee) return
+    if (form.getValues('fee') !== '0') {
+      form.setValue('fee', '0', { shouldValidate: false })
+    }
+    form.clearErrors('fee')
+  }, [canHaveFee, form])
+
+  const presets = useMemo(
+    () => buildRepaymentPresets(totalRemaining, scale),
+    [totalRemaining, scale],
+  )
+
+  const fx = useFxRateOverride({
+    asset,
+    liveRate: asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+  })
+  const parsedAmount = parseAmount(form.watch('amount') || '', scale)
+
+  const allocationViews = useMemo<ContactAllocationView[]>(() => {
+    if (!parsedAmount || parsedAmount <= 0n || bucketLoans.length === 0) return []
+    const byId = new Map(bucketLoans.map((l) => [l.id, l]))
+    return allocateContactRepayment(bucketLoans, parsedAmount).map((alloc) => {
+      const target = byId.get(alloc.loanId)
+      return {
+        loanId: alloc.loanId,
+        loanLabel: target ? target.note || target.openedLabel : 'Loan',
+        amountLabel: formatMoney(alloc.amount, asset, scale),
+        settles: alloc.settles,
+      }
+    })
+  }, [bucketLoans, parsedAmount, asset, scale])
+
+  const overpayAmount =
+    parsedAmount && parsedAmount > totalRemaining ? parsedAmount - totalRemaining : 0n
+  const overpayLabel = overpayAmount > 0n ? formatMoney(overpayAmount, asset, scale) : null
+  const settlesAll =
+    allocationViews.length > 0 &&
+    allocationViews.length === bucketLoans.length &&
+    allocationViews.every((a) => a.settles)
+
+  function switchBucket(nextDirection: LoanDirection, nextAsset: LoanCurrency) {
+    const nextLoans = openLoans.filter(
+      (l) => l.direction === nextDirection && l.remaining > 0n && l.asset === nextAsset,
+    )
+    const nextAccounts = (accountsQuery.data ?? []).filter(
+      (a) => !a.archived && a.asset === nextAsset,
+    )
+    setDirectionState(nextDirection)
+    setAssetState(nextAsset)
+    setServerError(null)
+    form.setValue('amount', '', { shouldValidate: false })
+    form.setValue('fee', '0', { shouldValidate: false })
+    form.setValue('accountId', pickDefaultAccountId(nextLoans, nextAccounts), {
+      shouldValidate: false,
+    })
+    form.clearErrors()
+  }
+
+  function setDirection(next: LoanDirection) {
+    const nextAssets = assetsForDirection(openLoans, next)
+    const nextAsset = nextAssets.includes(asset) ? asset : (nextAssets[0] ?? 'BDT')
+    switchBucket(next, nextAsset)
+  }
+
+  function setAsset(next: LoanCurrency) {
+    switchBucket(direction, next)
+  }
+
+  const mutation = useMutation({
+    mutationFn: async (values: RepaymentFormValues) => {
+      const amount = parseAmount(values.amount, scale)
+      if (amount === null || amount <= 0n) throw new UserError('Enter a valid amount.')
+      const fee = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
+      if (fee === null) throw new UserError(`Use at most ${scale} decimal places for fee.`)
+
+      const plan = allocateContactRepayment(bucketLoans, amount)
+      if (plan.length === 0) throw new UserError('No open loans to apply this payment to.')
+
+      const acct = matchingAccounts.find((a) => a.id === values.accountId)
+      if (direction === 'borrowed' && acct && acct.balance < amount + fee) {
+        throw new UserError('Insufficient balance.')
+      }
+
+      const rateToBase =
+        asset === BASE_CURRENCY ? null : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
+      const occurredAt = values.occurredAt.toISOString()
+      const updatedAt = new Date().toISOString()
+      const savedIds: string[] = []
+
+      try {
+        for (let i = 0; i < plan.length; i += 1) {
+          const leg = plan[i]!
+          const repId = uuidv7(randomBytes(10))
+          await ledger.saveRepayment({
+            id: repId,
+            loanId: leg.loanId,
+            accountId: values.accountId,
+            amount: leg.amount,
+            fee: i === 0 ? fee : 0n,
+            feeId: i === 0 ? uuidv7(randomBytes(10)) : undefined,
+            occurredAt,
+            note: values.note,
+            rateToBase,
+            source: 'manual',
+            updatedAt,
+          })
+          savedIds.push(repId)
+        }
+      } catch (err) {
+        if (savedIds.length > 0) {
+          const rollbackAt = new Date(Date.now() + 1000).toISOString()
+          for (const savedId of savedIds) {
+            try {
+              await ledger.deleteRepayment(savedId, rollbackAt)
+            } catch {
+              // Best-effort rollback for earlier legs.
+            }
+          }
+          await invalidate()
+        }
+        throw err
+      }
+
+      return { count: plan.length, allSettled: plan.every((p) => p.settles) }
+    },
+    onSuccess: async (result) => {
+      haptics.success()
+      setServerError(null)
+      await invalidate()
+      if (result.count > 1) {
+        toast.show({
+          message: result.allSettled
+            ? `Settled ${result.count} loans`
+            : `Payment applied to ${result.count} loans`,
+        })
+      }
+      onSaved()
+    },
+    onError: (err) => setServerError(errorMessage(err)),
+  })
+
+  const occurredAt = form.watch('occurredAt')
+
+  return {
+    form,
+    direction,
+    hasLent,
+    hasBorrowed,
+    setDirection,
+    asset,
+    availableAssets,
+    setAsset,
+    bucketLoans,
+    totalRemaining,
+    totalRemainingLabel,
+    accounts: matchingAccounts,
+    canHaveFee,
+    presets,
+    parsedAmount,
+    allocationViews,
+    overpayLabel,
+    settlesAll,
+    fx,
+    dateDisplay: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
+    isSubmitting: mutation.isPending,
+    error: serverError,
+    submit: () => void form.handleSubmit((values) => mutation.mutate(values))(),
+    resetFor: () => {
+      const nextDirection = defaultContactDirection(openLoans, netBase)
+      const nextAsset = assetsForDirection(openLoans, nextDirection)[0] ?? 'BDT'
+      const nextLoans = openLoans.filter(
+        (l) => l.direction === nextDirection && l.remaining > 0n && l.asset === nextAsset,
+      )
+      const nextAccounts = (accountsQuery.data ?? []).filter(
+        (a) => !a.archived && a.asset === nextAsset,
+      )
+      setDirectionState(nextDirection)
+      setAssetState(nextAsset)
+      setServerError(null)
+      form.reset({
+        accountId: pickDefaultAccountId(nextLoans, nextAccounts),
+        amount: '',
+        fee: '0',
+        occurredAt: new Date(),
+        note: '',
       })
     },
   }

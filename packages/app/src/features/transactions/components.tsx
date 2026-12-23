@@ -228,7 +228,11 @@ export function TransactionForm({
             error={errors.occurredAt?.message}
           />
 
-          <Field label="Account" error={errors.accountId?.message}>
+          <Field
+            label="Account"
+            hint={editor.accountHint ?? undefined}
+            error={errors.accountId?.message}
+          >
             <AccountChips
               accounts={editor.accountOptions}
               selectedId={editor.accountId}

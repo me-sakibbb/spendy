@@ -11,6 +11,7 @@ import type {
   FiatCurrency,
   LoanDirection,
   Month,
+  NoteAccountHistoryEntry,
   RecurringFreq,
   RecurringIntervalUnit,
   RecurringMode,
@@ -418,6 +419,8 @@ export type LedgerRepository = {
   searchTags(query: string, limit: number): Promise<Tag[]>
   quickAddDefaults(): Promise<QuickAddDefaults>
   listCategoryRecentAccounts(): Promise<CategoryRecentAccount[]>
+  /** Recent expense/income rows with non-empty notes for title-based account prediction. */
+  listNoteAccountHistory(limit?: number): Promise<NoteAccountHistoryEntry[]>
   /** Learned auto-category rules for these note keywords only (never the whole table). */
   findCategoryRules(patterns: string[]): Promise<CategoryRule[]>
   /** Files a saved note's keywords under the category it was saved with (F15 learning). */

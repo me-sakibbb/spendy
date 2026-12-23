@@ -35,6 +35,7 @@ export function useInvalidateLedger() {
       queryClient.invalidateQueries({ queryKey: queryKeys.accounts(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.quickAddDefaults(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.categoryRecentAccounts(userId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.noteAccountHistory(userId) }),
       queryClient.invalidateQueries({ queryKey: ['tags', userId] }),
       queryClient.invalidateQueries({ queryKey: queryKeys.budgetsAll(userId) }),
       queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
@@ -105,6 +106,19 @@ export function useCategoryRecentAccounts() {
     queryFn: () => ledger.listCategoryRecentAccounts(),
     select: (rows) =>
       new Map(rows.map((r) => [r.categoryId, { accountId: r.accountId, usedAt: r.usedAt }])),
+  })
+}
+
+/** Recent expense/income notes and their accounts for title-based account prediction (F8). */
+export function useNoteAccountHistory() {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.noteAccountHistory(userId),
+    enabled: Boolean(userId),
+    staleTime: 60_000,
+    queryFn: () => ledger.listNoteAccountHistory(500),
   })
 }
 

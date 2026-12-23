@@ -16,8 +16,11 @@ Spec:
 
 As built: `/add` (modal on Android) opened from the tab bar's + or Home's quick log, with an amount
 keypad. Note is required; date defaults to now and can't be in the future. Category defaults to
-Auto (F15). Tags are created on first use. Smart defaults come from `quick_add_defaults()` (the
-ledger), so every device agrees. `/add?category=<id>` preselects a category.
+Auto (F15). Account is predicted from similar past transaction titles (similarity + frequency +
+recency score via `predictAccountFromNote`) and falls back to the last used account from
+`quick_add_defaults()` when no similar title matches. Tags are created on first use. Smart defaults
+come from `quick_add_defaults()` (the ledger), so every device agrees. `/add?category=<id>`
+preselects a category.
 
 ### F9. Edit, delete, search and filter `MVP` · Done
 
@@ -118,6 +121,7 @@ Routes: `/activity` (tab), `/activity/filters`, `/add`, `/transactions/[id]`.
 - 2026-11-23: F10 recurring bills & income live in Home Reminders (with 1-tap Confirm/Skip sheet), Budgets' `Budgets | Reports | Recurring` switch (`/budgets?view=recurring`), Settings -> Organize, and an optional Repeat toggle in Quick Add (`/add`).
 - 2026-11-23: F10 supports Expense & Income with Daily, Weekly (multi-weekday), Monthly (day 1-31 or last day of month), Yearly, and Custom (every N days/weeks/months/years) schedules; due dates are Dhaka `date` values.
 - 2026-11-23: F10 auto-posts `mode = 'auto'` rules via a 15-minute `pg_cron` Postgres job (`process_due_recurring_rules`) and queues `recurring_reminder_log` rows for future push delivery; confirming a due bill lets the user edit the amount/account/date (variable bills).
+- 2026-12-24: Quick Add predicts the account purely from similar past transaction titles (`predictAccountFromNote` with a combined similarity + frequency + recency score over recent `expense`/`income` entries), falling back to the last used account when no similar title matches, instead of category-based account defaults.
 
 ## Open questions
 

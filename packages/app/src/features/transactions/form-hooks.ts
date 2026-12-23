@@ -13,7 +13,7 @@ import {
   noteKeywords,
   parseAmount,
   parseOptionalFee,
-  resolveCategoryAccount,
+  predictAccountFromNote,
   toTypedAmount,
   transactionFormSchema,
   uuidv7,
@@ -62,9 +62,9 @@ import {
 import { useTagInput } from '../tags/hooks'
 import {
   quickCategories,
-  useCategoryRecentAccounts,
   useDeleteTransaction,
   useInvalidateLedger,
+  useNoteAccountHistory,
   useQuickAddDefaults,
 } from './hooks'
 
@@ -136,9 +136,9 @@ export function useTransactionEditor(
   const rates = useRates()
   const categories = useCategories()
   const defaults = useQuickAddDefaults()
-  const recentCategoryAccounts = useCategoryRecentAccounts()
+  const noteAccountHistory = useNoteAccountHistory()
   const deletion = useDeleteTransaction()
-  const accountManuallyPicked = useRef(false)
+  const [accountManuallyPicked, setAccountManuallyPicked] = useState(Boolean(existing))
   const [showAllCategories, setShowAllCategories] = useState(false)
   const [staleEdit, setStaleEdit] = useState(false)
   const [categoryMode, setCategoryMode] = useState<CategoryMode>(existing ? 'manual' : 'auto')
@@ -229,42 +229,76 @@ export function useTransactionEditor(
   })
   const parsedAmountMinor = parseAmount(amount, accountScale)
 
-  // New entries start on the last used non-portfolio liquid account, else the first one.
-  useEffect(() => {
-    if (existing || form.getValues('accountId') || !accounts.data || defaults.isPending) return
-    const fallback = defaultNonPortfolioAccountId(accountOptions, defaults.data?.accountId)
-    if (fallback) {
-      const acc = accountOptions.find((a) => a.id === fallback)
-      form.setValue('accountId', fallback)
-      form.setValue('asset', acc?.asset ?? '')
-    }
-  }, [existing, form, accounts.data, accountOptions, defaults.isPending, defaults.data?.accountId])
-
-  // Auto-select the category's mapped account (or most recent liquid account for it/similar categories).
-  useEffect(() => {
+  const eligibleAccountIds = useMemo(
+    () => new Set(accountOptions.map((a) => a.id)),
+    [accountOptions],
+  )
+  const predictedAccount = useMemo(() => {
     if (
       existing ||
-      accountManuallyPicked.current ||
-      !categoryId ||
-      !categories.data ||
-      accountOptions.length === 0
+      accountManuallyPicked ||
+      !noteAccountHistory.data ||
+      eligibleAccountIds.size === 0
     ) {
+      return null
+    }
+    const match = predictAccountFromNote({
+      note,
+      kind,
+      history: noteAccountHistory.data,
+      eligibleAccountIds,
+    })
+    if (!match) return null
+    const acc = accountOptions.find((a) => a.id === match.accountId)
+    if (!acc) return null
+    const resolvedAsset = acc.holdings.some((h) => h.asset === match.asset)
+      ? match.asset
+      : acc.asset
+    return { accountId: acc.id, asset: resolvedAsset }
+  }, [
+    existing,
+    accountManuallyPicked,
+    noteAccountHistory.data,
+    eligibleAccountIds,
+    note,
+    kind,
+    accountOptions,
+  ])
+
+  // New entries predict the account from similar past titles, falling back to last used account.
+  useEffect(() => {
+    if (existing || accountManuallyPicked || accountOptions.length === 0) return
+    if (predictedAccount) {
+      if (
+        form.getValues('accountId') !== predictedAccount.accountId ||
+        form.getValues('asset') !== predictedAccount.asset
+      ) {
+        form.setValue('accountId', predictedAccount.accountId)
+        form.setValue('asset', predictedAccount.asset)
+      }
       return
     }
-    const eligibleAccountIds = new Set(accountOptions.map((a) => a.id))
-    const resolved = resolveCategoryAccount({
-      categoryId,
-      categories: categories.data.byId,
-      eligibleAccountIds,
-      recentByCategory: recentCategoryAccounts.data ?? new Map(),
-    })
-    if (!resolved || resolved.accountId === form.getValues('accountId')) return
-    const nextAcc = accountOptions.find((a) => a.id === resolved.accountId)
-    if (nextAcc) {
-      form.setValue('accountId', nextAcc.id)
-      form.setValue('asset', nextAcc.asset)
+    if (defaults.isPending) return
+    const fallbackId = defaultNonPortfolioAccountId(accountOptions, defaults.data?.accountId)
+    if (!fallbackId) return
+    const fallbackAcc = accountOptions.find((a) => a.id === fallbackId)
+    if (!fallbackAcc) return
+    if (
+      form.getValues('accountId') !== fallbackAcc.id ||
+      form.getValues('asset') !== fallbackAcc.asset
+    ) {
+      form.setValue('accountId', fallbackAcc.id)
+      form.setValue('asset', fallbackAcc.asset)
     }
-  }, [existing, categoryId, categories.data, accountOptions, recentCategoryAccounts.data, form])
+  }, [
+    existing,
+    accountManuallyPicked,
+    accountOptions,
+    predictedAccount,
+    defaults.isPending,
+    defaults.data?.accountId,
+    form,
+  ])
 
   const categoryOptions = useMemo(
     () => ({
@@ -566,10 +600,14 @@ export function useTransactionEditor(
     asset: accountSel.isValid ? asset : '',
     canHaveFee,
     pickAccount: (id: string, nextAsset?: string) => {
-      accountManuallyPicked.current = true
+      setAccountManuallyPicked(true)
       form.setValue('accountId', id, { shouldValidate: true })
       form.setValue('asset', nextAsset ?? '')
     },
+    accountHint:
+      !existing && !accountManuallyPicked && predictedAccount
+        ? 'Matched from similar past entries. Tap another to change.'
+        : null,
     categoryOptions,
     categoryId,
     category,

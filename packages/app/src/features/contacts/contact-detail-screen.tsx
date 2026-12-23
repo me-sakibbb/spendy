@@ -5,8 +5,9 @@ import { Linking, Pressable, View } from 'react-native'
 
 import { useAppRouter, useRouteParam } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
+import { useHaptics } from '../../provider/services'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
-import { LoanCard } from '../loans/components'
+import { ContactRepaymentSheet, LoanCard } from '../loans/components'
 import { useLoans } from '../loans/hooks'
 import { ContactEditorSheet } from './components'
 import { useContactBalances, useDeleteContact } from './hooks'
@@ -15,10 +16,12 @@ import { useContactBalances, useDeleteContact } from './hooks'
 export function ContactDetailScreen() {
   const id = useRouteParam('id')
   const router = useAppRouter()
+  const haptics = useHaptics()
   const balances = useContactBalances()
   const loans = useLoans()
   const deletion = useDeleteContact()
   const [editOpen, setEditOpen] = useState(false)
+  const [repayOpen, setRepayOpen] = useState(false)
 
   const contact = balances.data?.find((c) => c.id === id) ?? null
   const personLoans = (loans.data?.items ?? []).filter((l) => l.contactId === id)
@@ -104,12 +107,17 @@ export function ContactDetailScreen() {
 
             <View className="flex-row gap-2.5 pt-1">
               <Button
+                variant={openLoans.length > 0 ? 'secondary' : 'default'}
                 className="flex-1 gap-1.5"
                 onPress={() =>
                   router.push(ROUTES.loanNewWith({ direction: 'lent', contactId: contact.id }))
                 }
               >
-                <Icon name="arrow-up-right" size={18} className="text-primary-foreground" />
+                <Icon
+                  name="arrow-up-right"
+                  size={18}
+                  className={openLoans.length > 0 ? 'text-foreground' : 'text-primary-foreground'}
+                />
                 <Text>Lend</Text>
               </Button>
               <Button
@@ -124,6 +132,20 @@ export function ContactDetailScreen() {
               </Button>
             </View>
           </View>
+
+          {openLoans.length > 0 ? (
+            <Button
+              size="lg"
+              className="gap-2"
+              onPress={() => {
+                haptics.tap()
+                setRepayOpen(true)
+              }}
+            >
+              <Icon name="hand-coins" size={20} className="text-primary-foreground" />
+              <Text>Record payment</Text>
+            </Button>
+          ) : null}
 
           {openLoans.length > 0 ? (
             <View className="gap-2.5">
@@ -165,6 +187,13 @@ export function ContactDetailScreen() {
             open={editOpen}
             contact={contact}
             onClose={() => setEditOpen(false)}
+          />
+          <ContactRepaymentSheet
+            open={repayOpen && openLoans.length > 0}
+            contactName={contact.name}
+            openLoans={openLoans}
+            netBase={contact.netBase}
+            onClose={() => setRepayOpen(false)}
           />
         </>
       )}

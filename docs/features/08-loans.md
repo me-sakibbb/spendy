@@ -50,10 +50,13 @@ Spec:
 - Loan status: open, partially paid, settled
 
 As built: partial, full and overpayments (25% / 50% / Full quick-fill chips) in the loan's currency
-via `RepaymentSheet`, with edit and soft-delete + Undo per repayment. Status (`open`, `partial`,
-`settled`) and progress ring are derived from repayments; overpayments mark `settled` with 0
-remaining and show an overpaid badge. Due dates show in-app `overdue`, `due today` and `due soon`
-badges; `loan_reminder_log` is ready in SQL.
+via `RepaymentSheet`, with a single `Record payment` button on `LoanDetailScreen`, plus edit and
+soft-delete + Undo per repayment. On `ContactDetailScreen` (reached from By person mode), a single
+`Record payment` button opens `ContactRepaymentSheet` to apply a partial or full payment oldest-first
+(FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed).
+Status (`open`, `partial`, `settled`) and progress ring are derived from repayments; overpayments
+mark `settled` with 0 remaining and show an overpaid badge. Due dates show in-app `overdue`,
+`due today` and `due soon` badges; `loan_reminder_log` is ready in SQL.
 
 Missing: push notification delivery and scheduled reminder job (deferred to push delivery with F20).
 
@@ -96,6 +99,8 @@ Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/
 - 2026-11-22: Activity list rows and TransactionDetailsSheet include the loan's contact name (e.g. "Lent to …", "Borrowed from …", "Repayment from …", "Repaid …" and a "Person" detail row).
 - 2026-11-23: Outgoing non-cash loan entries (lending `loan_out` and repayments paid `repay_out`) offer an optional transaction fee defaulting to 0 (hidden/zeroed for Cash or incoming directions), written as a linked `fee` row under Fees & Charges (`group_id` + `loan_id`) without affecting loan principal or remaining balance.
 - 2026-11-23: Loans always offer a "None (no account)" option alongside accounts for pre-existing/past loans already reflected in balances (no account balance change, no principal ledger row, no fee); when None is selected, a `BDT | USD` currency switch (default BDT) sets `loans.asset`. Repayments still pick an account matching the loan's currency.
+- 2026-12-24: Single `Record payment` button replaces the separate `Record repayment` + `Settle` buttons on `LoanDetailScreen` (the sheet's `Full` preset handles one-tap settlement).
+- 2026-12-24: `ContactDetailScreen` (`/contacts/[id]`, reached from By person mode) includes a `Record payment` button for open loans that opens `ContactRepaymentSheet`, applying partial or full payments oldest-first (FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed, and any outgoing transaction fee applied once to the first leg).
 
 ## Open questions
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  allocateContactRepayment,
   contactFormSchema,
   loanDueState,
   loanFormSchema,
@@ -166,6 +167,72 @@ describe('summarizeContactBalances', () => {
     })
     expect(map.get('c2')?.netBase).toBe(0n)
     expect(map.get('c2')?.openCount).toBe(0)
+  })
+})
+
+describe('allocateContactRepayment', () => {
+  const LOANS = [
+    { id: 'l-new', remaining: 40_000n, openedAt: '2026-11-10T06:00:00Z' },
+    { id: 'l-settled', remaining: 0n, openedAt: '2026-11-01T06:00:00Z' },
+    { id: 'l-old', remaining: 30_000n, openedAt: '2026-11-02T06:00:00Z' },
+    { id: 'l-mid', remaining: 50_000n, openedAt: '2026-11-05T06:00:00Z' },
+  ]
+
+  it('returns empty for zero/negative amounts or no open loans', () => {
+    expect(allocateContactRepayment(LOANS, 0n)).toEqual([])
+    expect(allocateContactRepayment(LOANS, -100n)).toEqual([])
+    expect(
+      allocateContactRepayment(
+        [{ id: 'done', remaining: 0n, openedAt: '2026-11-01T06:00:00Z' }],
+        500n,
+      ),
+    ).toEqual([])
+  })
+
+  it('skips settled loans and applies partial payment to oldest loan', () => {
+    expect(allocateContactRepayment(LOANS, 10_000n)).toEqual([
+      { loanId: 'l-old', amount: 10_000n, settles: false },
+    ])
+  })
+
+  it('settles oldest loan exactly without touching newer loans', () => {
+    expect(allocateContactRepayment(LOANS, 30_000n)).toEqual([
+      { loanId: 'l-old', amount: 30_000n, settles: true },
+    ])
+  })
+
+  it('spans multiple loans oldest-first', () => {
+    expect(allocateContactRepayment(LOANS, 65_000n)).toEqual([
+      { loanId: 'l-old', amount: 30_000n, settles: true },
+      { loanId: 'l-mid', amount: 35_000n, settles: false },
+    ])
+  })
+
+  it('settles all open loans in exact full amount', () => {
+    expect(allocateContactRepayment(LOANS, 120_000n)).toEqual([
+      { loanId: 'l-old', amount: 30_000n, settles: true },
+      { loanId: 'l-mid', amount: 50_000n, settles: true },
+      { loanId: 'l-new', amount: 40_000n, settles: true },
+    ])
+  })
+
+  it('attaches overpayment excess to the newest loan', () => {
+    expect(allocateContactRepayment(LOANS, 135_000n)).toEqual([
+      { loanId: 'l-old', amount: 30_000n, settles: true },
+      { loanId: 'l-mid', amount: 50_000n, settles: true },
+      { loanId: 'l-new', amount: 55_000n, settles: true },
+    ])
+  })
+
+  it('breaks equal openedAt ties deterministically by id', () => {
+    const tied = [
+      { id: 'b', remaining: 20_000n, openedAt: '2026-11-05T06:00:00Z' },
+      { id: 'a', remaining: 20_000n, openedAt: '2026-11-05T06:00:00Z' },
+    ]
+    expect(allocateContactRepayment(tied, 25_000n)).toEqual([
+      { loanId: 'a', amount: 20_000n, settles: true },
+      { loanId: 'b', amount: 5_000n, settles: false },
+    ])
   })
 })
 

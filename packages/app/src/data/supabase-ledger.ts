@@ -14,6 +14,7 @@ import {
   type FiatCurrency,
   type LoanDirection,
   type Month,
+  type NoteAccountHistoryEntry,
   type RecurringFreq,
   type RecurringIntervalUnit,
   type RecurringMode,
@@ -557,6 +558,33 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         accountId: row.account_id,
         usedAt: row.used_at,
       }))
+    },
+
+    async listNoteAccountHistory(limit = 500) {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('note, account_id, asset, kind, occurred_at')
+        .in('kind', ['expense', 'income'])
+        .is('deleted_at', null)
+        .not('note', 'is', null)
+        .order('occurred_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(limit)
+      if (error) throw error
+      const out: NoteAccountHistoryEntry[] = []
+      for (const row of data) {
+        const note = row.note?.trim()
+        if (!note) continue
+        if (row.kind !== 'expense' && row.kind !== 'income') continue
+        out.push({
+          note,
+          accountId: row.account_id,
+          asset: row.asset,
+          kind: row.kind,
+          occurredAt: row.occurred_at,
+        })
+      }
+      return out
     },
 
     async findCategoryRules(patterns) {
