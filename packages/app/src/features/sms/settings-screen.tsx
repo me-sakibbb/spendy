@@ -1,6 +1,4 @@
 import {
-  normalizePackageName,
-  normalizeSmsSender,
   notificationAppFormSchema,
   SMS_PARSE_MODES,
   smsSenderFormSchema,
@@ -12,12 +10,11 @@ import {
   AccountMark,
   BottomSheet,
   Button,
-  Chip,
   Choice,
   Field,
   Icon,
-  Input,
   ListRow,
+  PressableScale,
   Screen,
   ScreenHeader,
   Switch,
@@ -25,7 +22,7 @@ import {
 } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Controller } from 'react-hook-form'
-import { AppState, type AppStateStatus, Platform, ScrollView, View } from 'react-native'
+import { AppState, type AppStateStatus, Platform, View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
 import type { NotificationApp, SmsSender } from '../../data/ledger'
@@ -34,6 +31,7 @@ import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useServices, type DeviceAppNotification, type InstalledApp } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
+import { PhoneContactPickerSheet } from '../contacts/components'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
 import { AccountChips } from '../transactions/components'
@@ -48,6 +46,7 @@ import {
   useUpsertNotificationApp,
   useUpsertSmsSender,
 } from './hooks'
+import { InstalledAppPickerSheet, SmsSenderPickerSheet } from './pickers'
 
 const SMS_MODE_COPY: Record<SmsParseMode, { title: string; description: string }> = {
   ai: {
@@ -92,10 +91,12 @@ export function SmsSettingsScreen() {
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([])
   const [bufferedNotifs, setBufferedNotifs] = useState<DeviceAppNotification[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [senderPickerOpen, setSenderPickerOpen] = useState(false)
+  const [contactPickerOpen, setContactPickerOpen] = useState(false)
   const [editing, setEditing] = useState<SmsSender | undefined>(undefined)
   const [appSheetOpen, setAppSheetOpen] = useState(false)
+  const [appPickerOpen, setAppPickerOpen] = useState(false)
   const [editingApp, setEditingApp] = useState<NotificationApp | undefined>(undefined)
-  const [appQuery, setAppQuery] = useState('')
 
   const liveAccounts = useMemo(
     () =>
@@ -205,6 +206,8 @@ export function SmsSettingsScreen() {
 
   const openAddSheet = () => {
     setEditing(undefined)
+    setSenderPickerOpen(false)
+    setContactPickerOpen(false)
     const firstAccount = liveAccounts[0]
     const initialSuggestion = firstAccount
       ? suggestSmsSenderForAccount({
@@ -223,30 +226,14 @@ export function SmsSettingsScreen() {
 
   const openEditSheet = (sender: SmsSender) => {
     setEditing(sender)
+    setSenderPickerOpen(false)
+    setContactPickerOpen(false)
     form.reset({
       senderAddress: sender.senderAddress,
       accountId: sender.accountId,
       label: sender.label ?? '',
     })
     setSheetOpen(true)
-  }
-
-  const pickFromContacts = async () => {
-    if (!readPhoneContacts) return
-    try {
-      const contacts = await readPhoneContacts()
-      const withPhone = contacts.find((c) => c.phone)
-      if (!withPhone?.phone) {
-        toast.show({ message: 'No phone numbers found in contacts.' })
-        return
-      }
-      form.setValue('senderAddress', withPhone.phone, { shouldValidate: true })
-      if (!form.getValues('label')) {
-        form.setValue('label', withPhone.name)
-      }
-    } catch (err) {
-      toast.show({ message: err instanceof Error ? err.message : 'Could not read contacts' })
-    }
   }
 
   const handleSaveSender = form.handleSubmit(async (values) => {
@@ -277,18 +264,9 @@ export function SmsSettingsScreen() {
     [selectedAppAccount?.name, installedApps],
   )
 
-  const filteredApps = useMemo(() => {
-    const q = appQuery.trim().toLowerCase()
-    const base = appSuggestion.sortedApps
-    if (!q) return base.slice(0, 30)
-    return base
-      .filter((a) => a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q))
-      .slice(0, 30)
-  }, [appQuery, appSuggestion.sortedApps])
-
   const openAddAppSheet = () => {
     setEditingApp(undefined)
-    setAppQuery('')
+    setAppPickerOpen(false)
     const firstAcct = nonCashAccounts[0]
     const initial = suggestNotificationAppForAccount({
       accountName: firstAcct?.name ?? '',
@@ -305,7 +283,7 @@ export function SmsSettingsScreen() {
 
   const openEditAppSheet = (app: NotificationApp) => {
     setEditingApp(app)
-    setAppQuery('')
+    setAppPickerOpen(false)
     appForm.reset({
       packageName: app.packageName,
       appName: app.appName,
@@ -608,9 +586,13 @@ export function SmsSettingsScreen() {
       ) : null}
 
       <BottomSheet
-        open={sheetOpen}
+        open={sheetOpen && !senderPickerOpen && !contactPickerOpen}
         onClose={() => {
-          if (!upsertSender.isPending) setSheetOpen(false)
+          if (!upsertSender.isPending) {
+            setSenderPickerOpen(false)
+            setContactPickerOpen(false)
+            setSheetOpen(false)
+          }
         }}
         label={editing ? 'Edit SMS sender' : 'Add SMS sender'}
       >
@@ -628,31 +610,18 @@ export function SmsSettingsScreen() {
           />
 
           {accountSuggestion.suggestions.length > 0 ? (
-            <View className="gap-1.5">
-              <Text className="text-muted-foreground text-xs font-medium">
+            <Button variant="secondary" size="sm" onPress={() => setSenderPickerOpen(true)}>
+              <Icon name="message-square" size={14} className="text-foreground" />
+              <Text>
                 {accountSuggestion.askFromList
                   ? 'Choose SMS sender'
-                  : 'Suggested & recent SMS senders'}
+                  : 'Choose from suggested & recent senders'}
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View className="flex-row gap-2">
-                  {accountSuggestion.suggestions.map((addr) => (
-                    <Chip
-                      key={addr}
-                      label={addr}
-                      selected={
-                        normalizeSmsSender(form.watch('senderAddress')) === normalizeSmsSender(addr)
-                      }
-                      onPress={() => form.setValue('senderAddress', addr, { shouldValidate: true })}
-                    />
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
+            </Button>
           ) : null}
 
           {readPhoneContacts ? (
-            <Button variant="secondary" size="sm" onPress={() => void pickFromContacts()}>
+            <Button variant="secondary" size="sm" onPress={() => setContactPickerOpen(true)}>
               <Icon name="user-plus" size={14} className="text-foreground" />
               <Text>Pick from contacts</Text>
             </Button>
@@ -732,9 +701,12 @@ export function SmsSettingsScreen() {
       </BottomSheet>
 
       <BottomSheet
-        open={appSheetOpen}
+        open={appSheetOpen && !appPickerOpen}
         onClose={() => {
-          if (!upsertApp.isPending) setAppSheetOpen(false)
+          if (!upsertApp.isPending) {
+            setAppPickerOpen(false)
+            setAppSheetOpen(false)
+          }
         }}
         label={editingApp ? 'Edit watched app' : 'Add watched app'}
       >
@@ -745,37 +717,30 @@ export function SmsSettingsScreen() {
 
           {installedApps.length > 0 ? (
             <Field label="Installed app" error={appForm.formState.errors.packageName?.message}>
-              <View className="gap-2">
-                <Input
-                  value={appQuery}
-                  onChangeText={setAppQuery}
-                  placeholder="Search installed apps (e.g. RedotPay)"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <View className="flex-row gap-2">
-                    {filteredApps.map((app) => (
-                      <Chip
-                        key={app.packageName}
-                        label={app.appName}
-                        selected={
-                          normalizePackageName(appForm.watch('packageName')) ===
-                          normalizePackageName(app.packageName)
-                        }
-                        onPress={() => {
-                          appForm.setValue('packageName', app.packageName, { shouldValidate: true })
-                          appForm.setValue('appName', app.appName, { shouldValidate: true })
-                        }}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
+              <PressableScale
+                onPress={() => setAppPickerOpen(true)}
+                className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
+              >
+                <AccountMark icon="bell" />
+                <View className="min-w-0 flex-1">
+                  <Text
+                    className={
+                      appForm.watch('packageName') ? 'font-medium' : 'text-muted-foreground'
+                    }
+                    numberOfLines={1}
+                  >
+                    {appForm.watch('packageName')
+                      ? appForm.watch('appName') || appForm.watch('packageName')
+                      : 'Pick an installed app'}
+                  </Text>
+                  {appForm.watch('packageName') ? (
+                    <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                      {appForm.watch('packageName')}
+                    </Text>
+                  ) : null}
+                </View>
+                <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+              </PressableScale>
             </Field>
           ) : (
             <>
@@ -796,12 +761,6 @@ export function SmsSettingsScreen() {
               />
             </>
           )}
-
-          {appForm.watch('packageName') ? (
-            <Text className="text-muted-foreground text-xs">
-              Selected: {appForm.watch('appName')} ({appForm.watch('packageName')})
-            </Text>
-          ) : null}
 
           <Controller
             control={appForm.control}
@@ -862,6 +821,38 @@ export function SmsSettingsScreen() {
           </View>
         </View>
       </BottomSheet>
+
+      <SmsSenderPickerSheet
+        open={sheetOpen && senderPickerOpen}
+        onClose={() => setSenderPickerOpen(false)}
+        senders={accountSuggestion.suggestions}
+        selectedSender={form.watch('senderAddress')}
+        onPick={(addr) => form.setValue('senderAddress', addr, { shouldValidate: true })}
+      />
+
+      {readPhoneContacts ? (
+        <PhoneContactPickerSheet
+          open={sheetOpen && contactPickerOpen}
+          onClose={() => setContactPickerOpen(false)}
+          onPick={(c) => {
+            form.setValue('senderAddress', c.phone, { shouldValidate: true })
+            if (!form.getValues('label')) {
+              form.setValue('label', c.name)
+            }
+          }}
+        />
+      ) : null}
+
+      <InstalledAppPickerSheet
+        open={appSheetOpen && appPickerOpen}
+        onClose={() => setAppPickerOpen(false)}
+        apps={appSuggestion.sortedApps}
+        selectedPackageName={appForm.watch('packageName')}
+        onPick={(app) => {
+          appForm.setValue('packageName', app.packageName, { shouldValidate: true })
+          appForm.setValue('appName', app.appName, { shouldValidate: true })
+        }}
+      />
     </Screen>
   )
 }

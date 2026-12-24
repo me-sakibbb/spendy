@@ -9,13 +9,13 @@ import {
   validateCustomSplit,
   type SplitMode,
 } from '@spendy/core'
-import { Chip, cn, Icon, Input, SegmentedControl, Switch, Text } from '@spendy/ui'
+import { Chip, cn, Icon, Input, PressableScale, SegmentedControl, Switch, Text } from '@spendy/ui'
 import { useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import type { Contact } from '../../data/ledger'
-import { ContactEditorSheet } from '../contacts/components'
+import { ContactPickerSheet } from '../contacts/components'
 
 export type SplitBillState = {
   enabled: boolean
@@ -117,7 +117,7 @@ export function SplitBillSection({
   contacts: Contact[]
   occurredAt: Date
 }) {
-  const [newContactOpen, setNewContactOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const liveContacts = useMemo(() => contacts.filter((c) => !c.deleted), [contacts])
   const contactById = useMemo(() => new Map(liveContacts.map((c) => [c.id, c])), [liveContacts])
 
@@ -169,26 +169,27 @@ export function SplitBillSection({
 
           <View className="gap-1.5">
             <Text className="text-muted-foreground text-xs font-medium">Who’s splitting?</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="gap-2"
+            <PressableScale
+              onPress={() => setPickerOpen(true)}
+              className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
             >
-              <Chip
-                label="+ Add person"
-                onPress={() => setNewContactOpen(true)}
-                leading={<Icon name="user-plus" size={14} className="text-link" />}
-              />
-              {liveContacts.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={c.name}
-                  selected={state.selectedContactIds.includes(c.id)}
-                  onPress={() => toggleContact(c.id)}
-                />
-              ))}
-            </ScrollView>
+              <View className="bg-card h-9 w-9 items-center justify-center rounded-full">
+                <Icon name="users" size={16} className="text-muted-foreground" />
+              </View>
+              <Text
+                className={
+                  state.selectedContactIds.length > 0
+                    ? 'flex-1 font-medium'
+                    : 'text-muted-foreground flex-1'
+                }
+                numberOfLines={1}
+              >
+                {state.selectedContactIds.length > 0
+                  ? `${state.selectedContactIds.length} selected · Edit people`
+                  : 'Pick people to split with'}
+              </Text>
+              <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+            </PressableScale>
           </View>
 
           {state.selectedContactIds.length > 0 ? (
@@ -316,14 +317,14 @@ export function SplitBillSection({
         </View>
       ) : null}
 
-      <ContactEditorSheet
-        open={newContactOpen}
-        onClose={() => setNewContactOpen(false)}
-        onSaved={(id) => {
-          if (!state.selectedContactIds.includes(id)) {
-            onChange({ ...state, selectedContactIds: [...state.selectedContactIds, id] })
-          }
-        }}
+      <ContactPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        contacts={liveContacts}
+        mode="multiple"
+        title="Who’s splitting?"
+        selectedIds={state.selectedContactIds}
+        onToggle={(c) => toggleContact(c.id)}
       />
     </View>
   )

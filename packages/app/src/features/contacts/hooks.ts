@@ -12,7 +12,7 @@ import {
   type LoanDueState,
 } from '@spendy/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Contact } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
@@ -134,7 +134,7 @@ export function useContactEditor({
   onSaved,
 }: {
   contact?: Contact | null
-  onSaved?: (id: string) => void
+  onSaved?: (id: string, saved: { name: string; phone: string | null }) => void
 }) {
   const ledger = useLedger()
   const { randomBytes } = useServices()
@@ -160,14 +160,14 @@ export function useContactEditor({
       })
       return id
     },
-    onSuccess: async (id) => {
+    onSuccess: async (id, values) => {
       haptics.success()
       setServerError(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.contacts(userId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
       ])
-      onSaved?.(id)
+      onSaved?.(id, { name: values.name, phone: values.phone || null })
     },
     onError: (err) => setServerError(errorMessage(err)),
   })
@@ -220,6 +220,166 @@ export function useDeleteContact() {
   })
 
   return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
+export type PickedContact = {
+  id: string
+  name: string
+  phone: string | null
+}
+
+/**
+ * Loads Android phone contacts into a shared device-scoped cache (`queryKeys.phoneContacts`).
+ * Checks permission silently first; when `autoRequest` is false, exposes `needsPermission` so UI
+ * can show an explicit button before prompting.
+ */
+export function useDevicePhoneContacts(enabled: boolean, options?: { autoRequest?: boolean }) {
+  const { readPhoneContacts, hasPhoneContactsPermission } = useServices()
+  const queryClient = useQueryClient()
+  const autoRequest = options?.autoRequest ?? false
+
+  const [granted, setGranted] = useState(false)
+  const [needsPermission, setNeedsPermission] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [requesting, setRequesting] = useState(false)
+  const [requestError, setRequestError] = useState<string | null>(null)
+  const autoRequestedRef = useRef(false)
+
+  const query = useQuery({
+    queryKey: queryKeys.phoneContacts,
+    enabled: Boolean(readPhoneContacts) && enabled && granted,
+    staleTime: 5 * 60_000,
+    queryFn: () => readPhoneContacts!(),
+  })
+
+  const requestAndLoad = useCallback(async () => {
+    if (!readPhoneContacts) return
+    setRequesting(true)
+    setRequestError(null)
+    try {
+      const result = await readPhoneContacts()
+      queryClient.setQueryData(queryKeys.phoneContacts, result)
+      setGranted(true)
+      setNeedsPermission(false)
+    } catch (err) {
+      setRequestError(errorMessage(err))
+      setNeedsPermission(true)
+    } finally {
+      setRequesting(false)
+    }
+  }, [readPhoneContacts, queryClient])
+
+  useEffect(() => {
+    if (!enabled) {
+      autoRequestedRef.current = false
+      setRequestError(null)
+      return
+    }
+    if (!readPhoneContacts) return
+
+    const cached = queryClient.getQueryData<PhoneContact[]>(queryKeys.phoneContacts)
+    if (cached !== undefined) {
+      setGranted(true)
+      setNeedsPermission(false)
+      return
+    }
+
+    let cancelled = false
+    const check = async () => {
+      if (hasPhoneContactsPermission) {
+        setChecking(true)
+        try {
+          const isGranted = await hasPhoneContactsPermission()
+          if (cancelled) return
+          if (isGranted) {
+            setGranted(true)
+            setNeedsPermission(false)
+            return
+          }
+        } catch {
+          if (cancelled) return
+        } finally {
+          if (!cancelled) setChecking(false)
+        }
+      }
+      if (autoRequest && !autoRequestedRef.current) {
+        autoRequestedRef.current = true
+        void requestAndLoad()
+      } else {
+        setNeedsPermission(true)
+      }
+    }
+
+    void check()
+    return () => {
+      cancelled = true
+    }
+  }, [
+    enabled,
+    readPhoneContacts,
+    hasPhoneContactsPermission,
+    autoRequest,
+    queryClient,
+    requestAndLoad,
+  ])
+
+  return {
+    available: Boolean(readPhoneContacts),
+    items: query.data ?? [],
+    loading: checking || requesting || query.isFetching,
+    error: requestError ?? (query.isError ? errorMessage(query.error) : null),
+    needsPermission,
+    requestAndLoad,
+  }
+}
+
+/**
+ * Ensures a picked Android phone contact exists as a Spendy contact, deduplicating against live
+ * contacts by normalized phone (when both have phones) or case-insensitive trimmed name.
+ */
+export function useEnsurePhoneContact() {
+  const ledger = useLedger()
+  const { randomBytes } = useServices()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+
+  return useCallback(
+    async (
+      phoneContact: PhoneContact,
+      existingContacts: readonly Contact[],
+    ): Promise<PickedContact> => {
+      const name = phoneContact.name.trim()
+      const phone = phoneContact.phone?.trim() || null
+      const normPhone = normalizePhone(phone)
+      const lowerName = name.toLowerCase()
+
+      const match = existingContacts.find((c) => {
+        if (c.deleted) return false
+        const cPhone = normalizePhone(c.phone)
+        if (normPhone && cPhone) return cPhone === normPhone
+        if (!normPhone && !cPhone) return c.name.trim().toLowerCase() === lowerName
+        return false
+      })
+      if (match) {
+        return { id: match.id, name: match.name, phone: match.phone }
+      }
+
+      const id = uuidv7(randomBytes(10))
+      await ledger.saveContact({
+        id,
+        name,
+        phone,
+        source: 'phone',
+        updatedAt: new Date().toISOString(),
+      })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.contacts(userId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
+      ])
+      return { id, name, phone }
+    },
+    [ledger, randomBytes, queryClient, userId],
+  )
 }
 
 export type ImportablePhoneContact = PhoneContact & {
@@ -277,6 +437,7 @@ export function usePhoneContactImport() {
     setSelected(new Set())
     try {
       const result = await readPhoneContacts()
+      queryClient.setQueryData(queryKeys.phoneContacts, result)
       setRawItems(result)
     } catch (err) {
       setError(errorMessage(err))

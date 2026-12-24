@@ -1,5 +1,4 @@
 import {
-  normalizePackageName,
   notificationAppFormSchema,
   suggestNotificationAppForAccount,
   type SmsParseMode,
@@ -8,16 +7,15 @@ import {
   AccountMark,
   BottomSheet,
   Button,
-  Chip,
   Field,
   Icon,
-  Input,
   ListRow,
+  PressableScale,
   Switch,
   Text,
 } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
-import { AppState, type AppStateStatus, Platform, ScrollView, View } from 'react-native'
+import { AppState, type AppStateStatus, Platform, View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
 import type { NotificationApp } from '../../data/ledger'
@@ -33,6 +31,7 @@ import {
   useToggleNotificationApp,
   useUpsertNotificationApp,
 } from './hooks'
+import { InstalledAppPickerSheet } from './pickers'
 
 /**
  * Per-account Android app notification listener section inside all non-cash accounts (F51).
@@ -52,8 +51,8 @@ export function AccountNotificationSection({ account }: { account: AccountView }
 
   const [hasPermission, setHasPermission] = useState<boolean | null>(null)
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([])
-  const [appQuery, setAppQuery] = useState('')
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [appPickerOpen, setAppPickerOpen] = useState(false)
   const [editing, setEditing] = useState<NotificationApp | undefined>(undefined)
 
   useEffect(() => {
@@ -89,15 +88,6 @@ export function AccountNotificationSection({ account }: { account: AccountView }
     [account.name, installedApps],
   )
 
-  const filteredApps = useMemo(() => {
-    const q = appQuery.trim().toLowerCase()
-    const base = suggestion.sortedApps
-    if (!q) return base.slice(0, 30)
-    return base
-      .filter((a) => a.appName.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q))
-      .slice(0, 30)
-  }, [appQuery, suggestion.sortedApps])
-
   const form = useZodForm(notificationAppFormSchema, {
     packageName: '',
     appName: '',
@@ -108,11 +98,12 @@ export function AccountNotificationSection({ account }: { account: AccountView }
   if (!isEligible) return null
 
   const smsMode = (profile?.sms_parse_mode as SmsParseMode | undefined) ?? 'off'
-  const selectedPkg = normalizePackageName(form.watch('packageName'))
+  const selectedAppName = form.watch('appName')
+  const selectedPackageName = form.watch('packageName')
 
   const openAddSheet = () => {
     setEditing(undefined)
-    setAppQuery('')
+    setAppPickerOpen(false)
     form.reset({
       packageName: suggestion.defaultApp?.packageName ?? '',
       appName: suggestion.defaultApp?.appName ?? '',
@@ -124,7 +115,7 @@ export function AccountNotificationSection({ account }: { account: AccountView }
 
   const openEditSheet = (app: NotificationApp) => {
     setEditing(app)
-    setAppQuery('')
+    setAppPickerOpen(false)
     form.reset({
       packageName: app.packageName,
       appName: app.appName,
@@ -198,9 +189,12 @@ export function AccountNotificationSection({ account }: { account: AccountView }
       )}
 
       <BottomSheet
-        open={sheetOpen}
+        open={sheetOpen && !appPickerOpen}
         onClose={() => {
-          if (!upsertApp.isPending) setSheetOpen(false)
+          if (!upsertApp.isPending) {
+            setAppPickerOpen(false)
+            setSheetOpen(false)
+          }
         }}
         label={editing ? 'Edit watched app' : 'Link app notifications'}
       >
@@ -228,34 +222,28 @@ export function AccountNotificationSection({ account }: { account: AccountView }
 
           {installedApps.length > 0 ? (
             <Field label="Installed app" error={form.formState.errors.packageName?.message}>
-              <View className="gap-2">
-                <Input
-                  value={appQuery}
-                  onChangeText={setAppQuery}
-                  placeholder="Search installed apps (e.g. RedotPay)"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <View className="flex-row gap-2">
-                    {filteredApps.map((app) => (
-                      <Chip
-                        key={app.packageName}
-                        label={app.appName}
-                        selected={selectedPkg === normalizePackageName(app.packageName)}
-                        onPress={() => {
-                          form.setValue('packageName', app.packageName, { shouldValidate: true })
-                          form.setValue('appName', app.appName, { shouldValidate: true })
-                        }}
-                      />
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
+              <PressableScale
+                onPress={() => setAppPickerOpen(true)}
+                className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
+              >
+                <AccountMark icon="bell" />
+                <View className="min-w-0 flex-1">
+                  <Text
+                    className={selectedPackageName ? 'font-medium' : 'text-muted-foreground'}
+                    numberOfLines={1}
+                  >
+                    {selectedPackageName
+                      ? selectedAppName || selectedPackageName
+                      : 'Pick an installed app'}
+                  </Text>
+                  {selectedPackageName ? (
+                    <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                      {selectedPackageName}
+                    </Text>
+                  ) : null}
+                </View>
+                <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+              </PressableScale>
             </Field>
           ) : (
             <>
@@ -276,12 +264,6 @@ export function AccountNotificationSection({ account }: { account: AccountView }
               />
             </>
           )}
-
-          {form.watch('packageName') ? (
-            <Text className="text-muted-foreground text-xs">
-              Selected: {form.watch('appName')} ({form.watch('packageName')})
-            </Text>
-          ) : null}
 
           <FormInput
             control={form.control}
@@ -327,6 +309,17 @@ export function AccountNotificationSection({ account }: { account: AccountView }
           </View>
         </View>
       </BottomSheet>
+
+      <InstalledAppPickerSheet
+        open={sheetOpen && appPickerOpen}
+        onClose={() => setAppPickerOpen(false)}
+        apps={suggestion.sortedApps}
+        selectedPackageName={selectedPackageName}
+        onPick={(app) => {
+          form.setValue('packageName', app.packageName, { shouldValidate: true })
+          form.setValue('appName', app.appName, { shouldValidate: true })
+        }}
+      />
     </View>
   )
 }

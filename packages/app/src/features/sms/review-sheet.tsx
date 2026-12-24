@@ -1,6 +1,7 @@
 import {
   displayAssetCode,
   FIAT_CURRENCIES,
+  initials,
   isPortfolioAccount,
   parseAmount,
   SMS_IMPORT_KIND_LABELS,
@@ -12,7 +13,18 @@ import {
   type SmsImportKind,
   type SmsTransferDirection,
 } from '@spendy/core'
-import { BottomSheet, Button, Chip, Field, Input, SegmentedControl, Text } from '@spendy/ui'
+import {
+  Avatar,
+  BottomSheet,
+  Button,
+  Chip,
+  Field,
+  Icon,
+  Input,
+  PressableScale,
+  SegmentedControl,
+  Text,
+} from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
@@ -23,6 +35,7 @@ import {
   type Account,
 } from '../accounts/hooks'
 import { useAutoCategory, type Categories } from '../categories/hooks'
+import { ContactPickerSheet } from '../contacts/components'
 import type { LoanView } from '../loans/hooks'
 import type { ReceivableView } from '../receivables/hooks'
 import type { RecurringRuleItem } from '../recurring'
@@ -100,10 +113,14 @@ export function ReviewSmsSheet({
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [categoryMode, setCategoryMode] = useState<'initial' | 'auto' | 'manual'>('initial')
   const [isResolvingCategory, setIsResolvingCategory] = useState(false)
+  const [contactPickerOpen, setContactPickerOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!item) return
+    if (!item) {
+      setContactPickerOpen(false)
+      return
+    }
     const itemAsset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
     const itemScale = FIAT_CURRENCIES[itemAsset].scale
     const initialAccountId =
@@ -127,6 +144,7 @@ export function ReviewSmsSheet({
     setCategoryId(item.categoryId)
     setCategoryMode('initial')
     setIsResolvingCategory(false)
+    setContactPickerOpen(false)
     setError(null)
   }, [item, liveAccounts])
 
@@ -164,6 +182,7 @@ export function ReviewSmsSheet({
     [isEntryKind, kind, recurringRules],
   )
   const liveContacts = useMemo(() => contacts.filter((c) => !c.deleted), [contacts])
+  const selectedContact = liveContacts.find((c) => c.id === contactId) ?? null
 
   useEffect(() => {
     if (!isEntryKind || recurringRuleId || categoryMode !== 'auto') return
@@ -269,306 +288,328 @@ export function ReviewSmsSheet({
   }
 
   return (
-    <BottomSheet
-      open={Boolean(item)}
-      onClose={() => {
-        if (!busy) onClose()
-      }}
-      label="Review transaction"
-    >
-      {item ? (
-        <View className="gap-4">
-          <View className="gap-1">
-            <Text role="heading" className="text-lg font-semibold tracking-tight">
-              Review transaction
-            </Text>
-            <Text className="text-muted-foreground text-xs">
-              From {item.senderAddress} ({item.sourceType === 'notification' ? 'App' : 'SMS'}) ·{' '}
-              {item.parseMethod === 'ai' ? 'Smart AI' : 'On-device'}
-            </Text>
-          </View>
-
-          <ScrollView
-            className="max-h-[480px]"
-            nestedScrollEnabled
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-4 pb-1"
-          >
-            {item.rawBody ? (
-              <View className="bg-secondary/60 border-border rounded-lg border p-3">
-                <Text className="text-muted-foreground text-xs leading-4">{item.rawBody}</Text>
-              </View>
-            ) : null}
+    <>
+      <BottomSheet
+        open={Boolean(item) && !contactPickerOpen}
+        onClose={() => {
+          if (!busy) {
+            setContactPickerOpen(false)
+            onClose()
+          }
+        }}
+        label="Review transaction"
+      >
+        {item ? (
+          <View className="gap-4">
+            <View className="gap-1">
+              <Text role="heading" className="text-lg font-semibold tracking-tight">
+                Review transaction
+              </Text>
+              <Text className="text-muted-foreground text-xs">
+                From {item.senderAddress} ({item.sourceType === 'notification' ? 'App' : 'SMS'}) ·{' '}
+                {item.parseMethod === 'ai' ? 'Smart AI' : 'On-device'}
+              </Text>
+            </View>
 
             <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
+              className="max-h-[480px]"
+              nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
-              contentContainerClassName="gap-2"
+              contentContainerClassName="gap-4 pb-1"
             >
-              {SMS_IMPORT_KINDS.map((k) => (
-                <Chip
-                  key={k}
-                  label={SMS_IMPORT_KIND_LABELS[k]}
-                  selected={kind === k}
-                  onPress={() => {
-                    setKind(k)
-                    setError(null)
-                    if (k === 'expense' || k === 'income') {
-                      setRecurringRuleId('')
-                      if (categories) {
-                        const nextList = categories.groups[k].flatMap((g) => [
-                          g.parent,
-                          ...g.children,
-                        ])
-                        if (!categoryId || !nextList.some((c) => c.id === categoryId)) {
-                          if (title.trim().length >= 2) setCategoryMode('auto')
+              {item.rawBody ? (
+                <View className="bg-secondary/60 border-border rounded-lg border p-3">
+                  <Text className="text-muted-foreground text-xs leading-4">{item.rawBody}</Text>
+                </View>
+              ) : null}
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerClassName="gap-2"
+              >
+                {SMS_IMPORT_KINDS.map((k) => (
+                  <Chip
+                    key={k}
+                    label={SMS_IMPORT_KIND_LABELS[k]}
+                    selected={kind === k}
+                    onPress={() => {
+                      setKind(k)
+                      setError(null)
+                      if (k === 'expense' || k === 'income') {
+                        setRecurringRuleId('')
+                        if (categories) {
+                          const nextList = categories.groups[k].flatMap((g) => [
+                            g.parent,
+                            ...g.children,
+                          ])
+                          if (!categoryId || !nextList.some((c) => c.id === categoryId)) {
+                            if (title.trim().length >= 2) setCategoryMode('auto')
+                          }
                         }
                       }
-                    }
-                  }}
-                />
-              ))}
-            </ScrollView>
-
-            <View className="flex-row gap-3">
-              <View className="flex-1">
-                <Field label={`Amount (${displayAssetCode(asset)})`}>
-                  <Input
-                    value={amountText}
-                    onChangeText={setAmountText}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
+                    }}
                   />
-                </Field>
-              </View>
-              {showFeeField ? (
+                ))}
+              </ScrollView>
+
+              <View className="flex-row gap-3">
                 <View className="flex-1">
-                  <Field label="Fee (optional)">
+                  <Field label={`Amount (${displayAssetCode(asset)})`}>
                     <Input
-                      value={feeText}
-                      onChangeText={setFeeText}
+                      value={amountText}
+                      onChangeText={setAmountText}
                       keyboardType="decimal-pad"
-                      placeholder="0"
+                      placeholder="0.00"
                     />
                   </Field>
                 </View>
+                {showFeeField ? (
+                  <View className="flex-1">
+                    <Field label="Fee (optional)">
+                      <Input
+                        value={feeText}
+                        onChangeText={setFeeText}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                      />
+                    </Field>
+                  </View>
+                ) : null}
+              </View>
+
+              <Field label="Title / Note">
+                <Input
+                  value={title}
+                  onChangeText={(next) => {
+                    setTitle(next)
+                    if (categoryMode !== 'manual') setCategoryMode('auto')
+                  }}
+                  placeholder="e.g. Shwapno Groceries"
+                  maxLength={120}
+                />
+              </Field>
+
+              {kind === 'transfer' ? (
+                <SegmentedControl
+                  label="Transfer direction"
+                  options={TRANSFER_DIR_OPTIONS}
+                  value={transferDirection}
+                  onChange={setTransferDirection}
+                />
               ) : null}
-            </View>
 
-            <Field label="Title / Note">
-              <Input
-                value={title}
-                onChangeText={(next) => {
-                  setTitle(next)
-                  if (categoryMode !== 'manual') setCategoryMode('auto')
-                }}
-                placeholder="e.g. Shwapno Groceries"
-                maxLength={120}
-              />
-            </Field>
+              {kind === 'loan' ? (
+                <SegmentedControl
+                  label="Loan direction"
+                  options={LOAN_DIR_OPTIONS}
+                  value={loanDirection}
+                  onChange={setLoanDirection}
+                />
+              ) : null}
 
-            {kind === 'transfer' ? (
-              <SegmentedControl
-                label="Transfer direction"
-                options={TRANSFER_DIR_OPTIONS}
-                value={transferDirection}
-                onChange={setTransferDirection}
-              />
-            ) : null}
-
-            {kind === 'loan' ? (
-              <SegmentedControl
-                label="Loan direction"
-                options={LOAN_DIR_OPTIONS}
-                value={loanDirection}
-                onChange={setLoanDirection}
-              />
-            ) : null}
-
-            <Field label={kind === 'transfer' ? 'Primary account' : 'Account'}>
-              <AccountChips
-                accounts={liveAccounts}
-                selectedId={accountId}
-                selectedAsset={accountSel.isValid ? accountAsset : ''}
-                onPick={(id, nextAsset) => {
-                  setAccountId(id)
-                  setAccountAsset(nextAsset ?? '')
-                  if (id === peerAccountId) {
-                    setPeerAccountId('')
-                    setPeerAsset('')
-                  }
-                }}
-              />
-            </Field>
-
-            {kind === 'transfer' ? (
-              <Field label={transferDirection === 'in' ? 'From account' : 'To account'}>
+              <Field label={kind === 'transfer' ? 'Primary account' : 'Account'}>
                 <AccountChips
-                  accounts={liveAccounts.filter((a) => a.id !== accountId)}
-                  selectedId={peerAccountId}
-                  selectedAsset={peerSel.isValid ? peerAsset : ''}
+                  accounts={liveAccounts}
+                  selectedId={accountId}
+                  selectedAsset={accountSel.isValid ? accountAsset : ''}
                   onPick={(id, nextAsset) => {
-                    setPeerAccountId(id)
-                    setPeerAsset(nextAsset ?? '')
+                    setAccountId(id)
+                    setAccountAsset(nextAsset ?? '')
+                    if (id === peerAccountId) {
+                      setPeerAccountId('')
+                      setPeerAsset('')
+                    }
                   }}
                 />
               </Field>
-            ) : kind === 'loan_repayment' ? (
-              <Field label={`Open ${asset} loan`}>
-                {matchingLoans.length === 0 ? (
-                  <Text className="text-muted-foreground text-sm">
-                    No open {asset} loans found.
-                  </Text>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerClassName="gap-2"
-                  >
-                    {matchingLoans.map((loan) => (
-                      <Chip
-                        key={loan.id}
-                        label={`${loan.contactName} · ${loan.remainingLabel} (${loan.direction === 'lent' ? 'owes you' : 'you owe'})`}
-                        selected={loanId === loan.id}
-                        onPress={() => setLoanId(loan.id)}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
-              </Field>
-            ) : kind === 'loan' ? (
-              <Field label={loanDirection === 'lent' ? 'Lent to' : 'Borrowed from'}>
-                {liveContacts.length === 0 ? (
-                  <Text className="text-muted-foreground text-sm">
-                    Add a contact first in Money → Loans.
-                  </Text>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerClassName="gap-2"
-                  >
-                    {liveContacts.map((c) => (
-                      <Chip
-                        key={c.id}
-                        label={c.name}
-                        selected={contactId === c.id}
-                        onPress={() => setContactId(c.id)}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
-              </Field>
-            ) : kind === 'receivable_receipt' ? (
-              <Field label={`Pending ${asset} receivable`}>
-                {matchingReceivables.length === 0 ? (
-                  <Text className="text-muted-foreground text-sm">
-                    No pending {asset} receivables found.
-                  </Text>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerClassName="gap-2"
-                  >
-                    {matchingReceivables.map((rec) => (
-                      <Chip
-                        key={rec.id}
-                        label={`${rec.title} · ${rec.remainingToReceiveLabel}`}
-                        selected={receivableId === rec.id}
-                        onPress={() => setReceivableId(rec.id)}
-                      />
-                    ))}
-                  </ScrollView>
-                )}
-              </Field>
-            ) : (
-              <>
-                {matchingRecurring.length > 0 ? (
-                  <Field label="Link recurring bill (optional)">
+
+              {kind === 'transfer' ? (
+                <Field label={transferDirection === 'in' ? 'From account' : 'To account'}>
+                  <AccountChips
+                    accounts={liveAccounts.filter((a) => a.id !== accountId)}
+                    selectedId={peerAccountId}
+                    selectedAsset={peerSel.isValid ? peerAsset : ''}
+                    onPick={(id, nextAsset) => {
+                      setPeerAccountId(id)
+                      setPeerAsset(nextAsset ?? '')
+                    }}
+                  />
+                </Field>
+              ) : kind === 'loan_repayment' ? (
+                <Field label={`Open ${asset} loan`}>
+                  {matchingLoans.length === 0 ? (
+                    <Text className="text-muted-foreground text-sm">
+                      No open {asset} loans found.
+                    </Text>
+                  ) : (
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
                       keyboardShouldPersistTaps="handled"
                       contentContainerClassName="gap-2"
                     >
-                      <Chip
-                        label="None"
-                        selected={!recurringRuleId}
-                        onPress={() => setRecurringRuleId('')}
-                      />
-                      {matchingRecurring.map((rule) => (
+                      {matchingLoans.map((loan) => (
                         <Chip
-                          key={rule.id}
-                          label={`${rule.note} · ${rule.amountLabel}`}
-                          selected={recurringRuleId === rule.id}
-                          onPress={() => setRecurringRuleId(rule.id)}
+                          key={loan.id}
+                          label={`${loan.contactName} · ${loan.remainingLabel} (${loan.direction === 'lent' ? 'owes you' : 'you owe'})`}
+                          selected={loanId === loan.id}
+                          onPress={() => setLoanId(loan.id)}
                         />
                       ))}
                     </ScrollView>
-                  </Field>
-                ) : null}
-
-                {!recurringRuleId ? (
-                  <Field
-                    label={
-                      categoryMode === 'auto' && auto.isDetecting
-                        ? 'Category · Detecting…'
-                        : 'Category'
-                    }
+                  )}
+                </Field>
+              ) : kind === 'loan' ? (
+                <Field label={loanDirection === 'lent' ? 'Lent to' : 'Borrowed from'}>
+                  <PressableScale
+                    onPress={() => setContactPickerOpen(true)}
+                    className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
                   >
+                    {selectedContact ? (
+                      <>
+                        <Avatar initials={initials(selectedContact.name)} />
+                        <View className="min-w-0 flex-1">
+                          <Text className="font-medium" numberOfLines={1}>
+                            {selectedContact.name}
+                          </Text>
+                          {selectedContact.phone ? (
+                            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+                              {selectedContact.phone}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </>
+                    ) : (
+                      <>
+                        <View className="bg-card h-10 w-10 items-center justify-center rounded-full">
+                          <Icon name="user-plus" size={18} className="text-muted-foreground" />
+                        </View>
+                        <Text className="text-muted-foreground flex-1">Pick or add a person</Text>
+                      </>
+                    )}
+                    <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+                  </PressableScale>
+                </Field>
+              ) : kind === 'receivable_receipt' ? (
+                <Field label={`Pending ${asset} receivable`}>
+                  {matchingReceivables.length === 0 ? (
+                    <Text className="text-muted-foreground text-sm">
+                      No pending {asset} receivables found.
+                    </Text>
+                  ) : (
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
                       keyboardShouldPersistTaps="handled"
+                      contentContainerClassName="gap-2"
                     >
-                      <View className="flex-row gap-2">
-                        {flatCategories.map((cat) => (
+                      {matchingReceivables.map((rec) => (
+                        <Chip
+                          key={rec.id}
+                          label={`${rec.title} · ${rec.remainingToReceiveLabel}`}
+                          selected={receivableId === rec.id}
+                          onPress={() => setReceivableId(rec.id)}
+                        />
+                      ))}
+                    </ScrollView>
+                  )}
+                </Field>
+              ) : (
+                <>
+                  {matchingRecurring.length > 0 ? (
+                    <Field label="Link recurring bill (optional)">
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerClassName="gap-2"
+                      >
+                        <Chip
+                          label="None"
+                          selected={!recurringRuleId}
+                          onPress={() => setRecurringRuleId('')}
+                        />
+                        {matchingRecurring.map((rule) => (
                           <Chip
-                            key={cat.id}
-                            label={cat.name}
-                            selected={categoryId === cat.id}
-                            onPress={() => {
-                              setCategoryId(cat.id)
-                              setCategoryMode('manual')
-                            }}
+                            key={rule.id}
+                            label={`${rule.note} · ${rule.amountLabel}`}
+                            selected={recurringRuleId === rule.id}
+                            onPress={() => setRecurringRuleId(rule.id)}
                           />
                         ))}
-                      </View>
-                    </ScrollView>
-                  </Field>
-                ) : null}
-              </>
-            )}
+                      </ScrollView>
+                    </Field>
+                  ) : null}
 
-            {error ? <Text className="text-destructive text-sm">{error}</Text> : null}
-          </ScrollView>
+                  {!recurringRuleId ? (
+                    <Field
+                      label={
+                        categoryMode === 'auto' && auto.isDetecting
+                          ? 'Category · Detecting…'
+                          : 'Category'
+                      }
+                    >
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        <View className="flex-row gap-2">
+                          {flatCategories.map((cat) => (
+                            <Chip
+                              key={cat.id}
+                              label={cat.name}
+                              selected={categoryId === cat.id}
+                              onPress={() => {
+                                setCategoryId(cat.id)
+                                setCategoryMode('manual')
+                              }}
+                            />
+                          ))}
+                        </View>
+                      </ScrollView>
+                    </Field>
+                  ) : null}
+                </>
+              )}
 
-          <View className="flex-row gap-3">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              disabled={isConfirming || isResolvingCategory}
-              loading={isDismissing}
-              onPress={() => onDismiss(item.id)}
-            >
-              <Text>Dismiss</Text>
-            </Button>
-            <Button
-              className="flex-[2]"
-              disabled={isDismissing}
-              loading={isConfirming || isResolvingCategory}
-              onPress={() => void handleConfirm()}
-            >
-              <Text>Confirm &amp; Save</Text>
-            </Button>
+              {error ? <Text className="text-destructive text-sm">{error}</Text> : null}
+            </ScrollView>
+
+            <View className="flex-row gap-3">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={isConfirming || isResolvingCategory}
+                loading={isDismissing}
+                onPress={() => onDismiss(item.id)}
+              >
+                <Text>Dismiss</Text>
+              </Button>
+              <Button
+                className="flex-[2]"
+                disabled={isDismissing}
+                loading={isConfirming || isResolvingCategory}
+                onPress={() => void handleConfirm()}
+              >
+                <Text>Confirm &amp; Save</Text>
+              </Button>
+            </View>
           </View>
-        </View>
-      ) : null}
-    </BottomSheet>
+        ) : null}
+      </BottomSheet>
+
+      <ContactPickerSheet
+        open={Boolean(item) && contactPickerOpen}
+        onClose={() => setContactPickerOpen(false)}
+        contacts={liveContacts}
+        mode="single"
+        title={loanDirection === 'lent' ? 'Lent to' : 'Borrowed from'}
+        selectedId={contactId}
+        onPick={(c) => setContactId(c.id)}
+      />
+    </>
   )
 }

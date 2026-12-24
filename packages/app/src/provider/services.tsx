@@ -101,6 +101,8 @@ export type PlatformServices = {
   /** Ledger store; defaults to Supabase (web). Android passes its offline store (F12). */
   ledger?: LedgerRepository
   haptics?: Haptics
+  /** Checks whether address-book permission is already granted without prompting (Android only, F27). */
+  hasPhoneContactsPermission?: () => Promise<boolean>
   /** Reads the device's address book after requesting permission (Android only, F27). */
   readPhoneContacts?: () => Promise<PhoneContact[]>
   /** Reads transactional SMS from the Android inbox (Android only, F51). */

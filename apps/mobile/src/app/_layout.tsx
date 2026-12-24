@@ -20,7 +20,7 @@ import {
   installMobileErrorTracking,
   mobileAnalytics,
 } from '../lib/analytics'
-import { readPhoneContacts } from '../lib/contacts'
+import { hasPhoneContactsPermission, readPhoneContacts } from '../lib/contacts'
 import { exportFile } from '../lib/export-file'
 import { signInWithGoogle, signOutOfGoogle } from '../lib/google'
 import { haptics } from '../lib/haptics'
@@ -101,6 +101,7 @@ export default function RootLayout() {
       onSignOut={signOutOfGoogle}
       randomBytes={getRandomBytes}
       haptics={haptics}
+      hasPhoneContactsPermission={hasPhoneContactsPermission}
       readPhoneContacts={readPhoneContacts}
       smsReader={smsReader}
       notificationReader={notificationReader}

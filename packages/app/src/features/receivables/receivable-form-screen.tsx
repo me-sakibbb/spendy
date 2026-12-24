@@ -1,10 +1,11 @@
-import { FIAT_CURRENCIES, parseAmount, uuidv7 } from '@spendy/core'
+import { FIAT_CURRENCIES, initials, parseAmount, uuidv7 } from '@spendy/core'
 import {
+  Avatar,
   Button,
-  Chip,
   Field,
   Icon,
   Input,
+  PressableScale,
   Screen,
   ScreenHeader,
   SegmentedControl,
@@ -12,7 +13,7 @@ import {
   Text,
 } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { useAppRouter, useRouteParam } from '../../lib/navigation'
@@ -24,7 +25,7 @@ import { useSession } from '../auth/session'
 import { FormError } from '../auth/components'
 import { CategoryChip } from '../categories/components'
 import { useCategories } from '../categories/hooks'
-import { ContactEditorSheet } from '../contacts/components'
+import { ContactPickerSheet } from '../contacts/components'
 import {
   buildDisbursementDrafts,
   DisbursementEditor,
@@ -71,7 +72,7 @@ export function ReceivableFormScreen() {
   const [lumpAmount, setLumpAmount] = useState('')
   const [lumpName, setLumpName] = useState('')
   const [items, setItems] = useState<DisbursementEditorItem[]>([])
-  const [newClientOpen, setNewClientOpen] = useState(false)
+  const [clientPickerOpen, setClientPickerOpen] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
   const { save, isPending, error } = useSaveReceivable()
@@ -263,90 +264,52 @@ export function ReceivableFormScreen() {
         </ScrollView>
       </Field>
 
-      <Field
-        label="From who / Client (optional)"
-        hint={
-          !contactId && payerName.trim()
-            ? `Will create “${payerName.trim()}” as a new contact`
-            : undefined
-        }
-      >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-2 pb-2"
+      <Field label="From who / Client (optional)">
+        <PressableScale
+          onPress={() => setClientPickerOpen(true)}
+          className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
         >
-          <Chip
-            label="+ New person"
-            onPress={() => setNewClientOpen(true)}
-            leading={<Icon name="user-plus" size={14} className="text-link" />}
-          />
-          {contacts
-            .filter((c) => !c.deleted)
-            .map((c) => (
-              <Chip
-                key={c.id}
-                label={c.name}
-                selected={contactId === c.id}
-                onPress={() => {
-                  if (contactId === c.id) {
-                    setContactId(null)
-                    setPayerName('')
-                  } else {
-                    setContactId(c.id)
-                    setPayerName(c.name)
-                  }
+          {payerName.trim() ? (
+            <>
+              <Avatar initials={initials(payerName.trim())} />
+              <Text className="min-w-0 flex-1 font-medium" numberOfLines={1}>
+                {payerName.trim()}
+              </Text>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation()
+                  setContactId(null)
+                  setPayerName('')
                 }}
-              />
-            ))}
-        </ScrollView>
-        <Input
-          value={payerName}
-          onChangeText={(v) => {
-            setPayerName(v)
-            const lower = v.trim().toLowerCase()
-            const match = lower
-              ? contacts.find((c) => !c.deleted && c.name.trim().toLowerCase() === lower)
-              : undefined
-            setContactId(match?.id ?? null)
-          }}
-          placeholder="Pick a contact or type client name"
-          maxLength={80}
-        />
-        {!contactId && payerName.trim().length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-1.5 pt-1.5"
-          >
-            {contacts
-              .filter(
-                (c) => !c.deleted && c.name.toLowerCase().includes(payerName.trim().toLowerCase()),
-              )
-              .slice(0, 5)
-              .map((c) => (
-                <Chip
-                  key={c.id}
-                  label={c.name}
-                  onPress={() => {
-                    setContactId(c.id)
-                    setPayerName(c.name)
-                  }}
-                />
-              ))}
-          </ScrollView>
-        ) : null}
+                hitSlop={8}
+                aria-label="Clear client"
+                className="h-7 w-7 items-center justify-center rounded-full active:opacity-70"
+              >
+                <Icon name="x" size={16} className="text-muted-foreground" />
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View className="bg-card h-10 w-10 items-center justify-center rounded-full">
+                <Icon name="user-plus" size={18} className="text-muted-foreground" />
+              </View>
+              <Text className="text-muted-foreground flex-1">Pick or add a person</Text>
+              <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+            </>
+          )}
+        </PressableScale>
       </Field>
 
-      <ContactEditorSheet
-        open={newClientOpen}
-        onClose={() => setNewClientOpen(false)}
-        onSaved={(newCid) => {
-          const found = contacts.find((c) => c.id === newCid)
-          setContactId(newCid)
-          if (found) setPayerName(found.name)
+      <ContactPickerSheet
+        open={clientPickerOpen}
+        onClose={() => setClientPickerOpen(false)}
+        contacts={contacts}
+        mode="single"
+        title="From who / Client"
+        selectedId={contactId}
+        onPick={(c) => {
+          setContactId(c.id)
+          setPayerName(c.name)
         }}
       />
 

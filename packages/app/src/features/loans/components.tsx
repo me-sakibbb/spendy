@@ -8,13 +8,12 @@ import {
   Field,
   Icon,
   PressableScale,
-  SearchInput,
   SegmentedControl,
   Text,
 } from '@spendy/ui'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect } from 'react'
 import { Controller } from 'react-hook-form'
-import { ScrollView, View } from 'react-native'
+import { View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import { FormInput } from '../../components/form-input'
@@ -22,7 +21,7 @@ import { FxRatePill } from '../../components/fx-rate-pill'
 import type { Contact, LoanRepayment } from '../../data/ledger'
 import { useHaptics } from '../../provider/services'
 import { FormError } from '../auth/components'
-import { ContactEditorSheet } from '../contacts/components'
+import { ContactPickerSheet as SharedContactPickerSheet } from '../contacts/components'
 import { AccountChips } from '../transactions/components'
 import { useContactRepaymentEditor, useRepaymentEditor } from './form-hooks'
 import type { LoanView } from './hooks'
@@ -211,7 +210,7 @@ export function LoanCard({
   )
 }
 
-/** Searchable contact picker with inline "+ Add new contact" creation (F27, F28). */
+/** Searchable contact picker delegating to the shared drawer (incl. Android phone contacts) (F27, F28). */
 export function ContactPickerSheet({
   open,
   contacts,
@@ -225,104 +224,16 @@ export function ContactPickerSheet({
   onPick: (id: string) => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [createOpen, setCreateOpen] = useState(false)
-  const haptics = useHaptics()
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return contacts
-    return contacts.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.phone ?? '').toLowerCase().includes(q),
-    )
-  }, [contacts, query])
-
   return (
-    <>
-      <BottomSheet open={open && !createOpen} onClose={onClose} label="Pick a contact">
-        <View className="gap-4">
-          <View className="flex-row items-center justify-between">
-            <Text role="heading" className="text-xl font-semibold tracking-tight">
-              Choose person
-            </Text>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="gap-1.5"
-              onPress={() => setCreateOpen(true)}
-            >
-              <Icon name="plus" size={16} className="text-foreground" />
-              <Text>New</Text>
-            </Button>
-          </View>
-
-          {contacts.length > 0 ? (
-            <SearchInput value={query} onChangeText={setQuery} placeholder="Search contacts" />
-          ) : null}
-
-          {filtered.length === 0 ? (
-            <View className="items-center gap-3 py-6">
-              <Text className="text-muted-foreground text-center text-sm">
-                {query.trim()
-                  ? 'No contact matches that search.'
-                  : 'Add a person first to record a loan.'}
-              </Text>
-              <Button className="gap-2" onPress={() => setCreateOpen(true)}>
-                <Icon name="user-plus" size={18} className="text-primary-foreground" />
-                <Text>Add new contact</Text>
-              </Button>
-            </View>
-          ) : (
-            <ScrollView
-              className="max-h-72"
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="gap-2"
-            >
-              {filtered.map((contact) => {
-                const active = contact.id === selectedId
-                return (
-                  <PressableScale
-                    key={contact.id}
-                    onPress={() => {
-                      haptics.tap()
-                      onPick(contact.id)
-                      onClose()
-                    }}
-                    className={cn(
-                      'bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3',
-                      active && 'border-primary border',
-                    )}
-                  >
-                    <Avatar initials={initials(contact.name)} />
-                    <View className="min-w-0 flex-1">
-                      <Text className="font-medium" numberOfLines={1}>
-                        {contact.name}
-                      </Text>
-                      {contact.phone ? (
-                        <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-                          {contact.phone}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {active ? <Icon name="check" size={18} className="text-link" /> : null}
-                  </PressableScale>
-                )
-              })}
-            </ScrollView>
-          )}
-        </View>
-      </BottomSheet>
-
-      <ContactEditorSheet
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onSaved={(newId) => {
-          onPick(newId)
-          onClose()
-        }}
-      />
-    </>
+    <SharedContactPickerSheet
+      open={open}
+      onClose={onClose}
+      contacts={contacts}
+      mode="single"
+      title="Choose person"
+      selectedId={selectedId}
+      onPick={(contact) => onPick(contact.id)}
+    />
   )
 }
 

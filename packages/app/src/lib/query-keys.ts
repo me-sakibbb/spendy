@@ -16,6 +16,8 @@ export const queryKeys = {
   preferencesDraft: ['preferences-draft'] as const,
   /** Device-only Home setting (hide amounts), per device not per user. */
   hideAmounts: ['device', 'hideAmounts'] as const,
+  /** Device-only cached phone contacts (Android only, F27). */
+  phoneContacts: ['device', 'phoneContacts'] as const,
   categories: (userId: string | undefined) => ['categories', userId] as const,
   tags: (userId: string | undefined, query: string) => ['tags', userId, query] as const,
   quickAddDefaults: (userId: string | undefined) => ['quick-add-defaults', userId] as const,

@@ -1,12 +1,7 @@
-import {
-  normalizeSmsSender,
-  smsSenderFormSchema,
-  suggestSmsSenderForAccount,
-  type SmsParseMode,
-} from '@spendy/core'
-import { AccountMark, BottomSheet, Button, Chip, Icon, ListRow, Switch, Text } from '@spendy/ui'
+import { smsSenderFormSchema, suggestSmsSenderForAccount, type SmsParseMode } from '@spendy/core'
+import { AccountMark, BottomSheet, Button, Icon, ListRow, Switch, Text } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
-import { Platform, ScrollView, View } from 'react-native'
+import { Platform, View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
 import type { SmsSender } from '../../data/ledger'
@@ -15,9 +10,11 @@ import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useServices } from '../../provider/services'
 import type { AccountView } from '../accounts/hooks'
+import { PhoneContactPickerSheet } from '../contacts/components'
 import { useProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
 import { useDeleteSmsSender, useSmsSenders, useToggleSmsSender, useUpsertSmsSender } from './hooks'
+import { SmsSenderPickerSheet } from './pickers'
 
 /**
  * Per-account transactional SMS sender section inside non-cash fiat accounts (F51).
@@ -46,6 +43,8 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null)
   const [recentSenders, setRecentSenders] = useState<string[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [senderPickerOpen, setSenderPickerOpen] = useState(false)
+  const [contactPickerOpen, setContactPickerOpen] = useState(false)
   const [editing, setEditing] = useState<SmsSender | undefined>(undefined)
 
   useEffect(() => {
@@ -88,6 +87,8 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
 
   const openAddSheet = () => {
     setEditing(undefined)
+    setSenderPickerOpen(false)
+    setContactPickerOpen(false)
     form.reset({
       senderAddress: suggestion.defaultSender ?? '',
       accountId: account.id,
@@ -98,6 +99,8 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
 
   const openEditSheet = (sender: SmsSender) => {
     setEditing(sender)
+    setSenderPickerOpen(false)
+    setContactPickerOpen(false)
     form.reset({
       senderAddress: sender.senderAddress,
       accountId: account.id,
@@ -115,24 +118,6 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
       setRecentSenders(list)
     } else {
       toast.show({ message: 'SMS permission is needed to load your recent senders.' })
-    }
-  }
-
-  const pickFromContacts = async () => {
-    if (!readPhoneContacts) return
-    try {
-      const contacts = await readPhoneContacts()
-      const withPhone = contacts.find((c) => c.phone)
-      if (!withPhone?.phone) {
-        toast.show({ message: 'No phone numbers found in contacts.' })
-        return
-      }
-      form.setValue('senderAddress', withPhone.phone, { shouldValidate: true })
-      if (!form.getValues('label')) {
-        form.setValue('label', withPhone.name)
-      }
-    } catch (err) {
-      toast.show({ message: err instanceof Error ? err.message : 'Could not read contacts' })
     }
   }
 
@@ -199,9 +184,13 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
       )}
 
       <BottomSheet
-        open={sheetOpen}
+        open={sheetOpen && !senderPickerOpen && !contactPickerOpen}
         onClose={() => {
-          if (!upsertSender.isPending) setSheetOpen(false)
+          if (!upsertSender.isPending) {
+            setSenderPickerOpen(false)
+            setContactPickerOpen(false)
+            setSheetOpen(false)
+          }
         }}
         label={editing ? 'Edit SMS sender' : 'Add SMS sender'}
       >
@@ -221,27 +210,14 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
           />
 
           {suggestion.suggestions.length > 0 ? (
-            <View className="gap-1.5">
-              <Text className="text-muted-foreground text-xs font-medium">
+            <Button variant="secondary" size="sm" onPress={() => setSenderPickerOpen(true)}>
+              <Icon name="message-square" size={14} className="text-foreground" />
+              <Text>
                 {suggestion.askFromList
                   ? "Choose your bank's SMS sender"
-                  : 'Suggested & recent SMS senders'}
+                  : 'Choose from suggested & recent senders'}
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View className="flex-row gap-2">
-                  {suggestion.suggestions.map((addr) => (
-                    <Chip
-                      key={addr}
-                      label={addr}
-                      selected={
-                        normalizeSmsSender(form.watch('senderAddress')) === normalizeSmsSender(addr)
-                      }
-                      onPress={() => form.setValue('senderAddress', addr, { shouldValidate: true })}
-                    />
-                  ))}
-                </View>
-              </ScrollView>
-            </View>
+            </Button>
           ) : null}
 
           {smsReader?.isAvailable && hasPermission === false ? (
@@ -252,7 +228,7 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
           ) : null}
 
           {readPhoneContacts ? (
-            <Button variant="secondary" size="sm" onPress={() => void pickFromContacts()}>
+            <Button variant="secondary" size="sm" onPress={() => setContactPickerOpen(true)}>
               <Icon name="user-plus" size={14} className="text-foreground" />
               <Text>Pick from contacts</Text>
             </Button>
@@ -302,6 +278,27 @@ export function AccountSmsSection({ account }: { account: AccountView }) {
           </View>
         </View>
       </BottomSheet>
+
+      <SmsSenderPickerSheet
+        open={sheetOpen && senderPickerOpen}
+        onClose={() => setSenderPickerOpen(false)}
+        senders={suggestion.suggestions}
+        selectedSender={form.watch('senderAddress')}
+        onPick={(addr) => form.setValue('senderAddress', addr, { shouldValidate: true })}
+      />
+
+      {readPhoneContacts ? (
+        <PhoneContactPickerSheet
+          open={sheetOpen && contactPickerOpen}
+          onClose={() => setContactPickerOpen(false)}
+          onPick={(c) => {
+            form.setValue('senderAddress', c.phone, { shouldValidate: true })
+            if (!form.getValues('label')) {
+              form.setValue('label', c.name)
+            }
+          }}
+        />
+      ) : null}
     </View>
   )
 }

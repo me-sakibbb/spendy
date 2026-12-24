@@ -16,10 +16,12 @@ Spec:
 
 As built: manual add/edit/soft-delete (blocked while the contact has open loans, with Undo toast
 for settled/empty contacts) at `/contacts` and `/contacts/[id]`, opened from Settings or Loans,
-plus inline contact creation inside the loan picker. Android adds searchable multi-select phone
-contact import (`expo-contacts` via `PlatformServices.readPhoneContacts`, deduplicated by
-normalized phone number or case-insensitive name). Per-contact running balance is computed in BDT
-at today's FX rate.
+plus inline contact creation inside the shared searchable `ContactPickerSheet` drawer (used by
+loans, bill splits, receivables, disbursements, and SMS review). Android uses the Expo SDK 58
+`expo-contacts` class-based API (`Contact.getAllDetails`) via `PlatformServices.readPhoneContacts`
+and `hasPhoneContactsPermission` to support both multi-select import and direct pick-and-save
+inside `ContactPickerSheet` (deduplicated by normalized phone number or case-insensitive name).
+Per-contact running balance is computed in BDT at today's FX rate.
 
 ### F28. Loan records `MVP` · Done
 
@@ -101,6 +103,7 @@ Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/
 - 2026-11-23: Loans always offer a "None (no account)" option alongside accounts for pre-existing/past loans already reflected in balances (no account balance change, no principal ledger row, no fee); when None is selected, a `BDT | USD` currency switch (default BDT) sets `loans.asset`. Repayments still pick an account matching the loan's currency.
 - 2026-12-24: Single `Record payment` button replaces the separate `Record repayment` + `Settle` buttons on `LoanDetailScreen` (the sheet's `Full` preset handles one-tap settlement).
 - 2026-12-24: `ContactDetailScreen` (`/contacts/[id]`, reached from By person mode) includes a `Record payment` button for open loans that opens `ContactRepaymentSheet`, applying partial or full payments oldest-first (FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed, and any outgoing transaction fee applied once to the first leg).
+- 2026-12-24: Migrated `apps/mobile/src/lib/contacts.ts` to the Expo SDK 58 `expo-contacts` class-based API (`Contact.getAllDetails`, `getPermissionsAsync`, `requestPermissionsAsync`) since legacy `getContactsAsync` on the root import throws at runtime. Replaced all horizontal contact chip lists (splits, receivables, disbursements, SMS review) with the shared searchable vertical `ContactPickerSheet` drawer (single & multiple modes, inline `+ New`, and direct Android phone-contact selection with save-on-pick).
 
 ## Open questions
 

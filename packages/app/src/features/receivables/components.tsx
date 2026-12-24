@@ -1,5 +1,6 @@
 import {
   formatMoney,
+  initials,
   parseAmount,
   parseOptionalFee,
   proRataReceiptSplit,
@@ -8,6 +9,7 @@ import {
 } from '@spendy/core'
 import {
   AccountMark,
+  Avatar,
   BottomSheet,
   Button,
   Chip,
@@ -27,7 +29,7 @@ import type { Contact, DisbursementItemDraft, LedgerRepository } from '../../dat
 import { useHaptics, useServices } from '../../provider/services'
 import type { Account } from '../accounts/hooks'
 import { FormError } from '../auth/components'
-import { ContactEditorSheet } from '../contacts/components'
+import { ContactPickerSheet } from '../contacts/components'
 import { AccountChips } from '../transactions/components'
 import { useRecordDisbursement, useRecordReceipt, type ReceivableView } from './hooks'
 
@@ -313,7 +315,7 @@ export function DisbursementEditor({
   onItemsChange: (next: DisbursementEditorItem[]) => void
 }) {
   const { randomBytes } = useServices()
-  const [newContactOpen, setNewContactOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const liveContacts = useMemo(() => contacts.filter((c) => !c.deleted), [contacts])
 
   const plannedTotal = useMemo(() => {
@@ -329,7 +331,7 @@ export function DisbursementEditor({
 
   const netIncome = totalMinor > plannedTotal ? totalMinor - plannedTotal : 0n
 
-  function addItem(contact?: Contact) {
+  function addItem(contact?: { id: string; name: string }) {
     onItemsChange([
       ...items,
       {
@@ -390,133 +392,92 @@ export function DisbursementEditor({
               keyboardType="decimal-pad"
             />
           </Field>
-          <Field
-            label="Recipient (optional)"
-            hint={
-              lumpName.trim() && !lumpExactMatch
-                ? `Will create "${lumpName.trim()}" as a new contact`
-                : undefined
-            }
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="gap-2 pb-2"
+          <Field label="Recipient (optional)">
+            <PressableScale
+              onPress={() => setPickerOpen(true)}
+              className="bg-secondary flex-row items-center gap-3 rounded-lg px-3.5 py-3"
             >
-              <Chip
-                label="+ New person"
-                onPress={() => setNewContactOpen(true)}
-                leading={<Icon name="user-plus" size={14} className="text-link" />}
-              />
-              {liveContacts.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={c.name}
-                  selected={lumpExactMatch?.id === c.id}
-                  onPress={() => onLumpNameChange(c.name)}
-                />
-              ))}
-            </ScrollView>
-            <Input
-              value={lumpName}
-              onChangeText={onLumpNameChange}
-              placeholder="Pick a contact or type a name"
-              maxLength={80}
-            />
+              {lumpName.trim() ? (
+                <>
+                  <Avatar initials={initials(lumpName.trim())} />
+                  <Text className="min-w-0 flex-1 font-medium" numberOfLines={1}>
+                    {lumpName.trim()}
+                  </Text>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation()
+                      onLumpNameChange('')
+                    }}
+                    hitSlop={8}
+                    aria-label="Clear recipient"
+                    className="h-7 w-7 items-center justify-center rounded-full active:opacity-70"
+                  >
+                    <Icon name="x" size={16} className="text-muted-foreground" />
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <View className="bg-card h-10 w-10 items-center justify-center rounded-full">
+                    <Icon name="user-plus" size={18} className="text-muted-foreground" />
+                  </View>
+                  <Text className="text-muted-foreground flex-1">Pick a contact (optional)</Text>
+                  <Icon name="chevron-right" size={18} className="text-muted-foreground" />
+                </>
+              )}
+            </PressableScale>
           </Field>
         </View>
       ) : (
         <View className="gap-2.5">
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-2"
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={() => setPickerOpen(true)}
+            className="gap-1.5"
           >
-            <Chip
-              label="+ New person"
-              onPress={() => setNewContactOpen(true)}
-              leading={<Icon name="user-plus" size={14} className="text-link" />}
-            />
-            {liveContacts.map((c) => {
-              const alreadyAdded = items.some((it) => it.contactId === c.id)
-              return (
-                <Chip
-                  key={c.id}
-                  label={c.name}
-                  selected={alreadyAdded}
-                  onPress={() => {
-                    if (!alreadyAdded) addItem(c)
-                  }}
-                />
-              )
-            })}
-          </ScrollView>
+            <Icon name="users" size={16} className="text-foreground" />
+            <Text>Pick from contacts</Text>
+          </Button>
 
-          {items.map((it, idx) => {
-            const q = it.recipientName.trim().toLowerCase()
-            const suggestions =
-              !it.contactId && q.length > 0
-                ? liveContacts.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 5)
-                : []
-            return (
-              <View
-                key={it.id}
-                className={cn('gap-2', idx < items.length - 1 && 'border-border border-b pb-3')}
-              >
-                <View className="flex-row items-center gap-2">
-                  <View className="min-w-0 flex-1">
-                    <Input
-                      value={it.recipientName}
-                      onChangeText={(v) => updateItemName(it.id, v)}
-                      placeholder={`Recipient ${idx + 1}`}
-                      maxLength={80}
-                    />
-                  </View>
-                  <View className="w-28">
-                    <Input
-                      value={it.amountStr}
-                      onChangeText={(v) => updateItem(it.id, { amountStr: v })}
-                      placeholder="0"
-                      keyboardType="decimal-pad"
-                    />
-                  </View>
-                  <Pressable
-                    onPress={() => removeItem(it.id)}
-                    hitSlop={8}
-                    aria-label="Remove recipient"
-                    className="h-8 w-8 items-center justify-center rounded-md active:opacity-70"
-                  >
-                    <Icon name="x" size={16} className="text-muted-foreground" />
-                  </Pressable>
+          {items.map((it, idx) => (
+            <View
+              key={it.id}
+              className={cn('gap-2', idx < items.length - 1 && 'border-border border-b pb-3')}
+            >
+              <View className="flex-row items-center gap-2">
+                <View className="min-w-0 flex-1">
+                  <Input
+                    value={it.recipientName}
+                    onChangeText={(v) => updateItemName(it.id, v)}
+                    placeholder={`Recipient ${idx + 1}`}
+                    maxLength={80}
+                  />
                 </View>
-
-                {suggestions.length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerClassName="gap-1.5"
-                  >
-                    {suggestions.map((c) => (
-                      <Chip
-                        key={c.id}
-                        label={c.name}
-                        onPress={() =>
-                          updateItem(it.id, { contactId: c.id, recipientName: c.name })
-                        }
-                      />
-                    ))}
-                  </ScrollView>
-                ) : !it.contactId && it.recipientName.trim().length > 0 ? (
-                  <Text className="text-muted-foreground text-[11px]">
-                    Will create “{it.recipientName.trim()}” as a new contact
-                  </Text>
-                ) : null}
+                <View className="w-28">
+                  <Input
+                    value={it.amountStr}
+                    onChangeText={(v) => updateItem(it.id, { amountStr: v })}
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+                <Pressable
+                  onPress={() => removeItem(it.id)}
+                  hitSlop={8}
+                  aria-label="Remove recipient"
+                  className="h-8 w-8 items-center justify-center rounded-md active:opacity-70"
+                >
+                  <Icon name="x" size={16} className="text-muted-foreground" />
+                </Pressable>
               </View>
-            )
-          })}
+
+              {!it.contactId && it.recipientName.trim().length > 0 ? (
+                <Text className="text-muted-foreground text-[11px]">
+                  Will create “{it.recipientName.trim()}” as a new contact
+                </Text>
+              ) : null}
+            </View>
+          ))}
 
           <Button variant="secondary" size="sm" onPress={() => addItem()} className="gap-1.5">
             <Icon name="plus" size={16} className="text-foreground" />
@@ -542,18 +503,31 @@ export function DisbursementEditor({
         </View>
       ) : null}
 
-      <ContactEditorSheet
-        open={newContactOpen}
-        onClose={() => setNewContactOpen(false)}
-        onSaved={(id) => {
-          const found = contacts.find((c) => c.id === id)
-          if (mode === 'lump') {
-            if (found) onLumpNameChange(found.name)
-          } else if (found) {
-            addItem(found)
-          }
-        }}
-      />
+      {mode === 'lump' ? (
+        <ContactPickerSheet
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          contacts={liveContacts}
+          mode="single"
+          title="Choose recipient"
+          selectedId={lumpExactMatch?.id ?? null}
+          onPick={(c) => onLumpNameChange(c.name)}
+        />
+      ) : (
+        <ContactPickerSheet
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          contacts={liveContacts}
+          mode="multiple"
+          title="Choose recipients"
+          selectedIds={items.map((it) => it.contactId).filter((cid): cid is string => Boolean(cid))}
+          onToggle={(c) => {
+            const exists = items.some((it) => it.contactId === c.id)
+            if (exists) onItemsChange(items.filter((it) => it.contactId !== c.id))
+            else addItem({ id: c.id, name: c.name })
+          }}
+        />
+      )}
     </View>
   )
 }
