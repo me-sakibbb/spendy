@@ -90,4 +90,6 @@ export const queryKeys = {
   smsSenders: (userId: string | undefined) => ['sms-senders', userId] as const,
   notificationApps: (userId: string | undefined) => ['notification-apps', userId] as const,
   smsImportsPending: (userId: string | undefined) => ['sms-imports', userId, 'pending'] as const,
+  /** App & device connectors (F56). */
+  connectors: (userId: string | undefined) => ['connectors', userId] as const,
 }

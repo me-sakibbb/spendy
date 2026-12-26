@@ -35,6 +35,7 @@ import { ROUTES } from '../../lib/routes'
 import { useServices } from '../../provider/services'
 import { useSignOut } from '../auth/hooks'
 import { useSession } from '../auth/session'
+import { useConnectors } from '../connectors/hooks'
 import { useIsAdmin, useProfile } from '../profile/hooks'
 import {
   useEditDisplayName,
@@ -81,6 +82,8 @@ export function SettingsScreen() {
   const lowAlerts = useEditLowBalanceAlerts()
   const prefs = usePreferenceSettings()
   const csvExport = useExportTransactionsCsv()
+  const connectors = useConnectors().data ?? []
+  const enabledConnectors = connectors.filter((c) => c.enabled).length
 
   const [themeOpen, setThemeOpen] = useState(false)
   const [currencyOpen, setCurrencyOpen] = useState(false)
@@ -161,6 +164,15 @@ export function SettingsScreen() {
             onPress={() => router.push(ROUTES.smsSettings)}
           />
         ) : null}
+        <ListRow
+          title="Connectors"
+          subtitle={
+            enabledConnectors > 0 ? `${enabledConnectors} connected` : 'Rapid Pass & external apps'
+          }
+          leading={<AccountMark icon="train-front" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={() => router.push(ROUTES.connectors)}
+        />
       </View>
 
       <View className="gap-2.5">

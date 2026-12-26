@@ -26,7 +26,8 @@
       "permissions": [
         "android.permission.READ_CONTACTS",
         "android.permission.WRITE_CONTACTS",
-        "android.permission.READ_SMS"
+        "android.permission.READ_SMS",
+        "android.permission.NFC"
       ]
     },
     "plugins": [

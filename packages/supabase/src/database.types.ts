@@ -508,6 +508,76 @@ export type Database = {
           },
         ]
       }
+      connectors: {
+        Row: {
+          account_id: string
+          config: NonNullable<Json>
+          created_at: string
+          deleted_at: string | null
+          display_name: string
+          enabled: boolean
+          external_id: string | null
+          funding_account_id: string | null
+          id: string
+          last_synced_at: string | null
+          provider: string
+          server_seq: number
+          updated_at: string
+          user_id: string
+          watermark_ms: number
+        }
+        ComputedFields: never
+        Insert: {
+          account_id: string
+          config?: NonNullable<Json>
+          created_at?: string
+          deleted_at?: string | null
+          display_name: string
+          enabled?: boolean
+          external_id?: string | null
+          funding_account_id?: string | null
+          id: string
+          last_synced_at?: string | null
+          provider: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms: number
+        }
+        Update: {
+          account_id?: string
+          config?: NonNullable<Json>
+          created_at?: string
+          deleted_at?: string | null
+          display_name?: string
+          enabled?: boolean
+          external_id?: string | null
+          funding_account_id?: string | null
+          id?: string
+          last_synced_at?: string | null
+          provider?: string
+          server_seq?: number
+          updated_at?: string
+          user_id?: string
+          watermark_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "connectors_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "connectors_funding_account_id_fkey"
+            columns: ["funding_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contacts: {
         Row: {
           created_at: string
@@ -1399,6 +1469,8 @@ export type Database = {
           android_sms_id: string | null
           asset: string | null
           category_id: string | null
+          connector_id: string | null
+          connector_meta: Json | null
           contact_id: string | null
           created_at: string
           deleted_at: string | null
@@ -1433,6 +1505,8 @@ export type Database = {
           android_sms_id?: string | null
           asset?: string | null
           category_id?: string | null
+          connector_id?: string | null
+          connector_meta?: Json | null
           contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
@@ -1466,6 +1540,8 @@ export type Database = {
           android_sms_id?: string | null
           asset?: string | null
           category_id?: string | null
+          connector_id?: string | null
+          connector_meta?: Json | null
           contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
@@ -1506,6 +1582,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_connector_id_fkey"
+            columns: ["connector_id"]
+            isOneToOne: false
+            referencedRelation: "connectors"
             referencedColumns: ["id"]
           },
           {
@@ -2446,6 +2529,7 @@ export type Database = {
         Args: {
           p_account_id: string
           p_amount: string
+          p_close_loan?: boolean
           p_fee_amount?: string
           p_fee_id?: string
           p_id: string
@@ -2455,6 +2539,7 @@ export type Database = {
           p_rate_to_base?: string
           p_source?: string
           p_updated_at: string
+          p_writeoff_id?: string
         }
         Returns: boolean
       }
@@ -2550,6 +2635,19 @@ export type Database = {
       }
       valid_fee_params: {
         Args: { p_kind: string; p_params: Json }
+        Returns: boolean
+      }
+      writeoff_loan_remaining: {
+        Args: {
+          p_account_id: string
+          p_id: string
+          p_loan_id: string
+          p_note: string
+          p_occurred_at: string
+          p_rate_to_base?: string
+          p_source?: string
+          p_updated_at: string
+        }
         Returns: boolean
       }
     }

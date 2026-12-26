@@ -93,10 +93,14 @@ export function PendingSmsSection({
             (item.kind === 'loan' && item.loanDirection === 'borrowed')
           const isTransfer = item.kind === 'transfer'
           const isNotif = item.sourceType === 'notification'
+          const isConnector = item.sourceType === 'connector'
           const timeLabel = formatShortTime(item.receivedAt)
 
           let typeLabel: string | undefined = category?.name
-          let iconName = category?.icon ?? account?.icon ?? (isNotif ? 'bell' : 'message-square')
+          let iconName =
+            category?.icon ??
+            account?.icon ??
+            (isConnector ? 'train-front' : isNotif ? 'bell' : 'message-square')
 
           if (isTransfer) {
             iconName = 'arrow-left-right'
@@ -120,7 +124,11 @@ export function PendingSmsSection({
             typeLabel = `Recurring · ${recurring.note}`
           }
 
-          const sourceLabel = isNotif ? `${item.senderAddress} (App)` : item.senderAddress
+          const sourceLabel = isNotif
+            ? `${item.senderAddress} (App)`
+            : isConnector
+              ? `${item.senderAddress} (Card)`
+              : item.senderAddress
           const subtitleParts = [sourceLabel, account?.name, typeLabel, timeLabel].filter(Boolean)
           const quickReady = canQuickConfirm(item)
 

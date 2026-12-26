@@ -60,6 +60,7 @@ Status values: **Done**, **Partial** (some of the spec is built; the file says w
 | [13. Receivables & Splits](13-receivables-splits.md) | F53 Receivables                                                                        | v2      | Done        |
 |                                                      | F54 Disbursements & Pre-disbursements                                                  | v2      | Done        |
 |                                                      | F55 Split Costs                                                                        | v2      | Done        |
+| [14. Connectors](14-connectors.md)                   | F56 Connectors (Rapid Pass & extensible integrations)                                  | v2      | Done        |
 
 \* Moved into the MVP (architecture.md, "Crypto").
 

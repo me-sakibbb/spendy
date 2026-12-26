@@ -161,6 +161,8 @@ export type {
   GoogleSignInResult,
   Haptics,
   InstalledApp,
+  NfcReader,
+  NfcScanResult,
   NotificationReader,
   PhoneContact,
   PlatformServices,

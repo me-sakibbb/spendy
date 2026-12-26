@@ -1,6 +1,8 @@
 import {
   displayAssetCode,
+  evaluateCloseLoanPrompt,
   FIAT_CURRENCIES,
+  formatMoney,
   initials,
   isPortfolioAccount,
   parseAmount,
@@ -18,6 +20,7 @@ import {
   BottomSheet,
   Button,
   Chip,
+  ConfirmDialog,
   Field,
   Icon,
   Input,
@@ -36,9 +39,10 @@ import {
 } from '../accounts/hooks'
 import { useAutoCategory, type Categories } from '../categories/hooks'
 import { ContactPickerSheet } from '../contacts/components'
-import type { LoanView } from '../loans/hooks'
+import { useWriteOffLoanRemaining, type LoanView } from '../loans/hooks'
 import type { ReceivableView } from '../receivables/hooks'
 import type { RecurringRuleItem } from '../recurring'
+import { useToast } from '../toast/toast'
 import { AccountChips } from '../transactions/components'
 import type { ConfirmSmsInput } from './hooks'
 
@@ -113,12 +117,19 @@ export function ReviewSmsSheet({
   const [categoryId, setCategoryId] = useState<string | null>(null)
   const [categoryMode, setCategoryMode] = useState<'initial' | 'auto' | 'manual'>('initial')
   const [isResolvingCategory, setIsResolvingCategory] = useState(false)
+  const toast = useToast()
+  const { writeOff } = useWriteOffLoanRemaining()
   const [contactPickerOpen, setContactPickerOpen] = useState(false)
+  const [pendingClose, setPendingClose] = useState<{
+    input: ConfirmSmsInput
+    shortfallLabel: string
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!item) {
       setContactPickerOpen(false)
+      setPendingClose(null)
       return
     }
     const itemAsset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
@@ -145,6 +156,7 @@ export function ReviewSmsSheet({
     setCategoryMode('initial')
     setIsResolvingCategory(false)
     setContactPickerOpen(false)
+    setPendingClose(null)
     setError(null)
   }, [item, liveAccounts])
 
@@ -264,7 +276,7 @@ export function ReviewSmsSheet({
       return
     }
 
-    onConfirm({
+    const payload: ConfirmSmsInput = {
       item,
       kind,
       transferDirection: kind === 'transfer' ? transferDirection : null,
@@ -284,16 +296,53 @@ export function ReviewSmsSheet({
       receivableId: kind === 'receivable_receipt' ? receivableId : null,
       recurringRuleId: isEntryKind && recurringRuleId ? recurringRuleId : null,
       occurredAt: item.receivedAt,
-    })
+    }
+
+    if (kind === 'loan_repayment') {
+      const targetLoan = openLoans.find((l) => l.id === loanId)
+      if (targetLoan) {
+        const evalRes = evaluateCloseLoanPrompt(
+          targetLoan.remaining,
+          parsedAmount,
+          targetLoan.direction,
+        )
+        const shortfallLabel = formatMoney(evalRes.shortfall, targetLoan.asset, targetLoan.scale)
+        if (evalRes.shouldPromptClose) {
+          setPendingClose({ input: payload, shortfallLabel })
+          return
+        }
+        if (evalRes.shouldAlertForgiven) {
+          onConfirm(payload)
+          toast.show({
+            message: `${shortfallLabel} left on ${targetLoan.contactName}'s loan`,
+            actionLabel: 'Mark as Loan Income',
+            onAction: () =>
+              void writeOff({
+                loanId: targetLoan.id,
+                accountId,
+                direction: targetLoan.direction,
+                shortfallLabel,
+                occurredAt: item.receivedAt,
+                note: title.trim() || null,
+                source: 'sms',
+              }),
+          })
+          return
+        }
+      }
+    }
+
+    onConfirm(payload)
   }
 
   return (
     <>
       <BottomSheet
-        open={Boolean(item) && !contactPickerOpen}
+        open={Boolean(item) && !contactPickerOpen && !pendingClose}
         onClose={() => {
           if (!busy) {
             setContactPickerOpen(false)
+            setPendingClose(null)
             onClose()
           }
         }}
@@ -306,8 +355,18 @@ export function ReviewSmsSheet({
                 Review transaction
               </Text>
               <Text className="text-muted-foreground text-xs">
-                From {item.senderAddress} ({item.sourceType === 'notification' ? 'App' : 'SMS'}) ·{' '}
-                {item.parseMethod === 'ai' ? 'Smart AI' : 'On-device'}
+                From {item.senderAddress} (
+                {item.sourceType === 'notification'
+                  ? 'App'
+                  : item.sourceType === 'connector'
+                    ? 'Connector'
+                    : 'SMS'}
+                ) ·{' '}
+                {item.parseMethod === 'ai'
+                  ? 'Smart AI'
+                  : item.parseMethod === 'regex'
+                    ? 'On-device'
+                    : 'Direct'}
               </Text>
             </View>
 
@@ -609,6 +668,31 @@ export function ReviewSmsSheet({
         title={loanDirection === 'lent' ? 'Lent to' : 'Borrowed from'}
         selectedId={contactId}
         onPick={(c) => setContactId(c.id)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(item) && Boolean(pendingClose)}
+        title="Close this loan?"
+        message={
+          pendingClose
+            ? `This leaves ${pendingClose.shortfallLabel} remaining. Close the loan and mark ${pendingClose.shortfallLabel} as Loan Expense, or keep it open as a partial payment?`
+            : undefined
+        }
+        confirmLabel="Close loan"
+        cancelLabel="Keep open"
+        loading={isConfirming}
+        onConfirm={() => {
+          if (!pendingClose) return
+          const next = { ...pendingClose.input, closeLoan: true }
+          setPendingClose(null)
+          onConfirm(next)
+        }}
+        onCancel={() => {
+          if (!pendingClose) return
+          const next = { ...pendingClose.input, closeLoan: false }
+          setPendingClose(null)
+          onConfirm(next)
+        }}
       />
     </>
   )

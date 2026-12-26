@@ -5,6 +5,7 @@ import {
   monthOfDate,
   type CategorySpending,
   type CategoryTotal,
+  type ConnectorProvider,
   type ContactSource,
   type DayKey,
   type DayTotal,
@@ -31,6 +32,8 @@ import {
   TRANSACTION_PAGE_SIZE,
   type BudgetSource,
   type Category,
+  type Connector,
+  type ConnectorConfig,
   type Contact,
   type DisbursementItem,
   type DisbursementPayout,
@@ -38,6 +41,7 @@ import {
   type LedgerTransaction,
   type Loan,
   type LoanRepayment,
+  type LoanWriteOff,
   type Receivable,
   type ReceivableReceipt,
   type RecurringRule,
@@ -859,7 +863,14 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           .select(
             'id, kind, loan_id, group_id, account_id, asset, amount::text, base_amount::text, occurred_at, note, updated_at',
           )
-          .in('kind', ['loan_out', 'repay_in', 'repay_out', 'fee'])
+          .in('kind', [
+            'loan_out',
+            'repay_in',
+            'repay_out',
+            'fee',
+            'loan_writeoff_expense',
+            'loan_writeoff_income',
+          ])
           .not('loan_id', 'is', null)
           .is('deleted_at', null)
           .order('occurred_at', { ascending: false }),
@@ -879,8 +890,29 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       }
 
       const byLoan = new Map<string, LoanRepayment[]>()
+      const writeOffsByLoan = new Map<string, LoanWriteOff[]>()
       for (const row of txRes.data) {
-        if (!row.loan_id || (row.kind !== 'repay_in' && row.kind !== 'repay_out')) continue
+        if (!row.loan_id) continue
+        if (row.kind === 'loan_writeoff_expense' || row.kind === 'loan_writeoff_income') {
+          const rawAmt = BigInt(row.amount)
+          const rawBase = BigInt(row.base_amount)
+          const wo: LoanWriteOff = {
+            id: row.id,
+            loanId: row.loan_id,
+            asset: row.asset,
+            kind: row.kind,
+            amount: rawAmt < 0n ? -rawAmt : rawAmt,
+            baseAmount: rawBase < 0n ? -rawBase : rawBase,
+            occurredAt: row.occurred_at,
+            note: row.note,
+            updatedAt: row.updated_at,
+          }
+          const list = writeOffsByLoan.get(row.loan_id)
+          if (list) list.push(wo)
+          else writeOffsByLoan.set(row.loan_id, [wo])
+          continue
+        }
+        if (row.kind !== 'repay_in' && row.kind !== 'repay_out') continue
         const rawAmt = BigInt(row.amount)
         const rawBase = BigInt(row.base_amount)
         const item: LoanRepayment = {
@@ -916,6 +948,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           splitExpenseId: row.split_expense_id,
           updatedAt: row.updated_at,
           repayments: byLoan.get(row.id) ?? [],
+          writeOffs: writeOffsByLoan.get(row.id) ?? [],
         }
       })
     },
@@ -974,6 +1007,23 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_source: draft.source,
         p_fee_amount: (draft.fee ?? 0n).toString(),
         p_fee_id: draft.feeId,
+        p_close_loan: draft.closeLoan ?? false,
+        p_writeoff_id: draft.writeOffId,
+      })
+      if (error) throw error
+      return data
+    },
+
+    async writeOffLoanRemaining(draft) {
+      const { data, error } = await supabase.rpc('writeoff_loan_remaining', {
+        p_id: draft.id,
+        p_loan_id: draft.loanId,
+        p_account_id: draft.accountId as string,
+        p_occurred_at: draft.occurredAt,
+        p_note: draft.note as string,
+        p_updated_at: draft.updatedAt,
+        p_rate_to_base: draft.rateToBase ?? undefined,
+        p_source: draft.source,
       })
       if (error) throw error
       return data
@@ -1261,7 +1311,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const { data, error } = await supabase
         .from('sms_imports')
         .select(
-          'id, source_type, sender_id, notification_app_id, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
+          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
         )
         .eq('status', 'pending')
         .is('deleted_at', null)
@@ -1273,6 +1323,63 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         sourceType: (row.source_type as SmsImportSourceType) ?? 'sms',
         senderId: row.sender_id,
         notificationAppId: row.notification_app_id,
+        connectorId: row.connector_id,
+        connectorMeta:
+          row.connector_meta &&
+          typeof row.connector_meta === 'object' &&
+          !Array.isArray(row.connector_meta)
+            ? (row.connector_meta as Record<string, unknown>)
+            : null,
+        senderAddress: row.sender_address,
+        smsHash: row.sms_hash,
+        androidSmsId: row.android_sms_id,
+        receivedAt: row.received_at,
+        rawBody: row.raw_body,
+        status: row.status as SmsImportStatus,
+        kind: (row.kind as SmsImportKind | null) ?? null,
+        transferDirection: (row.transfer_direction as SmsTransferDirection | null) ?? null,
+        accountId: row.account_id,
+        peerAccountId: row.peer_account_id,
+        asset: (row.asset as FiatCurrency | null) ?? null,
+        amount: row.amount !== null ? BigInt(row.amount) : null,
+        fee: BigInt(row.fee ?? '0'),
+        title: row.title,
+        categoryId: row.category_id,
+        loanId: row.loan_id,
+        contactId: row.contact_id,
+        loanDirection: (row.loan_direction as LoanDirection | null) ?? null,
+        receivableId: row.receivable_id,
+        recurringRuleId: row.recurring_rule_id,
+        parseMethod: row.parse_method as SmsParseMethod,
+        transactionId: row.transaction_id,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async listRecentAccountSmsImports(accountId, sinceIso) {
+      const { data, error } = await supabase
+        .from('sms_imports')
+        .select(
+          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
+        )
+        .eq('account_id', accountId)
+        .gte('received_at', sinceIso)
+        .is('deleted_at', null)
+        .order('received_at', { ascending: false })
+        .limit(100)
+      if (error) throw error
+      return (data ?? []).map((row) => ({
+        id: row.id,
+        sourceType: (row.source_type as SmsImportSourceType) ?? 'sms',
+        senderId: row.sender_id,
+        notificationAppId: row.notification_app_id,
+        connectorId: row.connector_id,
+        connectorMeta:
+          row.connector_meta &&
+          typeof row.connector_meta === 'object' &&
+          !Array.isArray(row.connector_meta)
+            ? (row.connector_meta as Record<string, unknown>)
+            : null,
         senderAddress: row.sender_address,
         smsHash: row.sms_hash,
         androidSmsId: row.android_sms_id,
@@ -1323,6 +1430,8 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         source_type: d.sourceType,
         sender_id: d.senderId,
         notification_app_id: d.notificationAppId,
+        connector_id: d.connectorId ?? null,
+        connector_meta: (d.connectorMeta ?? null) as never,
         sender_address: d.senderAddress,
         sms_hash: d.smsHash,
         android_sms_id: d.androidSmsId,
@@ -1372,6 +1481,62 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const { error } = await supabase
         .from('sms_imports')
         .update({ status: 'dismissed', updated_at: updatedAt })
+        .eq('id', id)
+      if (error) throw error
+    },
+
+    async listConnectors() {
+      const { data, error } = await supabase
+        .from('connectors')
+        .select(
+          'id, provider, display_name, account_id, funding_account_id, external_id, config, enabled, last_synced_at, watermark_ms, updated_at',
+        )
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      return (data ?? []).map((row): Connector => ({
+        id: row.id,
+        provider: row.provider as ConnectorProvider,
+        displayName: row.display_name,
+        accountId: row.account_id,
+        fundingAccountId: row.funding_account_id,
+        externalId: row.external_id,
+        config:
+          row.config && typeof row.config === 'object' && !Array.isArray(row.config)
+            ? (row.config as ConnectorConfig)
+            : {},
+        enabled: row.enabled,
+        lastSyncedAt: row.last_synced_at,
+        watermarkMs: row.watermark_ms,
+        updatedAt: row.updated_at,
+      }))
+    },
+
+    async upsertConnector(draft) {
+      const { error } = await supabase.from('connectors').upsert(
+        {
+          id: draft.id,
+          provider: draft.provider,
+          display_name: draft.displayName,
+          account_id: draft.accountId,
+          funding_account_id: draft.fundingAccountId,
+          external_id: draft.externalId,
+          config: draft.config as never,
+          enabled: draft.enabled,
+          last_synced_at: draft.lastSyncedAt,
+          watermark_ms: draft.watermarkMs,
+          updated_at: draft.updatedAt,
+          deleted_at: null,
+        },
+        { onConflict: 'id' },
+      )
+      if (error) throw error
+    },
+
+    async deleteConnector(id, updatedAt) {
+      const { error } = await supabase
+        .from('connectors')
+        .update({ deleted_at: updatedAt, updated_at: updatedAt })
         .eq('id', id)
       if (error) throw error
     },

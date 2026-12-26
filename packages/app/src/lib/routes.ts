@@ -44,6 +44,7 @@ export const ROUTES = {
   contact: (id: string) => `/contacts/${id}`,
   settings: '/settings',
   smsSettings: '/settings/sms',
+  connectors: '/settings/connectors',
   categoryAccounts: '/settings/category-accounts',
   admin: '/admin',
   welcome: '/welcome',

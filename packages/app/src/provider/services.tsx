@@ -79,6 +79,23 @@ export type NotificationReader = {
   hashNotification: (input: string) => Promise<string>
 }
 
+/** Raw FeliCa card scan result returned by SpendyNfcModule (Android only, F56). */
+export type NfcScanResult = {
+  idmHex: string
+  blocksHex: string[]
+}
+
+/** Android NFC card reader bridge for transit connectors (F56). Absent on web. */
+export type NfcReader = {
+  isAvailable: boolean
+  isSupported: () => Promise<boolean>
+  isEnabled: () => Promise<boolean>
+  openSettings: () => Promise<boolean>
+  scanRapidPassCard: (timeoutMs?: number) => Promise<NfcScanResult>
+  cancelScan: () => void
+  hashEntry: (input: string) => Promise<string>
+}
+
 /** Privacy-safe product analytics (PostHog). Never pass amounts, balances, or transaction notes. */
 export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>
 
@@ -109,6 +126,8 @@ export type PlatformServices = {
   smsReader?: SmsReader
   /** Reads transactional app notifications on Android (Android only, F51). */
   notificationReader?: NotificationReader
+  /** Reads NFC transit cards on Android (Android only, F56). */
+  nfcReader?: NfcReader
   /** Downloads (web) or opens the share sheet (Android) for an exported file (F30). */
   exportFile?: (filename: string, content: string, mimeType: string) => Promise<void>
   /** Product analytics (PostHog). Optional; falls back to no-ops. */

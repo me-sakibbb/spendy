@@ -2,6 +2,7 @@ import type {
   CategoryRule,
   CategorySpending,
   CategoryTotal,
+  ConnectorProvider,
   ContactSource,
   DayKey,
   DayTotal,
@@ -313,6 +314,21 @@ export type LoanRepayment = {
   updatedAt: string
 }
 
+/** One write-off / forgiven remainder row on a loan (F29). `amount` is unsigned minor units. */
+export type LoanWriteOff = {
+  id: string
+  loanId: string
+  asset: string
+  kind: 'loan_writeoff_expense' | 'loan_writeoff_income'
+  /** Unsigned minor units of `asset`. */
+  amount: bigint
+  /** Unsigned BDT poisha at write-off time. */
+  baseAmount: bigint
+  occurredAt: string
+  note: string | null
+  updatedAt: string
+}
+
 /** One loan record with its live repayments (F28, F29). Status is derived in @spendy/core. */
 export type Loan = {
   id: string
@@ -331,6 +347,7 @@ export type Loan = {
   splitExpenseId?: string | null
   updatedAt: string
   repayments: LoanRepayment[]
+  writeOffs: LoanWriteOff[]
 }
 
 export type LoanDraft = {
@@ -369,6 +386,21 @@ export type RepaymentDraft = {
   feeId?: string
   occurredAt: string
   note: string
+  rateToBase: string | null
+  source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
+  updatedAt: string
+  /** When true, closes any remaining balance on the loan as Loan Expense (lent) or Loan Income (borrowed). */
+  closeLoan?: boolean
+  /** Optional id for the write-off ledger row when `closeLoan` is true. */
+  writeOffId?: string
+}
+
+export type LoanWriteOffDraft = {
+  id: string
+  loanId: string
+  accountId: string | null
+  occurredAt: string
+  note: string | null
   rateToBase: string | null
   source: 'manual' | 'nl' | 'voice' | 'recurring' | 'sms'
   updatedAt: string
@@ -464,6 +496,7 @@ export type LedgerRepository = {
   deleteLoan(id: string, updatedAt: string): Promise<boolean>
   restoreLoan(id: string, updatedAt: string): Promise<boolean>
   saveRepayment(draft: RepaymentDraft): Promise<boolean>
+  writeOffLoanRemaining(draft: LoanWriteOffDraft): Promise<boolean>
   deleteRepayment(id: string, updatedAt: string): Promise<boolean>
   restoreRepayment(id: string, updatedAt: string): Promise<boolean>
   /** Wipes all financial data for the signed-in user and re-seeds default categories (F30). */
@@ -489,11 +522,17 @@ export type LedgerRepository = {
   deleteNotificationApp(id: string, updatedAt: string): Promise<void>
   updateNotificationAppWatermark(id: string, watermarkMs: number, updatedAt: string): Promise<void>
   listPendingSmsImports(): Promise<SmsImport[]>
+  listRecentAccountSmsImports(accountId: string, sinceIso: string): Promise<SmsImport[]>
   findExistingSmsHashes(hashes: string[]): Promise<string[]>
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
   updateSmsImportPeerAccount(id: string, peerAccountId: string, updatedAt: string): Promise<void>
   markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
   dismissSmsImport(id: string, updatedAt: string): Promise<void>
+
+  // App & device connectors (F56)
+  listConnectors(): Promise<Connector[]>
+  upsertConnector(draft: ConnectorDraft): Promise<void>
+  deleteConnector(id: string, updatedAt: string): Promise<void>
 
   // Receivables & Disbursements (F53, F54)
   listReceivables(): Promise<Receivable[]>
@@ -641,6 +680,8 @@ export type SmsImport = {
   sourceType: SmsImportSourceType
   senderId: string | null
   notificationAppId: string | null
+  connectorId: string | null
+  connectorMeta: Record<string, unknown> | null
   senderAddress: string
   smsHash: string
   androidSmsId: string | null
@@ -671,6 +712,8 @@ export type SmsImportDraft = {
   sourceType: SmsImportSourceType
   senderId: string | null
   notificationAppId: string | null
+  connectorId?: string | null
+  connectorMeta?: Record<string, unknown> | null
   senderAddress: string
   smsHash: string
   androidSmsId: string | null
@@ -692,6 +735,40 @@ export type SmsImportDraft = {
   receivableId: string | null
   recurringRuleId: string | null
   parseMethod: SmsParseMethod
+  updatedAt: string
+}
+
+export type ConnectorConfig = {
+  lastBalanceMinor?: string
+  watchAppNotifications?: boolean
+}
+
+/** User-configured app or device connector (F56). */
+export type Connector = {
+  id: string
+  provider: ConnectorProvider
+  displayName: string
+  accountId: string
+  fundingAccountId: string | null
+  externalId: string | null
+  config: ConnectorConfig
+  enabled: boolean
+  lastSyncedAt: string | null
+  watermarkMs: number
+  updatedAt: string
+}
+
+export type ConnectorDraft = {
+  id: string
+  provider: ConnectorProvider
+  displayName: string
+  accountId: string
+  fundingAccountId: string | null
+  externalId: string | null
+  config: ConnectorConfig
+  enabled: boolean
+  lastSyncedAt: string | null
+  watermarkMs: number
   updatedAt: string
 }
 

@@ -47,7 +47,7 @@ export const SMS_IMPORT_KIND_LABELS: Record<SmsImportKind, string> = {
 export const TRANSFER_DEDUPE_WINDOW_MS = 15 * 60_000
 const MAX_PROMPT_CONTACTS = 40
 
-export type SmsImportSourceType = 'sms' | 'notification'
+export type SmsImportSourceType = 'sms' | 'notification' | 'connector'
 export type SmsTransferDirection = 'out' | 'in'
 export type SmsImportStatus = 'pending' | 'confirmed' | 'dismissed' | 'ignored'
 export type SmsParseMethod = 'ai' | 'regex' | 'none'
