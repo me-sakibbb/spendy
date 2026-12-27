@@ -1,8 +1,8 @@
 // Automated release script for Spendy:
 //   1. Verifies the working tree is clean (unless --dry-run)
-//   2. Pushes unpushed commits to origin (triggering Vercel GitHub auto-deploy), or runs `vercel --prod` with --vercel-cli
+//   2. Pushes unpushed commits to origin and deploys web to Vercel production via Vercel CLI (using VERCEL_TOKEN)
 //   3. Checks the latest Android `preview` build on EAS and decides whether a new APK build
-//      (with auto version bump when needed) or an EAS Update OTA is required.
+//      (with auto version bump when needed) or an EAS Update OTA is required (using EXPO_TOKEN).
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -61,12 +61,12 @@ function printHelp() {
   console.log(`Usage: pnpm release [options]
 
 Options:
-  --dry-run         Print planned steps without pushing, bumping, or running EAS
+  --dry-run         Print planned steps without pushing, bumping, deploying, or running EAS
   --force-apk       Force a new Android preview APK build
   --force-ota       Force an Android preview OTA update
   --bump <kind>     Version bump for new APK: patch (default) or minor
-  --vercel-cli      Also run \`vercel --prod --yes\` after git push
-  --skip-web        Skip git push / Vercel deployment
+  --vercel-cli      Accepted for backwards compatibility (Vercel CLI deploy now runs by default)
+  --skip-web        Skip git push and Vercel deployment
   --skip-mobile     Skip EAS APK / OTA release
   -m, --message     Custom OTA update message (defaults to latest commit subject)
 `)
@@ -94,25 +94,62 @@ function runInherit(cmd, args, { cwd = ROOT, env = process.env, shell = false } 
   }
 }
 
-function loadExpoTokenEnv() {
-  if (process.env.EXPO_TOKEN) return process.env
-  for (const candidate of [join(MOBILE_DIR, '.env.local'), join(ROOT, '.env.local')]) {
+function readLocalEnvVar(varName, candidatePaths) {
+  const fromProcess = process.env[varName]?.trim()
+  if (fromProcess) return { value: fromProcess, source: 'environment' }
+
+  const pattern = new RegExp(`^${varName}\\s*=\\s*(.+)$`)
+  for (const candidate of candidatePaths) {
     if (!existsSync(candidate)) continue
     const content = readFileSync(candidate, 'utf8')
     for (const rawLine of content.split(/\r?\n/)) {
       const line = rawLine.trim()
       if (!line || line.startsWith('#')) continue
-      const match = /^EXPO_TOKEN\s*=\s*(.+)$/.exec(line)
+      const match = pattern.exec(line)
       if (match) {
         const value = match[1].trim().replace(/^(['"])(.*)\1$/, '$2')
         if (value) {
-          console.log(`[release] Loaded EXPO_TOKEN from ${candidate}`)
-          return { ...process.env, EXPO_TOKEN: value }
+          console.log(`[release] Loaded ${varName} from ${candidate}`)
+          return { value, source: candidate }
         }
       }
     }
   }
-  return process.env
+  return null
+}
+
+function loadExpoTokenEnv() {
+  const found = readLocalEnvVar('EXPO_TOKEN', [
+    join(MOBILE_DIR, '.env.local'),
+    join(ROOT, '.env.local'),
+  ])
+  return found ? { ...process.env, EXPO_TOKEN: found.value } : process.env
+}
+
+function loadVercelEnv() {
+  const env = { ...process.env }
+  const found = readLocalEnvVar('VERCEL_TOKEN', [
+    join(ROOT, 'apps', 'web', '.env.local'),
+    join(ROOT, '.env.local'),
+  ])
+  if (found) {
+    env.VERCEL_TOKEN = found.value
+  }
+
+  const projectJsonPath = join(ROOT, '.vercel', 'project.json')
+  if (existsSync(projectJsonPath)) {
+    try {
+      const projectJson = JSON.parse(readFileSync(projectJsonPath, 'utf8'))
+      if (projectJson?.orgId && !env.VERCEL_ORG_ID) env.VERCEL_ORG_ID = projectJson.orgId
+      if (projectJson?.projectId && !env.VERCEL_PROJECT_ID) {
+        env.VERCEL_PROJECT_ID = projectJson.projectId
+      }
+    } catch {
+      // Ignore malformed .vercel/project.json
+    }
+  }
+
+  return { env, token: found?.value ?? null }
 }
 
 function isNativePath(filePath) {
@@ -145,6 +182,7 @@ function getUpstreamRef() {
 function main() {
   const opts = parseArgs(process.argv.slice(2))
   const easEnv = loadExpoTokenEnv()
+  const vercel = loadVercelEnv()
 
   // Step A: Clean tree check
   const dirty = runCapture('git', ['status', '--porcelain'])
@@ -159,7 +197,7 @@ function main() {
     }
   }
 
-  // Step B: Push / Vercel
+  // Step B: Push & deploy web to Vercel via CLI
   if (!opts.skipWeb) {
     const upstream = getUpstreamRef()
     const aheadRes = upstream
@@ -170,24 +208,34 @@ function main() {
     if (!upstream || ahead > 0) {
       if (opts.dryRun) {
         console.log(
-          `[release] [dry-run] Would push ${ahead > 0 ? `${ahead} commit(s)` : 'branch'} to remote (triggers Vercel auto-deploy).`,
+          `[release] [dry-run] Would push ${ahead > 0 ? `${ahead} commit(s)` : 'branch'} to remote.`,
         )
       } else {
-        console.log(
-          `[release] Pushing to remote (${ahead} commit(s) ahead — triggers Vercel auto-deploy)...`,
-        )
+        console.log(`[release] Pushing ${ahead} commit(s) to remote...`)
         runInherit('git', ['push'])
       }
     } else {
-      console.log('[release] Already pushed to remote (Vercel up to date).')
+      console.log('[release] Git remote already up to date.')
     }
 
-    if (opts.vercelCli) {
-      if (opts.dryRun) {
-        console.log('[release] [dry-run] Would run: vercel --prod --yes')
-      } else {
-        console.log('[release] Deploying via Vercel CLI...')
-        runInherit('vercel', ['--prod', '--yes'], { shell: IS_WIN })
+    const vercelArgs = ['--prod', '--yes', ...(vercel.token ? ['--token', vercel.token] : [])]
+    if (opts.dryRun) {
+      console.log(
+        `[release] [dry-run] Would deploy web to Vercel production via CLI (vercel --prod --yes${vercel.token ? ' --token <from env>' : ''}).`,
+      )
+    } else {
+      console.log('[release] Deploying web to Vercel production via CLI...')
+      const res = spawnSync('vercel', vercelArgs, {
+        cwd: ROOT,
+        env: vercel.env,
+        shell: IS_WIN,
+        stdio: 'inherit',
+      })
+      if (res.status !== 0) {
+        const hint = vercel.token
+          ? ''
+          : ' Set VERCEL_TOKEN in .env.local or apps/web/.env.local (from https://vercel.com/account/tokens) so you never need to switch global vercel logins.'
+        fail(`Vercel deployment failed (${res.status ?? 1}).${hint}`)
       }
     }
   }
