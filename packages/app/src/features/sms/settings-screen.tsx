@@ -344,7 +344,13 @@ export function SmsSettingsScreen() {
             <Choice
               key={mode}
               selected={smsMode === mode}
-              onPress={() => updateProfile.mutate({ sms_parse_mode: mode })}
+              onPress={() =>
+                updateProfile.mutate(
+                  mode === 'ai'
+                    ? { sms_parse_mode: 'ai', cloud_ai_enabled: true }
+                    : { sms_parse_mode: mode },
+                )
+              }
               {...SMS_MODE_COPY[mode]}
             />
           ))}

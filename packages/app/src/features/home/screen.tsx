@@ -5,7 +5,6 @@ import { View } from 'react-native'
 import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
 import { ConfirmBillSheet } from '../recurring'
-import { PendingSmsSection, ReviewSmsSheet } from '../sms'
 import { HomeBalances } from './balances'
 import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
@@ -38,26 +37,9 @@ export function HomeScreen() {
 
       <HomeBalances
         accounts={home.homeBalances}
-        lowBalanceAlerts={home.lowBalanceAlerts}
         onOpenAccount={home.go.account}
-        onTransfer={home.openTransfer}
         onOpenMoney={home.go.money}
         onReorder={home.reorderHomeBalances}
-      />
-
-      <PendingSmsSection
-        items={home.sms.items}
-        accountsById={home.sms.accountsById}
-        categoriesById={home.sms.categoriesById}
-        loansById={home.sms.loansById}
-        contactsById={home.sms.contactsById}
-        receivablesById={home.sms.receivablesById}
-        recurringById={home.sms.recurringById}
-        isScanning={home.sms.isScanning}
-        onScan={home.sms.scanNow}
-        onReview={home.sms.openReview}
-        onQuickConfirm={home.sms.quickConfirm}
-        onDismiss={home.sms.dismiss}
       />
 
       <RemindersSection
@@ -65,6 +47,7 @@ export function HomeScreen() {
         isPending={home.remindersPending}
         onOpenItem={home.openReminder}
         onQuickConfirm={(item) => home.confirmBill.open(item.rule)}
+        onLowBalanceAction={home.openLowBalanceAction}
         onSeeAll={home.go.reminders}
       />
 
@@ -126,21 +109,6 @@ export function HomeScreen() {
       />
 
       <ConfirmBillSheet sheet={home.confirmBill} />
-
-      <ReviewSmsSheet
-        item={home.sms.reviewing}
-        accounts={home.sms.accounts}
-        categories={home.sms.categories}
-        openLoans={home.sms.openLoans}
-        contacts={home.sms.contacts}
-        receivables={home.sms.receivables}
-        recurringRules={home.sms.recurringRules}
-        isConfirming={home.sms.isConfirming}
-        isDismissing={home.sms.isDismissing}
-        onClose={home.sms.closeReview}
-        onConfirm={home.sms.confirmFromSheet}
-        onDismiss={home.sms.dismissById}
-      />
     </Screen>
   )
 }

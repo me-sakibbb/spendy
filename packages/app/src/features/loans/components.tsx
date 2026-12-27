@@ -5,6 +5,7 @@ import {
   Button,
   Chip,
   cn,
+  ConfirmDialog,
   Field,
   Icon,
   PressableScale,
@@ -269,137 +270,154 @@ export function RepaymentSheet({
   const { errors } = editor.form.formState
 
   return (
-    <BottomSheet
-      open={open}
-      onClose={onClose}
-      label={isEdit ? 'Edit repayment' : 'Record repayment'}
-    >
-      <View className="gap-5">
-        <View className="gap-1">
-          <Text role="heading" className="text-xl font-semibold tracking-tight">
-            {isEdit ? 'Edit repayment' : 'Record repayment'}
-          </Text>
-          <Text className="text-muted-foreground text-sm">
-            {loan.direction === 'lent'
-              ? `Money received back from ${loan.contactName} (increases account)`
-              : `Money paid back to ${loan.contactName} (decreases account)`}
-          </Text>
-        </View>
-
-        <View className="gap-3">
-          <FormInput
-            control={editor.form.control}
-            name="amount"
-            label={`Amount (${loan.asset})`}
-            placeholder="0"
-            keyboardType="decimal-pad"
-            autoFocus={!prefillAmount}
-          />
-          <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={loan.scale} />
-          {editor.presets.length > 0 ? (
-            <View className="flex-row flex-wrap gap-2">
-              {editor.presets.map((preset) => (
-                <Chip
-                  key={preset.label}
-                  label={preset.label === 'Full' ? `Full (${loan.remainingLabel})` : preset.label}
-                  onPress={() => {
-                    haptics.tap()
-                    editor.form.setValue('amount', preset.input, { shouldValidate: true })
-                  }}
-                />
-              ))}
-            </View>
-          ) : null}
-        </View>
-
-        <Field
-          label={loan.direction === 'lent' ? 'Deposit into' : 'Pay from'}
-          error={errors.accountId?.message}
-        >
-          {editor.accounts.length === 0 ? (
-            <Text className="text-destructive text-sm">
-              No active {loan.asset} account available.
+    <>
+      <BottomSheet
+        open={open && !editor.pendingClose}
+        onClose={onClose}
+        label={isEdit ? 'Edit repayment' : 'Record repayment'}
+      >
+        <View className="gap-5">
+          <View className="gap-1">
+            <Text role="heading" className="text-xl font-semibold tracking-tight">
+              {isEdit ? 'Edit repayment' : 'Record repayment'}
             </Text>
-          ) : (
-            <Controller
-              control={editor.form.control}
-              name="accountId"
-              render={({ field }) => (
-                <AccountChips
-                  accounts={editor.accounts}
-                  selectedId={field.value}
-                  onPick={(id) => {
-                    haptics.tap()
-                    field.onChange(id)
-                  }}
-                />
-              )}
-            />
-          )}
-        </Field>
+            <Text className="text-muted-foreground text-sm">
+              {loan.direction === 'lent'
+                ? `Money received back from ${loan.contactName} (increases account)`
+                : `Money paid back to ${loan.contactName} (decreases account)`}
+            </Text>
+          </View>
 
-        {editor.canHaveFee ? (
+          <View className="gap-3">
+            <FormInput
+              control={editor.form.control}
+              name="amount"
+              label={`Amount (${loan.asset})`}
+              placeholder="0"
+              keyboardType="decimal-pad"
+              autoFocus={!prefillAmount}
+            />
+            <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={loan.scale} />
+            {editor.presets.length > 0 ? (
+              <View className="flex-row flex-wrap gap-2">
+                {editor.presets.map((preset) => (
+                  <Chip
+                    key={preset.label}
+                    label={preset.label === 'Full' ? `Full (${loan.remainingLabel})` : preset.label}
+                    onPress={() => {
+                      haptics.tap()
+                      editor.form.setValue('amount', preset.input, { shouldValidate: true })
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          <Field
+            label={loan.direction === 'lent' ? 'Deposit into' : 'Pay from'}
+            error={errors.accountId?.message}
+          >
+            {editor.accounts.length === 0 ? (
+              <Text className="text-destructive text-sm">
+                No active {loan.asset} account available.
+              </Text>
+            ) : (
+              <Controller
+                control={editor.form.control}
+                name="accountId"
+                render={({ field }) => (
+                  <AccountChips
+                    accounts={editor.accounts}
+                    selectedId={field.value}
+                    onPick={(id) => {
+                      haptics.tap()
+                      field.onChange(id)
+                    }}
+                  />
+                )}
+              />
+            )}
+          </Field>
+
+          {editor.canHaveFee ? (
+            <FormInput
+              control={editor.form.control}
+              name="fee"
+              label={`Transaction fee (${loan.asset})`}
+              hint="Deducted from this account under Fees & Charges."
+              placeholder="0"
+              keyboardType="decimal-pad"
+            />
+          ) : null}
+
+          <Controller
+            control={editor.form.control}
+            name="occurredAt"
+            render={({ field }) => (
+              <DateTimeField
+                label="Date & time"
+                mode="datetime"
+                value={field.value}
+                displayValue={editor.dateDisplay}
+                maximumDate={new Date()}
+                onChange={field.onChange}
+                error={errors.occurredAt?.message}
+              />
+            )}
+          />
+
           <FormInput
             control={editor.form.control}
-            name="fee"
-            label={`Transaction fee (${loan.asset})`}
-            hint="Deducted from this account under Fees & Charges."
-            placeholder="0"
-            keyboardType="decimal-pad"
+            name="note"
+            label="Note (optional)"
+            placeholder="e.g. Sent via bKash"
           />
-        ) : null}
 
-        <Controller
-          control={editor.form.control}
-          name="occurredAt"
-          render={({ field }) => (
-            <DateTimeField
-              label="Date & time"
-              mode="datetime"
-              value={field.value}
-              displayValue={editor.dateDisplay}
-              maximumDate={new Date()}
-              onChange={field.onChange}
-              error={errors.occurredAt?.message}
-            />
-          )}
-        />
+          <FormError message={editor.error} />
 
-        <FormInput
-          control={editor.form.control}
-          name="note"
-          label="Note (optional)"
-          placeholder="e.g. Sent via bKash"
-        />
-
-        <FormError message={editor.error} />
-
-        <View className="flex-row gap-3">
-          {isEdit && repayment && onDelete ? (
+          <View className="flex-row gap-3">
+            {isEdit && repayment && onDelete ? (
+              <Button
+                variant="secondary"
+                className="gap-1.5"
+                onPress={() => {
+                  onClose()
+                  onDelete(repayment.id)
+                }}
+              >
+                <Icon name="trash" size={18} className="text-destructive" />
+                <Text className="text-destructive">Delete</Text>
+              </Button>
+            ) : null}
             <Button
-              variant="secondary"
-              className="gap-1.5"
-              onPress={() => {
-                onClose()
-                onDelete(repayment.id)
-              }}
+              size="lg"
+              className="flex-1"
+              disabled={editor.accounts.length === 0}
+              loading={editor.isSubmitting}
+              onPress={editor.submit}
             >
-              <Icon name="trash" size={18} className="text-destructive" />
-              <Text className="text-destructive">Delete</Text>
+              <Text>{isEdit ? 'Save changes' : 'Save repayment'}</Text>
             </Button>
-          ) : null}
-          <Button
-            size="lg"
-            className="flex-1"
-            disabled={editor.accounts.length === 0}
-            loading={editor.isSubmitting}
-            onPress={editor.submit}
-          >
-            <Text>{isEdit ? 'Save changes' : 'Save repayment'}</Text>
-          </Button>
+          </View>
         </View>
-      </View>
-    </BottomSheet>
+      </BottomSheet>
+
+      <ConfirmDialog
+        open={open && Boolean(editor.pendingClose)}
+        title="Close this loan?"
+        message={
+          editor.pendingClose
+            ? `This leaves ${editor.pendingClose.shortfallLabel} remaining. Close the loan and mark ${editor.pendingClose.shortfallLabel} as Loan Expense, or keep it open as a partial payment?`
+            : undefined
+        }
+        confirmLabel="Close loan"
+        cancelLabel="Keep open"
+        loading={editor.isSubmitting}
+        onConfirm={editor.confirmCloseLoan}
+        onCancel={editor.confirmKeepOpen}
+      />
+    </>
   )
 }
 
@@ -439,190 +457,212 @@ export function ContactRepaymentSheet({
   )
 
   return (
-    <BottomSheet open={open} onClose={onClose} label="Record payment">
-      <View className="gap-5">
-        <View className="gap-1">
-          <Text role="heading" className="text-xl font-semibold tracking-tight">
-            Record payment
-          </Text>
-          <Text className="text-muted-foreground text-sm">
-            {editor.direction === 'lent'
-              ? `Money received back from ${contactName} (increases account)`
-              : `Money paid back to ${contactName} (decreases account)`}
-          </Text>
-        </View>
+    <>
+      <BottomSheet open={open && !editor.pendingClose} onClose={onClose} label="Record payment">
+        <View className="gap-5">
+          <View className="gap-1">
+            <Text role="heading" className="text-xl font-semibold tracking-tight">
+              Record payment
+            </Text>
+            <Text className="text-muted-foreground text-sm">
+              {editor.direction === 'lent'
+                ? `Money received back from ${contactName} (increases account)`
+                : `Money paid back to ${contactName} (decreases account)`}
+            </Text>
+          </View>
 
-        {editor.hasLent && editor.hasBorrowed ? (
-          <SegmentedControl<LoanDirection>
-            label="Payment direction"
-            options={CONTACT_DIRECTION_OPTIONS}
-            value={editor.direction}
-            onChange={(next) => {
-              haptics.tap()
-              editor.setDirection(next)
-            }}
-          />
-        ) : null}
+          {editor.hasLent && editor.hasBorrowed ? (
+            <SegmentedControl<LoanDirection>
+              label="Payment direction"
+              options={CONTACT_DIRECTION_OPTIONS}
+              value={editor.direction}
+              onChange={(next) => {
+                haptics.tap()
+                editor.setDirection(next)
+              }}
+            />
+          ) : null}
 
-        {editor.availableAssets.length > 1 ? (
-          <SegmentedControl<LoanCurrency>
-            label="Currency"
-            options={currencyOptions}
-            value={editor.asset}
-            onChange={(next) => {
-              haptics.tap()
-              editor.setAsset(next)
-            }}
-          />
-        ) : null}
+          {editor.availableAssets.length > 1 ? (
+            <SegmentedControl<LoanCurrency>
+              label="Currency"
+              options={currencyOptions}
+              value={editor.asset}
+              onChange={(next) => {
+                haptics.tap()
+                editor.setAsset(next)
+              }}
+            />
+          ) : null}
 
-        <View className="gap-3">
-          <FormInput
-            control={editor.form.control}
-            name="amount"
-            label={`Amount (${editor.asset})`}
-            placeholder="0"
-            keyboardType="decimal-pad"
-            autoFocus
-          />
-          <FxRatePill
-            fx={editor.fx}
-            amountMinor={editor.parsedAmount}
-            scale={editor.bucketLoans[0]?.scale ?? 2}
-          />
-          {editor.presets.length > 0 ? (
-            <View className="flex-row flex-wrap gap-2">
-              {editor.presets.map((preset) => (
-                <Chip
-                  key={preset.label}
-                  label={
-                    preset.label === 'Full' ? `Full (${editor.totalRemainingLabel})` : preset.label
-                  }
-                  onPress={() => {
-                    haptics.tap()
-                    editor.form.setValue('amount', preset.input, { shouldValidate: true })
-                  }}
-                />
-              ))}
+          <View className="gap-3">
+            <FormInput
+              control={editor.form.control}
+              name="amount"
+              label={`Amount (${editor.asset})`}
+              placeholder="0"
+              keyboardType="decimal-pad"
+              autoFocus
+            />
+            <FxRatePill
+              fx={editor.fx}
+              amountMinor={editor.parsedAmount}
+              scale={editor.bucketLoans[0]?.scale ?? 2}
+            />
+            {editor.presets.length > 0 ? (
+              <View className="flex-row flex-wrap gap-2">
+                {editor.presets.map((preset) => (
+                  <Chip
+                    key={preset.label}
+                    label={
+                      preset.label === 'Full'
+                        ? `Full (${editor.totalRemainingLabel})`
+                        : preset.label
+                    }
+                    onPress={() => {
+                      haptics.tap()
+                      editor.form.setValue('amount', preset.input, { shouldValidate: true })
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          {editor.bucketLoans.length > 1 ? (
+            <View className="bg-secondary gap-1.5 rounded-lg px-3.5 py-2.5">
+              {editor.allocationViews.length === 0 ? (
+                <Text className="text-muted-foreground text-xs">
+                  Applies oldest-first across {editor.bucketLoans.length} open loans (
+                  {editor.totalRemainingLabel} total).
+                </Text>
+              ) : (
+                <>
+                  <Text className="text-muted-foreground text-xs font-medium">
+                    {editor.settlesAll
+                      ? `Settles all ${editor.bucketLoans.length} open loans`
+                      : `Applies oldest-first (${editor.allocationViews.length} of ${editor.bucketLoans.length} loans)`}
+                  </Text>
+                  {editor.allocationViews.map((alloc) => (
+                    <View
+                      key={alloc.loanId}
+                      className="flex-row items-center justify-between gap-2"
+                    >
+                      <Text className="min-w-0 flex-1 text-xs" numberOfLines={1}>
+                        {alloc.loanLabel}
+                      </Text>
+                      <View className="shrink-0 flex-row items-center gap-1.5">
+                        <Text className="text-xs font-semibold tabular-nums">
+                          {alloc.amountLabel}
+                        </Text>
+                        <Text
+                          className={cn(
+                            'text-[11px] font-medium',
+                            alloc.settles ? 'text-link' : 'text-muted-foreground',
+                          )}
+                        >
+                          {alloc.settles ? 'Settled' : 'Partial'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                  {editor.overpayLabel ? (
+                    <Text className="text-link text-[11px] font-medium">
+                      Includes {editor.overpayLabel} overpayment on the newest loan
+                    </Text>
+                  ) : null}
+                </>
+              )}
             </View>
           ) : null}
-        </View>
 
-        {editor.bucketLoans.length > 1 ? (
-          <View className="bg-secondary gap-1.5 rounded-lg px-3.5 py-2.5">
-            {editor.allocationViews.length === 0 ? (
-              <Text className="text-muted-foreground text-xs">
-                Applies oldest-first across {editor.bucketLoans.length} open loans (
-                {editor.totalRemainingLabel} total).
+          <Field
+            label={editor.direction === 'lent' ? 'Deposit into' : 'Pay from'}
+            error={errors.accountId?.message}
+          >
+            {editor.accounts.length === 0 ? (
+              <Text className="text-destructive text-sm">
+                No active {editor.asset} account available.
               </Text>
             ) : (
-              <>
-                <Text className="text-muted-foreground text-xs font-medium">
-                  {editor.settlesAll
-                    ? `Settles all ${editor.bucketLoans.length} open loans`
-                    : `Applies oldest-first (${editor.allocationViews.length} of ${editor.bucketLoans.length} loans)`}
-                </Text>
-                {editor.allocationViews.map((alloc) => (
-                  <View key={alloc.loanId} className="flex-row items-center justify-between gap-2">
-                    <Text className="min-w-0 flex-1 text-xs" numberOfLines={1}>
-                      {alloc.loanLabel}
-                    </Text>
-                    <View className="shrink-0 flex-row items-center gap-1.5">
-                      <Text className="text-xs font-semibold tabular-nums">
-                        {alloc.amountLabel}
-                      </Text>
-                      <Text
-                        className={cn(
-                          'text-[11px] font-medium',
-                          alloc.settles ? 'text-link' : 'text-muted-foreground',
-                        )}
-                      >
-                        {alloc.settles ? 'Settled' : 'Partial'}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-                {editor.overpayLabel ? (
-                  <Text className="text-link text-[11px] font-medium">
-                    Includes {editor.overpayLabel} overpayment on the newest loan
-                  </Text>
-                ) : null}
-              </>
+              <Controller
+                control={editor.form.control}
+                name="accountId"
+                render={({ field }) => (
+                  <AccountChips
+                    accounts={editor.accounts}
+                    selectedId={field.value}
+                    onPick={(id) => {
+                      haptics.tap()
+                      field.onChange(id)
+                    }}
+                  />
+                )}
+              />
             )}
-          </View>
-        ) : null}
+          </Field>
 
-        <Field
-          label={editor.direction === 'lent' ? 'Deposit into' : 'Pay from'}
-          error={errors.accountId?.message}
-        >
-          {editor.accounts.length === 0 ? (
-            <Text className="text-destructive text-sm">
-              No active {editor.asset} account available.
-            </Text>
-          ) : (
-            <Controller
+          {editor.canHaveFee ? (
+            <FormInput
               control={editor.form.control}
-              name="accountId"
-              render={({ field }) => (
-                <AccountChips
-                  accounts={editor.accounts}
-                  selectedId={field.value}
-                  onPick={(id) => {
-                    haptics.tap()
-                    field.onChange(id)
-                  }}
-                />
-              )}
+              name="fee"
+              label={`Transaction fee (${editor.asset})`}
+              hint="Deducted from this account under Fees & Charges."
+              placeholder="0"
+              keyboardType="decimal-pad"
             />
-          )}
-        </Field>
+          ) : null}
 
-        {editor.canHaveFee ? (
+          <Controller
+            control={editor.form.control}
+            name="occurredAt"
+            render={({ field }) => (
+              <DateTimeField
+                label="Date & time"
+                mode="datetime"
+                value={field.value}
+                displayValue={editor.dateDisplay}
+                maximumDate={new Date()}
+                onChange={field.onChange}
+                error={errors.occurredAt?.message}
+              />
+            )}
+          />
+
           <FormInput
             control={editor.form.control}
-            name="fee"
-            label={`Transaction fee (${editor.asset})`}
-            hint="Deducted from this account under Fees & Charges."
-            placeholder="0"
-            keyboardType="decimal-pad"
+            name="note"
+            label="Note (optional)"
+            placeholder="e.g. Sent via bKash"
           />
-        ) : null}
 
-        <Controller
-          control={editor.form.control}
-          name="occurredAt"
-          render={({ field }) => (
-            <DateTimeField
-              label="Date & time"
-              mode="datetime"
-              value={field.value}
-              displayValue={editor.dateDisplay}
-              maximumDate={new Date()}
-              onChange={field.onChange}
-              error={errors.occurredAt?.message}
-            />
-          )}
-        />
+          <FormError message={editor.error} />
 
-        <FormInput
-          control={editor.form.control}
-          name="note"
-          label="Note (optional)"
-          placeholder="e.g. Sent via bKash"
-        />
+          <Button
+            size="lg"
+            disabled={editor.accounts.length === 0 || editor.bucketLoans.length === 0}
+            loading={editor.isSubmitting}
+            onPress={editor.submit}
+          >
+            <Text>Save payment</Text>
+          </Button>
+        </View>
+      </BottomSheet>
 
-        <FormError message={editor.error} />
-
-        <Button
-          size="lg"
-          disabled={editor.accounts.length === 0 || editor.bucketLoans.length === 0}
-          loading={editor.isSubmitting}
-          onPress={editor.submit}
-        >
-          <Text>Save payment</Text>
-        </Button>
-      </View>
-    </BottomSheet>
+      <ConfirmDialog
+        open={open && Boolean(editor.pendingClose)}
+        title="Close this loan?"
+        message={
+          editor.pendingClose
+            ? `This leaves ${editor.pendingClose.shortfallLabel} remaining. Close the loan and mark ${editor.pendingClose.shortfallLabel} as Loan Expense, or keep it open as a partial payment?`
+            : undefined
+        }
+        confirmLabel="Close loan"
+        cancelLabel="Keep open"
+        loading={editor.isSubmitting}
+        onConfirm={editor.confirmCloseLoan}
+        onCancel={editor.confirmKeepOpen}
+      />
+    </>
   )
 }

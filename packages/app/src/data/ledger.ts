@@ -526,6 +526,7 @@ export type LedgerRepository = {
   findExistingSmsHashes(hashes: string[]): Promise<string[]>
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
   updateSmsImportPeerAccount(id: string, peerAccountId: string, updatedAt: string): Promise<void>
+  updateSmsImportParsed(id: string, update: SmsImportParsedUpdate, updatedAt: string): Promise<void>
   markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
   dismissSmsImport(id: string, updatedAt: string): Promise<void>
 
@@ -736,6 +737,23 @@ export type SmsImportDraft = {
   recurringRuleId: string | null
   parseMethod: SmsParseMethod
   updatedAt: string
+}
+
+export type SmsImportParsedUpdate = {
+  kind: SmsImportKind
+  transferDirection: SmsTransferDirection | null
+  peerAccountId: string | null
+  asset: FiatCurrency
+  amount: bigint
+  fee: bigint
+  title: string
+  categoryId: string | null
+  loanId: string | null
+  contactId: string | null
+  loanDirection: LoanDirection | null
+  receivableId: string | null
+  recurringRuleId: string | null
+  parseMethod: SmsParseMethod
 }
 
 export type ConnectorConfig = {

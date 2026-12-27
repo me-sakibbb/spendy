@@ -7,7 +7,7 @@ import {
   toBaseAmount,
 } from '@spendy/core'
 import { Button, cn, Icon, Input, Text } from '@spendy/ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 
 export type FxRateOverride = {
@@ -26,10 +26,12 @@ export type FxRateOverride = {
   isEditing: boolean
   draft: string
   error: string | null
+  hasInvalidDraft: boolean
   openEditor: () => void
   closeEditor: () => void
   setDraft: (value: string) => void
   applyDraft: () => void
+  validateDraft: () => boolean
   resetToLive: () => void
 }
 
@@ -52,32 +54,52 @@ export function useFxRateOverride({
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const prevAssetRef = useRef(asset)
 
-  // Reset custom override when switching to a different currency (e.g. USD -> BDT -> USDT).
+  // Reset custom override only when switching from one non-empty asset to a different one.
   useEffect(() => {
-    setMode('default')
-    setCustomRate(null)
-    setIsEditing(false)
-    setError(null)
+    if (prevAssetRef.current && prevAssetRef.current !== asset) {
+      setMode('default')
+      setCustomRate(null)
+      setIsEditing(false)
+      setError(null)
+    }
+    prevAssetRef.current = asset
   }, [asset])
 
+  const trimmedDraft = draft.trim().replaceAll(',', '')
+  const draftCleared = isForeign && isEditing && trimmedDraft === ''
+  const draftValid =
+    isForeign && isEditing && trimmedDraft !== '' && isValidPositiveRate(trimmedDraft)
+  const hasInvalidDraft =
+    isForeign && isEditing && trimmedDraft !== '' && !isValidPositiveRate(trimmedDraft)
+
   const hasSavedInitial = Boolean(isForeign && initialRate && mode === 'default')
-  const isCustom = isForeign && mode === 'custom' && customRate !== null
+  const isCustom =
+    isForeign && (draftValid || (mode === 'custom' && customRate !== null && !draftCleared))
   const effectiveRate = !isForeign
     ? null
-    : isCustom
-      ? customRate
-      : hasSavedInitial
-        ? initialRate
-        : liveRate
+    : draftValid
+      ? trimmedDraft
+      : draftCleared
+        ? liveRate
+        : mode === 'custom' && customRate !== null
+          ? customRate
+          : hasSavedInitial
+            ? initialRate
+            : liveRate
 
   const rateForSubmit = !isForeign
     ? null
-    : isCustom
-      ? customRate
-      : hasSavedInitial
-        ? initialRate
-        : null
+    : draftValid
+      ? trimmedDraft
+      : draftCleared
+        ? null
+        : mode === 'custom' && customRate !== null
+          ? customRate
+          : hasSavedInitial
+            ? initialRate
+            : null
 
   const openEditor = () => {
     setDraft(effectiveRate ? formatRate(effectiveRate, 4) : '')
@@ -91,22 +113,31 @@ export function useFxRateOverride({
   }
 
   const applyDraft = () => {
-    const trimmed = draft.trim().replaceAll(',', '')
-    if (!trimmed) {
+    if (!trimmedDraft) {
       setMode('live')
       setCustomRate(null)
       setError(null)
       setIsEditing(false)
       return
     }
-    if (!isValidPositiveRate(trimmed)) {
+    if (!isValidPositiveRate(trimmedDraft)) {
       setError('Enter a valid positive rate like 122.45')
       return
     }
-    setCustomRate(trimmed)
+    setCustomRate(trimmedDraft)
     setMode('custom')
     setError(null)
     setIsEditing(false)
+  }
+
+  const validateDraft = () => {
+    if (!isForeign || !isEditing) return true
+    if (hasInvalidDraft) {
+      setError('Enter a valid positive rate like 122.45')
+      return false
+    }
+    applyDraft()
+    return true
   }
 
   const resetToLive = () => {
@@ -127,6 +158,7 @@ export function useFxRateOverride({
     isEditing,
     draft,
     error,
+    hasInvalidDraft,
     openEditor,
     closeEditor,
     setDraft: (v) => {
@@ -134,6 +166,7 @@ export function useFxRateOverride({
       if (error) setError(null)
     },
     applyDraft,
+    validateDraft,
     resetToLive,
   }
 }

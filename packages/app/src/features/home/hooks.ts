@@ -3,7 +3,9 @@ import {
   convertMinor,
   FIAT_CURRENCIES,
   formatMonthLabel,
+  formatMoney,
   formatWeekdayShort,
+  groupLoanReminders,
   indexSpending,
   monthlyLimit,
   monthRange,
@@ -17,18 +19,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
-import type { SmsImport } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
-import {
-  useAccounts,
-  useNetWorth,
-  useRates,
-  useReorderHomeAccounts,
-  type Account,
-} from '../accounts/hooks'
+import { useNetWorth, useRates, useReorderHomeAccounts } from '../accounts/hooks'
 import { useTransactionDetails, useTransactionRows, type ActivityRowItem } from '../activity/hooks'
 import { useSession } from '../auth/session'
 import {
@@ -44,16 +39,10 @@ import {
   type PaceTone,
 } from '../budgets/hooks'
 import { useCategories } from '../categories/hooks'
-import { useContacts } from '../contacts/hooks'
 import { useLoans } from '../loans/hooks'
 import { useReceivables } from '../receivables/hooks'
 import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
-import {
-  useConfirmSmsImport,
-  useDismissSmsImport,
-  usePendingSmsImports,
-  useSmsScanner,
-} from '../sms'
+import { usePendingSmsImports, useSmsScanner } from '../sms'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
@@ -64,7 +53,7 @@ import { useTransferPairs } from '../transfers/hooks'
 export const HIDDEN_AMOUNT = '৳ ••••'
 
 const QUICK_LOG_COUNT = 6
-const REMINDERS_WINDOW_DAYS = 7
+const REMINDERS_WINDOW_DAYS = 2
 const RECENT_COUNT = 5
 const WATCHLIST_COUNT = 3
 const RHYTHM_DAYS = 7
@@ -188,8 +177,26 @@ export function useSafeToSpend() {
 
 export type ReminderItem =
   | {
+      kind: 'low_balance'
+      id: string
+      accountId: string
+      title: string
+      subtitle: string
+      hiddenSubtitle: string
+      dueLabel: string
+      dueState: 'alert'
+      amountLabel: string
+      actionLabel: string
+      actionAccessibilityLabel: string
+      fromAccountId?: string
+      toAccountId: string
+      daysDelta: number
+    }
+  | {
       kind: 'loan'
       id: string
+      contactId: string
+      loanCount: number
       direction: LoanDirection
       title: string
       subtitle: string
@@ -234,15 +241,69 @@ export type ReminderItem =
       daysDelta: number
     }
 
-/** Open loans (F29), recurring bills (F10), and receivables/disbursements (F53-F54). */
+/** Low-balance alerts, open loans (personwise, F29), recurring bills (F10), and receivables/disbursements (F53-F54). */
 export function useReminders(options?: { windowDays?: number | null }) {
   const windowDays = options?.windowDays === undefined ? REMINDERS_WINDOW_DAYS : options.windowDays
+  const netWorth = useNetWorth()
+  const rates = useRates().data
+  const transferPairs = useTransferPairs()
   const loans = useLoans()
   const recurring = useRecurringRules()
   const receivables = useReceivables()
 
   const items = useMemo((): ReminderItem[] => {
-    const out: ReminderItem[] = []
+    const alerts: ReminderItem[] = []
+    if (netWorth.data) {
+      const inputs = netWorth.data.active.map((acc) => {
+        let balanceBase: bigint | null = null
+        if (acc.asset === 'BDT') {
+          balanceBase = acc.balance
+        } else if (acc.asset === 'USD' && rates?.usdBdt) {
+          balanceBase = convertMinor(
+            acc.balance,
+            acc.scale,
+            rates.usdBdt,
+            FIAT_CURRENCIES.BDT.scale,
+          )
+        }
+        return {
+          id: acc.id,
+          name: acc.name,
+          type: acc.type,
+          asset: acc.asset,
+          scale: acc.scale,
+          balance: acc.balance,
+          balanceBase,
+          lowBalanceThresholdBase: acc.lowBalanceThresholdBase,
+          isLiquid: acc.isLiquid,
+          archived: acc.archived,
+        }
+      })
+      const computed = computeLowBalanceAlerts({
+        accounts: inputs,
+        transferPairs: transferPairs.data ?? [],
+      })
+      computed.forEach((alert, index) => {
+        alerts.push({
+          kind: 'low_balance',
+          id: alert.accountId,
+          accountId: alert.accountId,
+          title: `Running low on ${alert.accountName}`,
+          subtitle: `${formatBdt(alert.balanceBase)} left · below ${formatBdtWhole(alert.thresholdBase)}`,
+          hiddenSubtitle: `Balance is below ${formatBdtWhole(alert.thresholdBase)}`,
+          dueLabel: 'Low balance',
+          dueState: 'alert',
+          amountLabel: formatBdt(alert.balanceBase),
+          actionLabel: alert.suggestion ? alert.suggestion.verb : 'Transfer',
+          actionAccessibilityLabel: alert.suggestion ? alert.suggestion.actionLabel : 'Transfer',
+          fromAccountId: alert.suggestion?.fromAccountId,
+          toAccountId: alert.accountId,
+          daysDelta: -1_000_000 + index,
+        })
+      })
+    }
+
+    const dueItems: ReminderItem[] = []
 
     if (recurring.data) {
       for (const rule of recurring.data.active) {
@@ -255,7 +316,7 @@ export function useReminders(options?: { windowDays?: number | null }) {
               : rule.due.state === 'due_soon'
                 ? 'due_soon'
                 : 'upcoming'
-        out.push({
+        dueItems.push({
           kind: 'recurring',
           id: rule.id,
           entryKind: rule.kind,
@@ -277,29 +338,35 @@ export function useReminders(options?: { windowDays?: number | null }) {
     }
 
     if (loans.data) {
-      for (const loan of loans.data.items) {
-        if (
-          loan.status === 'settled' ||
-          loan.dueAt === null ||
-          loan.dueDaysDelta === null ||
-          (windowDays !== null && loan.dueDaysDelta > windowDays)
-        ) {
-          continue
-        }
-        const dueLabel = loan.dueLabel ?? 'Due soon'
-        out.push({
+      const eligibleLoans = loans.data.items.filter(
+        (loan): loan is typeof loan & { dueDaysDelta: number } =>
+          loan.status !== 'settled' &&
+          loan.dueAt !== null &&
+          loan.dueDaysDelta !== null &&
+          (windowDays === null || loan.dueDaysDelta <= windowDays),
+      )
+      for (const group of groupLoanReminders(eligibleLoans)) {
+        const dueLabel = group.earliestDueLabel ?? 'Due soon'
+        dueItems.push({
           kind: 'loan',
-          id: loan.id,
-          direction: loan.direction,
+          id: group.loanCount === 1 ? group.loanIds[0]! : `contact:${group.key}`,
+          contactId: group.contactId,
+          loanCount: group.loanCount,
+          direction: group.direction,
           title:
-            loan.direction === 'lent'
-              ? `Collect from ${loan.contactName}`
-              : `Pay ${loan.contactName}`,
-          subtitle: loan.note ? `${dueLabel} · ${loan.note}` : dueLabel,
+            group.direction === 'lent'
+              ? `Collect from ${group.contactName}`
+              : `Pay ${group.contactName}`,
+          subtitle:
+            group.loanCount > 1
+              ? `${dueLabel} · ${group.loanCount} loans`
+              : group.singleNote
+                ? `${dueLabel} · ${group.singleNote}`
+                : dueLabel,
           dueLabel,
-          dueState: loan.dueState,
-          amountLabel: loan.remainingLabel,
-          daysDelta: loan.dueDaysDelta,
+          dueState: group.earliestDueState,
+          amountLabel: formatMoney(group.totalRemaining, group.asset, group.scale),
+          daysDelta: group.earliestDueDaysDelta,
         })
       }
     }
@@ -314,7 +381,7 @@ export function useReminders(options?: { windowDays?: number | null }) {
           (windowDays === null || rec.dueDaysDelta <= windowDays)
         ) {
           const dueLabel = rec.dueLabel ?? 'Expected soon'
-          out.push({
+          dueItems.push({
             kind: 'receivable',
             id: rec.id,
             title: `Receive: ${rec.title}`,
@@ -325,7 +392,7 @@ export function useReminders(options?: { windowDays?: number | null }) {
             daysDelta: rec.dueDaysDelta,
           })
         } else if (rec.netDisbursementBalance > 0n) {
-          out.push({
+          dueItems.push({
             kind: 'disbursement',
             id: rec.id,
             title: `Disburse: ${rec.title}`,
@@ -339,27 +406,47 @@ export function useReminders(options?: { windowDays?: number | null }) {
       }
     }
 
-    return out.sort((a, b) => a.daysDelta - b.daysDelta)
-  }, [loans.data, recurring.data, receivables.data, windowDays])
+    dueItems.sort((a, b) => a.daysDelta - b.daysDelta)
+    return [...alerts, ...dueItems]
+  }, [
+    netWorth.data,
+    rates?.usdBdt,
+    transferPairs.data,
+    loans.data,
+    recurring.data,
+    receivables.data,
+    windowDays,
+  ])
 
   return {
     items,
-    isPending: loans.isPending || recurring.isPending || receivables.isPending,
-    isError: loans.isError || recurring.isError || receivables.isError,
-    refetch: () => Promise.all([loans.refetch(), recurring.refetch(), receivables.refetch()]),
+    isPending:
+      netWorth.isPending || loans.isPending || recurring.isPending || receivables.isPending,
+    isError: netWorth.isError || loans.isError || recurring.isError || receivables.isError,
+    refetch: () =>
+      Promise.all([
+        netWorth.refetch(),
+        transferPairs.refetch(),
+        loans.refetch(),
+        recurring.refetch(),
+        receivables.refetch(),
+      ]),
   }
 }
 
 /** Shared navigation and confirm-bill sheet actions for reminder rows (Home & Activity). */
 export function useReminderActions() {
   const router = useAppRouter()
+  const haptics = useHaptics()
   const confirmBill = useConfirmBillSheet()
 
   return {
     confirmBill,
     openReminder: (item: ReminderItem) => {
-      if (item.kind === 'loan') {
-        router.push(ROUTES.loan(item.id))
+      if (item.kind === 'low_balance') {
+        router.push(ROUTES.account(item.accountId))
+      } else if (item.kind === 'loan') {
+        router.push(item.loanCount > 1 ? ROUTES.contact(item.contactId) : ROUTES.loan(item.id))
       } else if (item.kind === 'receivable' || item.kind === 'disbursement') {
         router.push(ROUTES.receivable(item.id))
       } else if (item.needsAction) {
@@ -367,6 +454,12 @@ export function useReminderActions() {
       } else {
         router.push(ROUTES.recurringDetail(item.id))
       }
+    },
+    openLowBalanceAction: (item: Extract<ReminderItem, { kind: 'low_balance' }>) => {
+      haptics.tap()
+      router.push(
+        ROUTES.addTransfer({ fromAccountId: item.fromAccountId, toAccountId: item.toAccountId }),
+      )
     },
     quickConfirm: (item: Extract<ReminderItem, { kind: 'recurring' }>) => {
       confirmBill.open(item.rule)
@@ -609,17 +702,6 @@ export type HomeAccountBalance = {
   balanceLabel: string
 }
 
-export type LowBalanceAlertView = {
-  accountId: string
-  title: string
-  subtitle: string
-  action: {
-    label: string
-    fromAccountId?: string
-    toAccountId: string
-  }
-}
-
 /** Everything Home shows, composed from the section hooks above. */
 export function useHomeScreen() {
   const router = useAppRouter()
@@ -638,7 +720,6 @@ export function useHomeScreen() {
   const watchlist = useWatchlist()
   const recent = useRecentActivity()
   const netWorth = useNetWorth()
-  const rates = useRates().data
   const transferPairs = useTransferPairs()
   const monthSummary = useMonthSummaryTile()
   const [refreshing, setRefreshing] = useState(false)
@@ -655,7 +736,11 @@ export function useHomeScreen() {
   const reminderItems = useMemo(
     () =>
       hidden
-        ? reminders.items.map((item) => ({ ...item, amountLabel: HIDDEN_AMOUNT }))
+        ? reminders.items.map((item) =>
+            item.kind === 'low_balance'
+              ? { ...item, subtitle: item.hiddenSubtitle, amountLabel: HIDDEN_AMOUNT }
+              : { ...item, amountLabel: HIDDEN_AMOUNT },
+          )
         : reminders.items,
     [reminders.items, hidden],
   )
@@ -719,79 +804,9 @@ export function useHomeScreen() {
       }))
   }, [netWorth.data, hidden])
 
-  const lowBalanceAlerts = useMemo((): LowBalanceAlertView[] => {
-    if (!netWorth.data) return []
-    const inputs = netWorth.data.active.map((acc) => {
-      let balanceBase: bigint | null = null
-      if (acc.asset === 'BDT') {
-        balanceBase = acc.balance
-      } else if (acc.asset === 'USD' && rates?.usdBdt) {
-        balanceBase = convertMinor(acc.balance, acc.scale, rates.usdBdt, FIAT_CURRENCIES.BDT.scale)
-      }
-      return {
-        id: acc.id,
-        name: acc.name,
-        type: acc.type,
-        asset: acc.asset,
-        scale: acc.scale,
-        balance: acc.balance,
-        balanceBase,
-        lowBalanceThresholdBase: acc.lowBalanceThresholdBase,
-        isLiquid: acc.isLiquid,
-        archived: acc.archived,
-      }
-    })
-    return computeLowBalanceAlerts({
-      accounts: inputs,
-      transferPairs: transferPairs.data ?? [],
-    }).map((alert) => ({
-      accountId: alert.accountId,
-      title: `Running low on ${alert.accountName}`,
-      subtitle: hidden
-        ? `Balance is below ${formatBdtWhole(alert.thresholdBase)}`
-        : `${formatBdt(alert.balanceBase)} left · below ${formatBdtWhole(alert.thresholdBase)}`,
-      action: alert.suggestion
-        ? {
-            label: alert.suggestion.actionLabel,
-            fromAccountId: alert.suggestion.fromAccountId,
-            toAccountId: alert.accountId,
-          }
-        : { label: 'Transfer', toAccountId: alert.accountId },
-    }))
-  }, [netWorth.data, rates?.usdBdt, transferPairs.data, hidden])
-
+  // Keep background SMS/notification scanning active on app open / foreground / pull-to-refresh.
   const smsScanner = useSmsScanner()
   const pendingSms = usePendingSmsImports()
-  const confirmSms = useConfirmSmsImport()
-  const dismissSms = useDismissSmsImport()
-  const [reviewingSms, setReviewingSms] = useState<SmsImport | null>(null)
-  const smsAccounts = useAccounts()
-  const smsCategories = useCategories()
-  const smsLoans = useLoans()
-  const smsContacts = useContacts()
-  const smsReceivables = useReceivables()
-  const smsRecurring = useRecurringRules()
-  const smsAccountsById = useMemo(
-    () => new Map<string, Account>((smsAccounts.data ?? []).map((a) => [a.id, a])),
-    [smsAccounts.data],
-  )
-  const smsLoansById = useMemo(() => smsLoans.data?.byId ?? new Map(), [smsLoans.data])
-  const smsOpenLoans = useMemo(
-    () => (smsLoans.data?.items ?? []).filter((l) => l.status !== 'settled'),
-    [smsLoans.data],
-  )
-  const smsContactsList = useMemo(() => smsContacts.data?.live ?? [], [smsContacts.data])
-  const smsContactsById = useMemo(() => smsContacts.data?.byId ?? new Map(), [smsContacts.data])
-  const smsReceivablesList = useMemo(() => smsReceivables.data?.items ?? [], [smsReceivables.data])
-  const smsReceivablesById = useMemo(
-    () => new Map(smsReceivablesList.map((r) => [r.id, r])),
-    [smsReceivablesList],
-  )
-  const smsRecurringList = useMemo(() => smsRecurring.data?.active ?? [], [smsRecurring.data])
-  const smsRecurringById = useMemo(
-    () => new Map(smsRecurringList.map((r) => [r.id, r])),
-    [smsRecurringList],
-  )
 
   return {
     greeting: name ? `Hi, ${name}` : 'Spendy',
@@ -806,11 +821,6 @@ export function useHomeScreen() {
     retryHero: () => void safe.refetch(),
 
     homeBalances,
-    lowBalanceAlerts,
-    openTransfer: (fromAccountId: string | undefined, toAccountId: string) => {
-      haptics.tap()
-      router.push(ROUTES.addTransfer({ fromAccountId, toAccountId }))
-    },
     reorderHomeBalances: (fromIndex: number, toIndex: number) => {
       if (!netWorth.data) return
       reorderHome.reorder(netWorth.data.active, fromIndex, toIndex)
@@ -831,6 +841,7 @@ export function useHomeScreen() {
     remindersPending: reminders.isPending,
     confirmBill: reminderActions.confirmBill,
     openReminder: reminderActions.openReminder,
+    openLowBalanceAction: reminderActions.openLowBalanceAction,
 
     rhythm: rhythmView,
     rhythmError: rhythm.isError,
@@ -842,62 +853,6 @@ export function useHomeScreen() {
     monthSummary: monthSummaryView,
 
     recent: { ...recent, rows: recentRows },
-
-    sms: {
-      items: pendingSms.data ?? [],
-      accounts: smsAccounts.data ?? [],
-      accountsById: smsAccountsById,
-      categories: smsCategories.data,
-      categoriesById: smsCategories.data?.byId ?? new Map(),
-      openLoans: smsOpenLoans,
-      loansById: smsLoansById,
-      contacts: smsContactsList,
-      contactsById: smsContactsById,
-      receivables: smsReceivablesList,
-      receivablesById: smsReceivablesById,
-      recurringRules: smsRecurringList,
-      recurringById: smsRecurringById,
-      isScanning: smsScanner.isScanning,
-      reviewing: reviewingSms,
-      isConfirming: confirmSms.isPending,
-      isDismissing: dismissSms.isPending,
-      scanNow: () => void smsScanner.scanNow(),
-      openReview: (item: SmsImport) => setReviewingSms(item),
-      closeReview: () => setReviewingSms(null),
-      quickConfirm: (item: SmsImport) => {
-        if (!item.accountId || !item.amount || !item.kind) return
-        const acct = smsAccountsById.get(item.accountId)
-        const peerAcct = item.peerAccountId ? smsAccountsById.get(item.peerAccountId) : undefined
-        confirmSms.mutate({
-          item,
-          kind: item.kind,
-          transferDirection: item.transferDirection,
-          accountId: item.accountId,
-          accountAsset: acct?.asset ?? item.asset ?? undefined,
-          accountScale: acct?.scale,
-          peerAccountId: item.peerAccountId,
-          peerAsset: peerAcct?.asset,
-          peerScale: peerAcct?.scale,
-          amount: item.amount,
-          fee: item.fee,
-          title: item.title ?? item.senderAddress,
-          categoryId: item.categoryId,
-          loanId: item.loanId,
-          contactId: item.contactId,
-          loanDirection: item.loanDirection,
-          receivableId: item.receivableId,
-          recurringRuleId: item.recurringRuleId,
-          occurredAt: item.receivedAt,
-        })
-      },
-      confirmFromSheet: (input: Parameters<typeof confirmSms.mutate>[0]) => {
-        void confirmSms.mutateAsync(input).then(() => setReviewingSms(null))
-      },
-      dismiss: (item: SmsImport) => dismissSms.mutate(item.id),
-      dismissById: (id: string) => {
-        void dismissSms.mutateAsync(id).then(() => setReviewingSms(null))
-      },
-    },
 
     refreshing,
     refresh: () => {

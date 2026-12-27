@@ -149,12 +149,14 @@ export function AccountChips({
 export function TransactionForm({
   title,
   headerAction,
+  banner,
   onBack,
   onTransfer,
   editor,
 }: {
   title: string
   headerAction?: ReactNode
+  banner?: ReactNode
   onBack?: () => void
   /** Offers Transfer in the type switch (Add screen only). */
   onTransfer?: () => void
@@ -175,6 +177,7 @@ export function TransactionForm({
       }
     >
       <ScreenHeader title={title} onBack={onBack} action={headerAction} />
+      {banner}
 
       {editor.isLoading ? (
         <LoadingBlock />

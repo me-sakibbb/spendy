@@ -7,6 +7,7 @@ import {
   loanDueState,
   loanNetWorthTotals,
   summarizeLoan,
+  uuidv7,
   type LoanDirection,
   type LoanDueState,
   type LoanStatus,
@@ -14,9 +15,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
-import type { Loan, LoanRepayment } from '../../data/ledger'
+import type { Loan, LoanRepayment, LoanWriteOff } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
-import { useHaptics, useLedger } from '../../provider/services'
+import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
@@ -42,12 +43,19 @@ export type RepaymentView = LoanRepayment & {
   dateLabel: string
 }
 
+export type LoanWriteOffView = LoanWriteOff & {
+  amountLabel: string
+  dateLabel: string
+  kindLabel: string
+}
+
 export type LoanView = Loan & {
   contactName: string
   contactDeleted: boolean
   accountName: string
   scale: number
   repaid: bigint
+  writtenOff: bigint
   remaining: bigint
   overpaid: bigint
   progress: number
@@ -59,11 +67,13 @@ export type LoanView = Loan & {
   principalLabel: string
   feeLabel: string | null
   repaidLabel: string
+  writtenOffLabel: string | null
   remainingLabel: string
   overpaidLabel: string | null
   /** BDT equivalent of remaining balance for USD loans once FX is cached. */
   remainingBaseLabel: string | null
   repaymentViews: RepaymentView[]
+  writeOffViews: LoanWriteOffView[]
 }
 
 export function formatDueLabel(
@@ -120,6 +130,7 @@ export function useLoans() {
       const summary = summarizeLoan(
         loan.principal,
         loan.repayments.map((r) => r.amount),
+        loan.writeOffs.map((w) => w.amount),
       )
       const due = loanDueState(loan.dueAt, summary.status, today)
       const singleValuation =
@@ -150,6 +161,8 @@ export function useLoans() {
         principalLabel: formatMoney(loan.principal, loan.asset, scale),
         feeLabel: loan.fee > 0n ? formatMoney(loan.fee, loan.asset, scale) : null,
         repaidLabel: formatMoney(summary.repaid, loan.asset, scale),
+        writtenOffLabel:
+          summary.writtenOff > 0n ? formatMoney(summary.writtenOff, loan.asset, scale) : null,
         remainingLabel: formatMoney(summary.remaining, loan.asset, scale),
         overpaidLabel:
           summary.overpaid > 0n ? formatMoney(summary.overpaid, loan.asset, scale) : null,
@@ -163,6 +176,12 @@ export function useLoans() {
           amountLabel: formatMoney(r.amount, r.asset, scale),
           feeLabel: r.fee > 0n ? formatMoney(r.fee, r.asset, scale) : null,
           dateLabel: formatDayHeading(dayKey(r.occurredAt)),
+        })),
+        writeOffViews: loan.writeOffs.map((w) => ({
+          ...w,
+          amountLabel: formatMoney(w.amount, w.asset, scale),
+          dateLabel: formatDayHeading(dayKey(w.occurredAt)),
+          kindLabel: w.kind === 'loan_writeoff_expense' ? 'Loan Expense' : 'Loan Income',
         })),
       }
     })
@@ -281,6 +300,50 @@ export function useDeleteRepayment() {
   })
 
   return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
+/** Closes a loan by marking its remaining balance as Loan Expense (lent) or Loan Income (borrowed). */
+export function useWriteOffLoanRemaining() {
+  const ledger = useLedger()
+  const { randomBytes } = useServices()
+  const invalidate = useInvalidateLedger()
+  const toast = useToast()
+  const haptics = useHaptics()
+
+  const mutation = useMutation({
+    mutationFn: async (input: {
+      loanId: string
+      accountId: string | null
+      direction: LoanDirection
+      shortfallLabel: string
+      occurredAt?: string
+      note?: string | null
+      rateToBase?: string | null
+      source?: 'manual' | 'sms'
+    }) => {
+      const ok = await ledger.writeOffLoanRemaining({
+        id: uuidv7(randomBytes(10)),
+        loanId: input.loanId,
+        accountId: input.accountId,
+        occurredAt: input.occurredAt ?? new Date().toISOString(),
+        note: input.note ?? null,
+        rateToBase: input.rateToBase ?? null,
+        source: input.source ?? 'manual',
+        updatedAt: new Date().toISOString(),
+      })
+      return { ok, direction: input.direction, shortfallLabel: input.shortfallLabel }
+    },
+    onSuccess: async (res) => {
+      if (!res.ok) return
+      haptics.success()
+      await invalidate()
+      const kindLabel = res.direction === 'lent' ? 'Loan Expense' : 'Loan Income'
+      toast.show({ message: `Loan closed · ${res.shortfallLabel} marked as ${kindLabel}` })
+    },
+    onError: (err) => toast.show({ message: errorMessage(err) }),
+  })
+
+  return { writeOff: mutation.mutateAsync, isPending: mutation.isPending }
 }
 
 export type LoanFilterKind = 'all' | LoanDirection | 'settled'

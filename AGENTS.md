@@ -29,6 +29,7 @@ pnpm db:new <name>  # new SQL migration in supabase/migrations
 pnpm db:push        # apply migrations to the linked Supabase project
 pnpm db:types       # regenerate packages/supabase/src/database.types.ts
 pnpm agents:sync    # copy .agents/skills to .claude/skills after editing a skill
+pnpm release        # push to Vercel if needed, then build Android APK or push OTA (--dry-run, --force-apk, --force-ota, --bump minor, --vercel-cli)
 ```
 
 ## Layout

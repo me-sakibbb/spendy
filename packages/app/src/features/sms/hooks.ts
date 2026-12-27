@@ -7,6 +7,8 @@ import {
   findDuplicateTransferMatch,
   isLikelyOtpOrNonTransactional,
   isUsdStablecoinPair,
+  MAX_SMS_BODY_LENGTH,
+  MAX_SMS_SENDER_LENGTH,
   normalizePackageName,
   normalizeSmsSender,
   noteKeywords,
@@ -54,7 +56,11 @@ import { useAccounts, useRates, type Account } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useCategories } from '../categories/hooks'
+import { useContacts } from '../contacts/hooks'
+import { useLoans } from '../loans/hooks'
 import { useProfile } from '../profile/hooks'
+import { useReceivables } from '../receivables/hooks'
+import { useRecurringRules } from '../recurring'
 import { useToast } from '../toast/toast'
 import { useInvalidateLedger } from '../transactions/hooks'
 
@@ -333,6 +339,7 @@ export type ConfirmSmsInput = {
   title: string
   categoryId: string | null
   loanId?: string | null
+  closeLoan?: boolean
   contactId?: string | null
   loanDirection?: LoanDirection | null
   receivableId?: string | null
@@ -418,6 +425,8 @@ export function useConfirmSmsImport() {
           rateToBase: null,
           source: 'sms',
           updatedAt: nowIso,
+          closeLoan: input.closeLoan,
+          writeOffId: input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
         })
         await ledger.markSmsImportConfirmed(input.item.id, repId, nowIso)
         return
@@ -557,7 +566,13 @@ export function useConfirmSmsImport() {
 }
 
 const AI_PARSE_TIMEOUT_MS = 20_000
+const AI_BATCH_DELAY_MS = 250
+const AI_REENRICH_CAP = 15
 const IMPORT_FLUSH_BATCH_SIZE = 10
+
+function sleepMs(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
 
 // Module-level coordination across multiple mounted `useSmsScanner()` instances (Home & Settings).
 let scanInFlight = false
@@ -582,16 +597,29 @@ async function callAiParseSms({
   accountAsset: FiatCurrency
   source?: SmsImportSourceType
 }): Promise<ParsedSmsTransaction | null> {
+  const baseUrl = apiUrl.replace(/\/+$/, '')
+  const trimmedSender = sender.trim().slice(0, MAX_SMS_SENDER_LENGTH) || 'SMS'
+  const trimmedAccountName = accountName.trim().slice(0, MAX_SMS_SENDER_LENGTH) || trimmedSender
+  const trimmedBody = body.trim().slice(0, MAX_SMS_BODY_LENGTH)
+  if (!trimmedBody) return null
+
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), AI_PARSE_TIMEOUT_MS)
   try {
-    const response = await fetch(`${apiUrl}/api/ai/parse-sms`, {
+    const response = await fetch(`${baseUrl}/api/ai/parse-sms`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ sender, body, accountId, accountName, accountAsset, source }),
+      body: JSON.stringify({
+        sender: trimmedSender,
+        body: trimmedBody,
+        accountId,
+        accountName: trimmedAccountName,
+        accountAsset,
+        source,
+      }),
       signal: controller.signal,
     })
     if (!response.ok) return null
@@ -1030,6 +1058,7 @@ export function useSmsScanner() {
           }
         }
 
+        let aiCallCount = 0
         for (const item of fresh) {
           if (item.sourceType === 'sms' && item.senderId) {
             const prevMax = batchMaxDateBySender.get(item.senderId) ?? 0
@@ -1047,7 +1076,7 @@ export function useSmsScanner() {
           const defaultAsset: FiatCurrency =
             account?.asset === 'USD' || account?.type === 'crypto_exchange' ? 'USD' : 'BDT'
 
-          if (!canUseAi && isLikelyOtpOrNonTransactional(item.body)) {
+          if (isLikelyOtpOrNonTransactional(item.body)) {
             ignoredCount++
             pendingDrafts.push({
               id: uuidv7(randomBytes(10)),
@@ -1083,6 +1112,8 @@ export function useSmsScanner() {
           let parseMethod: 'ai' | 'regex' = 'regex'
 
           if (canUseAi) {
+            if (aiCallCount > 0) await sleepMs(AI_BATCH_DELAY_MS)
+            aiCallCount++
             parsed = await callAiParseSms({
               apiUrl,
               accessToken: liveToken!,
@@ -1272,6 +1303,89 @@ export function useSmsScanner() {
         const advancedIdle = await flushIdleSenderWatermarks()
         if (advancedIdle) updatedAnySenderWm = true
 
+        // Upgrade any previously regex-parsed pending items with AI once Smart AI is available.
+        if (canUseAi) {
+          const regexPending = existingPendingImports
+            .filter(
+              (p) =>
+                p.parseMethod === 'regex' &&
+                p.sourceType !== 'connector' &&
+                Boolean(p.rawBody?.trim()) &&
+                Boolean(p.accountId),
+            )
+            .slice(0, AI_REENRICH_CAP)
+          let upgradedAny = false
+          for (const pending of regexPending) {
+            if (aiCallCount > 0) await sleepMs(AI_BATCH_DELAY_MS)
+            aiCallCount++
+            const acct = pending.accountId ? accountById.get(pending.accountId) : undefined
+            const defaultAsset: FiatCurrency =
+              acct?.asset === 'USD' || acct?.type === 'crypto_exchange' ? 'USD' : 'BDT'
+            let aiParsed = await callAiParseSms({
+              apiUrl,
+              accessToken: liveToken!,
+              sender: pending.senderAddress,
+              body: pending.rawBody!,
+              accountId: pending.accountId!,
+              accountName: acct?.name ?? pending.senderAddress,
+              accountAsset: defaultAsset,
+              source: pending.sourceType,
+            })
+            if (!aiParsed || !aiParsed.isTransactional) continue
+            const isRedotPay =
+              /redotpay/i.test(acct?.name ?? '') || /redotpay/i.test(pending.senderAddress)
+            aiParsed = convertParsedToAccountAsset(
+              aiParsed,
+              defaultAsset,
+              rates?.usdBdt,
+              isRedotPay,
+            )
+            if (!aiParsed.isTransactional) continue
+            const peerId = resolveTransferPeerId(
+              aiParsed,
+              pending.accountId!,
+              pending.rawBody!,
+              accountById,
+              defaultCashAccount,
+            )
+            const categoryId =
+              aiParsed.kind === 'expense' || aiParsed.kind === 'income'
+                ? (aiParsed.categoryId ??
+                  pending.categoryId ??
+                  fallbackCategory(categories, aiParsed.kind)?.id ??
+                  null)
+                : null
+            await ledger
+              .updateSmsImportParsed(
+                pending.id,
+                {
+                  kind: aiParsed.kind,
+                  transferDirection: aiParsed.transferDirection,
+                  peerAccountId: peerId,
+                  asset: aiParsed.asset,
+                  amount: aiParsed.amount,
+                  fee: aiParsed.fee,
+                  title: aiParsed.title,
+                  categoryId,
+                  loanId: aiParsed.kind === 'loan_repayment' ? (aiParsed.loanId ?? null) : null,
+                  contactId: aiParsed.kind === 'loan' ? (aiParsed.contactId ?? null) : null,
+                  loanDirection: aiParsed.kind === 'loan' ? (aiParsed.loanDirection ?? null) : null,
+                  receivableId:
+                    aiParsed.kind === 'receivable_receipt' ? (aiParsed.receivableId ?? null) : null,
+                  recurringRuleId:
+                    aiParsed.kind === 'expense' || aiParsed.kind === 'income'
+                      ? (aiParsed.recurringRuleId ?? null)
+                      : null,
+                  parseMethod: 'ai',
+                },
+                new Date().toISOString(),
+              )
+              .catch(() => {})
+            upgradedAny = true
+          }
+          if (upgradedAny) insertedAnyPending = true
+        }
+
         if (partialError) setLastError(partialError)
         setLastSummary({ found: foundCount, ignored: ignoredCount, scannedAt: Date.now() })
         if (insertedAnyPending) {
@@ -1357,8 +1471,11 @@ export function useSmsScanner() {
         const defaultCashAccount = accounts.find((a) => !a.archived && a.type === 'cash') ?? null
         const defaultAsset: FiatCurrency =
           account?.asset === 'USD' || account?.type === 'crypto_exchange' ? 'USD' : 'BDT'
+        const liveToken =
+          (await supabase.auth.getSession().catch(() => null))?.data.session?.access_token ??
+          accessToken
         const canUseAi =
-          smsMode === 'ai' && cloudAiEnabled && Boolean(accessToken) && apiUrl !== undefined
+          smsMode === 'ai' && cloudAiEnabled && Boolean(liveToken) && apiUrl !== undefined
 
         let parsed: ParsedSmsTransaction | null = null
         let parseMethod: 'ai' | 'regex' = 'regex'
@@ -1366,7 +1483,7 @@ export function useSmsScanner() {
         if (canUseAi) {
           parsed = await callAiParseSms({
             apiUrl,
-            accessToken: accessToken!,
+            accessToken: liveToken!,
             sender: app.appName,
             body: notif.body,
             accountId: app.accountId,
@@ -1501,7 +1618,7 @@ export function useSmsScanner() {
           },
         ])
         void queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
-        toast.show({ message: 'Added to pending transactions on Home' })
+        toast.show({ message: 'Added to pending transactions in Activity' })
       } catch (err) {
         toast.show({ message: errorMessage(err) })
       }
@@ -1545,5 +1662,97 @@ export function useSmsScanner() {
     scanNow: () => runScan(true),
     scanBackground: () => runScan(false),
     importNotification,
+  }
+}
+
+/**
+ * Shared controller for the Pending Transactions section and ReviewSmsSheet (rendered in Activity).
+ */
+export function usePendingSmsController() {
+  const smsScanner = useSmsScanner()
+  const pendingSms = usePendingSmsImports()
+  const confirmSms = useConfirmSmsImport()
+  const dismissSms = useDismissSmsImport()
+  const [reviewingSms, setReviewingSms] = useState<SmsImport | null>(null)
+  const smsAccounts = useAccounts()
+  const smsCategories = useCategories()
+  const smsLoans = useLoans()
+  const smsContacts = useContacts()
+  const smsReceivables = useReceivables()
+  const smsRecurring = useRecurringRules()
+
+  const accountsById = useMemo(
+    () => new Map<string, Account>((smsAccounts.data ?? []).map((a) => [a.id, a])),
+    [smsAccounts.data],
+  )
+  const loansById = useMemo(() => smsLoans.data?.byId ?? new Map(), [smsLoans.data])
+  const openLoans = useMemo(
+    () => (smsLoans.data?.items ?? []).filter((l) => l.status !== 'settled'),
+    [smsLoans.data],
+  )
+  const contactsList = useMemo(() => smsContacts.data?.live ?? [], [smsContacts.data])
+  const contactsById = useMemo(() => smsContacts.data?.byId ?? new Map(), [smsContacts.data])
+  const receivablesList = useMemo(() => smsReceivables.data?.items ?? [], [smsReceivables.data])
+  const receivablesById = useMemo(
+    () => new Map(receivablesList.map((r) => [r.id, r])),
+    [receivablesList],
+  )
+  const recurringList = useMemo(() => smsRecurring.data?.active ?? [], [smsRecurring.data])
+  const recurringById = useMemo(() => new Map(recurringList.map((r) => [r.id, r])), [recurringList])
+
+  return {
+    items: pendingSms.data ?? [],
+    accounts: smsAccounts.data ?? [],
+    accountsById,
+    categories: smsCategories.data,
+    categoriesById: smsCategories.data?.byId ?? new Map(),
+    openLoans,
+    loansById,
+    contacts: contactsList,
+    contactsById,
+    receivables: receivablesList,
+    receivablesById,
+    recurringRules: recurringList,
+    recurringById,
+    isScanning: smsScanner.isScanning,
+    reviewing: reviewingSms,
+    isConfirming: confirmSms.isPending,
+    isDismissing: dismissSms.isPending,
+    scanNow: () => void smsScanner.scanNow(),
+    openReview: (item: SmsImport) => setReviewingSms(item),
+    closeReview: () => setReviewingSms(null),
+    quickConfirm: (item: SmsImport) => {
+      if (!item.accountId || !item.amount || !item.kind) return
+      const acct = accountsById.get(item.accountId)
+      const peerAcct = item.peerAccountId ? accountsById.get(item.peerAccountId) : undefined
+      confirmSms.mutate({
+        item,
+        kind: item.kind,
+        transferDirection: item.transferDirection,
+        accountId: item.accountId,
+        accountAsset: acct?.asset ?? item.asset ?? undefined,
+        accountScale: acct?.scale,
+        peerAccountId: item.peerAccountId,
+        peerAsset: peerAcct?.asset,
+        peerScale: peerAcct?.scale,
+        amount: item.amount,
+        fee: item.fee,
+        title: item.title ?? item.senderAddress,
+        categoryId: item.categoryId,
+        loanId: item.loanId,
+        contactId: item.contactId,
+        loanDirection: item.loanDirection,
+        receivableId: item.receivableId,
+        recurringRuleId: item.recurringRuleId,
+        occurredAt: item.receivedAt,
+      })
+    },
+    confirmFromSheet: (input: Parameters<typeof confirmSms.mutate>[0]) => {
+      void confirmSms.mutateAsync(input).then(() => setReviewingSms(null))
+    },
+    dismiss: (item: SmsImport) => dismissSms.mutate(item.id),
+    dismissById: (id: string) => {
+      void dismissSms.mutateAsync(id).then(() => setReviewingSms(null))
+    },
   }
 }

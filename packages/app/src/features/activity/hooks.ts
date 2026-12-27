@@ -64,6 +64,8 @@ const NON_ENTRY_TITLES: Record<string, { title: string; icon: string }> = {
   loan_in: { title: 'Loan borrowed', icon: 'arrow-down-left' },
   repay_in: { title: 'Repayment received', icon: 'hand-coins' },
   repay_out: { title: 'Repayment paid', icon: 'hand-coins' },
+  loan_writeoff_expense: { title: 'Loan expense', icon: 'hand-coins' },
+  loan_writeoff_income: { title: 'Loan income', icon: 'hand-coins' },
   disburse_hold: { title: 'Held to disburse', icon: 'hand-coins' },
   disburse_out: { title: 'Disbursement paid', icon: 'arrow-up-right' },
 }
@@ -190,9 +192,9 @@ function toRow(
     amountLabel: signedLabel(t.amount, t.asset, scale),
     // Fees are spending (system-design 4.4), so they read like expenses.
     tone:
-      t.kind === 'income'
+      t.kind === 'income' || t.kind === 'loan_writeoff_income'
         ? 'income'
-        : t.kind === 'expense' || t.kind === 'fee'
+        : t.kind === 'expense' || t.kind === 'fee' || t.kind === 'loan_writeoff_expense'
           ? 'expense'
           : 'neutral',
     icon: category?.icon ?? other?.icon ?? 'receipt',
@@ -482,43 +484,48 @@ export function useActivityTab() {
   }
 }
 
-export type ReminderFilter = 'all' | 'recurring' | 'loan' | 'receivable'
+export type ReminderFilter = 'all' | 'alert' | 'recurring' | 'loan' | 'receivable'
 
 export const REMINDER_FILTERS: { value: ReminderFilter; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'alert', label: 'Alerts' },
   { value: 'recurring', label: 'Recurring' },
   { value: 'loan', label: 'Loans' },
   { value: 'receivable', label: 'Receivables' },
 ]
 
 export type ReminderGroup = {
-  key: 'overdue' | 'today' | 'upcoming'
+  key: 'alerts' | 'overdue' | 'today' | 'upcoming'
   title: string
-  tone: 'overdue' | 'today' | 'upcoming'
+  tone: 'alert' | 'overdue' | 'today' | 'upcoming'
   items: ReminderItem[]
 }
 
-/** All overdue and upcoming reminders (no 7-day cap), grouped by Overdue / Today / Upcoming. */
+/** Low-balance alerts plus overdue/upcoming reminders within the 2-day window, grouped by Alerts / Overdue / Today / Upcoming. */
 export function useActivityReminders() {
-  const reminders = useReminders({ windowDays: null })
+  const reminders = useReminders()
   const actions = useReminderActions()
   const [filter, setFilter] = useState<ReminderFilter>('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
 
   const filteredItems = useMemo(() => {
     if (filter === 'all') return reminders.items
+    if (filter === 'alert') return reminders.items.filter((i) => i.kind === 'low_balance')
     if (filter === 'recurring') return reminders.items.filter((i) => i.kind === 'recurring')
     if (filter === 'loan') return reminders.items.filter((i) => i.kind === 'loan')
     return reminders.items.filter((i) => i.kind === 'receivable' || i.kind === 'disbursement')
   }, [reminders.items, filter])
 
   const groups = useMemo<ReminderGroup[]>(() => {
+    const alerts: ReminderItem[] = []
     const overdue: ReminderItem[] = []
     const today: ReminderItem[] = []
     const upcoming: ReminderItem[] = []
 
     for (const item of filteredItems) {
-      if (item.dueState === 'overdue' || item.daysDelta < 0) {
+      if (item.kind === 'low_balance') {
+        alerts.push(item)
+      } else if (item.dueState === 'overdue' || item.daysDelta < 0) {
         overdue.push(item)
       } else if (item.dueState === 'due_today' || item.daysDelta === 0) {
         today.push(item)
@@ -528,6 +535,9 @@ export function useActivityReminders() {
     }
 
     const out: ReminderGroup[] = []
+    if (alerts.length > 0) {
+      out.push({ key: 'alerts', title: 'Alerts', tone: 'alert', items: alerts })
+    }
     if (overdue.length > 0) {
       out.push({ key: 'overdue', title: 'Overdue', tone: 'overdue', items: overdue })
     }

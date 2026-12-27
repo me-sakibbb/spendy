@@ -20,11 +20,14 @@ export function ReminderRow({
   item,
   onPress,
   onQuickConfirm,
+  onLowBalanceAction,
 }: {
   item: ReminderItem
   onPress: () => void
   onQuickConfirm?: () => void
+  onLowBalanceAction?: () => void
 }) {
+  const isAlert = item.kind === 'low_balance'
   const isOverdue = item.dueState === 'overdue'
   const isDueToday = item.dueState === 'due_today'
   const isPositive =
@@ -32,7 +35,7 @@ export function ReminderRow({
       ? item.direction === 'lent'
       : item.kind === 'receivable'
         ? true
-        : item.kind === 'disbursement'
+        : item.kind === 'disbursement' || item.kind === 'low_balance'
           ? false
           : item.entryKind === 'income'
 
@@ -45,6 +48,10 @@ export function ReminderRow({
       <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3">
         {item.kind === 'recurring' ? (
           <AccountMark icon={item.icon} color={item.color} />
+        ) : isAlert ? (
+          <View className="h-10 w-10 items-center justify-center rounded-md bg-amber-500/15">
+            <Icon name="alert-circle" size={18} color="#F59E0B" />
+          </View>
         ) : (
           <View
             className={cn(
@@ -69,11 +76,13 @@ export function ReminderRow({
           <Text
             className={cn(
               'text-[13px]',
-              isOverdue
-                ? 'text-destructive font-medium'
-                : isDueToday
-                  ? 'text-link font-medium'
-                  : 'text-muted-foreground',
+              isAlert
+                ? 'font-medium text-amber-600 dark:text-amber-400'
+                : isOverdue
+                  ? 'text-destructive font-medium'
+                  : isDueToday
+                    ? 'text-link font-medium'
+                    : 'text-muted-foreground',
             )}
             numberOfLines={1}
           >
@@ -81,7 +90,22 @@ export function ReminderRow({
           </Text>
         </View>
 
-        {item.kind === 'recurring' && item.needsAction && onQuickConfirm ? (
+        {isAlert && onLowBalanceAction ? (
+          <Pressable
+            role="button"
+            aria-label={item.actionAccessibilityLabel}
+            onPress={(e) => {
+              e.stopPropagation?.()
+              onLowBalanceAction()
+            }}
+            className="bg-primary h-8 flex-row items-center gap-1 rounded-full px-3 active:opacity-80"
+          >
+            <Icon name="arrow-left-right" size={13} className="text-primary-foreground" />
+            <Text className="text-primary-foreground text-xs font-semibold">
+              {item.actionLabel}
+            </Text>
+          </Pressable>
+        ) : item.kind === 'recurring' && item.needsAction && onQuickConfirm ? (
           <Pressable
             role="button"
             aria-label={`Confirm ${item.title}`}
@@ -123,12 +147,14 @@ export function RemindersSection({
   isPending,
   onOpenItem,
   onQuickConfirm,
+  onLowBalanceAction,
   onSeeAll,
 }: {
   items: ReminderItem[]
   isPending: boolean
   onOpenItem: (item: ReminderItem) => void
   onQuickConfirm: (item: Extract<ReminderItem, { kind: 'recurring' }>) => void
+  onLowBalanceAction?: (item: Extract<ReminderItem, { kind: 'low_balance' }>) => void
   onSeeAll: () => void
 }) {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -196,6 +222,11 @@ export function RemindersSection({
               item={first}
               onPress={() => onOpenItem(first)}
               onQuickConfirm={first.kind === 'recurring' ? () => onQuickConfirm(first) : undefined}
+              onLowBalanceAction={
+                first.kind === 'low_balance' && onLowBalanceAction
+                  ? () => onLowBalanceAction(first)
+                  : undefined
+              }
             />
           )
         })()
@@ -231,6 +262,11 @@ export function RemindersSection({
                   onPress={() => onOpenItem(item)}
                   onQuickConfirm={
                     item.kind === 'recurring' ? () => onQuickConfirm(item) : undefined
+                  }
+                  onLowBalanceAction={
+                    item.kind === 'low_balance' && onLowBalanceAction
+                      ? () => onLowBalanceAction(item)
+                      : undefined
                   }
                 />
               </View>

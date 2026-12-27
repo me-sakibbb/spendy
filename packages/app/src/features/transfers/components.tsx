@@ -46,12 +46,14 @@ function AmountTile({
 export function TransferForm({
   title,
   headerAction,
+  banner,
   onBack,
   onEntryKind,
   editor,
 }: {
   title: string
   headerAction?: ReactNode
+  banner?: ReactNode
   onBack?: () => void
   /** Offers Expense and Income in the type switch (Add screen only). */
   onEntryKind?: (kind: EntryKind) => void
@@ -81,6 +83,7 @@ export function TransferForm({
       }
     >
       <ScreenHeader title={title} onBack={onBack} action={headerAction} />
+      {banner}
 
       {editor.isLoading ? (
         <LoadingBlock />

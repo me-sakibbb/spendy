@@ -23,6 +23,8 @@ export const TRANSACTION_KINDS = [
   'disburse_out',
   'interest_income',
   'interest_expense',
+  'loan_writeoff_expense',
+  'loan_writeoff_income',
 ] as const
 export type TransactionKind = (typeof TRANSACTION_KINDS)[number]
 

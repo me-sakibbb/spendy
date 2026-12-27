@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   allocateContactRepayment,
   contactFormSchema,
+  evaluateCloseLoanPrompt,
+  groupLoanReminders,
   loanDueState,
   loanFormSchema,
   loanNetWorthTotals,
@@ -16,9 +18,10 @@ import { netWorth } from './net-worth'
 const RATES = { usdBdt: '120', pricesUsdt: {} }
 
 describe('summarizeLoan', () => {
-  it('derives open, partial, settled and overpaid states', () => {
+  it('derives open, partial, settled, written-off and overpaid states', () => {
     expect(summarizeLoan(100_000n, [])).toEqual({
       repaid: 0n,
+      writtenOff: 0n,
       remaining: 100_000n,
       overpaid: 0n,
       progress: 0,
@@ -27,6 +30,7 @@ describe('summarizeLoan', () => {
 
     expect(summarizeLoan(100_000n, [25_000n, -25_000n])).toEqual({
       repaid: 50_000n,
+      writtenOff: 0n,
       remaining: 50_000n,
       overpaid: 0n,
       progress: 0.5,
@@ -35,6 +39,17 @@ describe('summarizeLoan', () => {
 
     expect(summarizeLoan(100_000n, [100_000n])).toEqual({
       repaid: 100_000n,
+      writtenOff: 0n,
+      remaining: 0n,
+      overpaid: 0n,
+      progress: 1,
+      status: 'settled',
+    })
+
+    // Write-offs close the remaining balance without counting as repaid or overpaid.
+    expect(summarizeLoan(100_000n, [95_000n], [5_000n])).toEqual({
+      repaid: 95_000n,
+      writtenOff: 5_000n,
       remaining: 0n,
       overpaid: 0n,
       progress: 1,
@@ -44,10 +59,46 @@ describe('summarizeLoan', () => {
     // Overpayment marks settled with 0 remaining and records the excess (decision 2026-11-22).
     expect(summarizeLoan(100_000n, [120_000n])).toEqual({
       repaid: 120_000n,
+      writtenOff: 0n,
       remaining: 0n,
       overpaid: 20_000n,
       progress: 1,
       status: 'settled',
+    })
+  })
+})
+
+describe('evaluateCloseLoanPrompt', () => {
+  it('prompts to close lent loans and alerts on borrowed loans when within 10% of remaining', () => {
+    // Exactly 90% paid (10% remaining) -> triggers
+    expect(evaluateCloseLoanPrompt(100_000n, 90_000n, 'lent')).toEqual({
+      shouldPromptClose: true,
+      shouldAlertForgiven: false,
+      shortfall: 10_000n,
+    })
+    expect(evaluateCloseLoanPrompt(100_000n, 95_000n, 'borrowed')).toEqual({
+      shouldPromptClose: false,
+      shouldAlertForgiven: true,
+      shortfall: 5_000n,
+    })
+
+    // 89.9% paid (>10% remaining) -> does not trigger
+    expect(evaluateCloseLoanPrompt(100_000n, 89_900n, 'lent')).toEqual({
+      shouldPromptClose: false,
+      shouldAlertForgiven: false,
+      shortfall: 10_100n,
+    })
+
+    // Full or overpayment -> does not trigger
+    expect(evaluateCloseLoanPrompt(100_000n, 100_000n, 'lent')).toEqual({
+      shouldPromptClose: false,
+      shouldAlertForgiven: false,
+      shortfall: 0n,
+    })
+    expect(evaluateCloseLoanPrompt(100_000n, 110_000n, 'borrowed')).toEqual({
+      shouldPromptClose: false,
+      shouldAlertForgiven: false,
+      shortfall: 0n,
     })
   })
 })
@@ -287,5 +338,114 @@ describe('normalizePhone and schemas', () => {
         note: '',
       }).success,
     ).toBe(true)
+  })
+})
+
+describe('groupLoanReminders', () => {
+  it('sums multiple loans for the same person/direction/asset and keeps earliest due date', () => {
+    const grouped = groupLoanReminders([
+      {
+        id: 'l-2',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'borrowed',
+        asset: 'BDT',
+        scale: 2,
+        remaining: 500_00n,
+        dueDaysDelta: 2,
+        dueState: 'due_soon',
+        dueLabel: 'Due in 2 days',
+        note: 'Coffee',
+      },
+      {
+        id: 'l-1',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'borrowed',
+        asset: 'BDT',
+        scale: 2,
+        remaining: 1_000_00n,
+        dueDaysDelta: 0,
+        dueState: 'due_today',
+        dueLabel: 'Due today',
+        note: 'Lunch',
+      },
+      {
+        id: 'l-3',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'borrowed',
+        asset: 'BDT',
+        scale: 2,
+        remaining: 2_000_00n,
+        dueDaysDelta: 1,
+        dueState: 'due_soon',
+        dueLabel: 'Due tomorrow',
+        note: 'Ride',
+      },
+    ])
+
+    expect(grouped).toEqual([
+      {
+        key: 'c-1:borrowed:BDT',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'borrowed',
+        asset: 'BDT',
+        scale: 2,
+        totalRemaining: 3_500_00n,
+        loanIds: ['l-2', 'l-1', 'l-3'],
+        loanCount: 3,
+        earliestDueDaysDelta: 0,
+        earliestDueState: 'due_today',
+        earliestDueLabel: 'Due today',
+        singleNote: null,
+      },
+    ])
+  })
+
+  it('keeps different directions and currencies separate, and preserves note for single loans', () => {
+    const grouped = groupLoanReminders([
+      {
+        id: 'l-lent',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'lent',
+        asset: 'BDT',
+        scale: 2,
+        remaining: 50_000n,
+        dueDaysDelta: 1,
+        dueState: 'due_soon',
+        dueLabel: 'Due tomorrow',
+        note: 'Dinner',
+      },
+      {
+        id: 'l-usd',
+        contactId: 'c-1',
+        contactName: 'Rahim',
+        direction: 'borrowed',
+        asset: 'USD',
+        scale: 2,
+        remaining: 1_000n,
+        dueDaysDelta: -1,
+        dueState: 'overdue',
+        dueLabel: '1 day overdue',
+        note: 'Subscription',
+      },
+    ])
+
+    expect(grouped).toHaveLength(2)
+    expect(grouped[0]).toMatchObject({
+      key: 'c-1:borrowed:USD',
+      loanCount: 1,
+      singleNote: 'Subscription',
+      earliestDueDaysDelta: -1,
+    })
+    expect(grouped[1]).toMatchObject({
+      key: 'c-1:lent:BDT',
+      loanCount: 1,
+      singleNote: 'Dinner',
+      earliestDueDaysDelta: 1,
+    })
   })
 })

@@ -944,6 +944,47 @@ describe('rich SMS prompt context and AI output parsing', () => {
       categoryId: 'cat-food',
     })
   })
+
+  it('handles <think> wrappers, surrounding prose, currency-prefixed numbers, and kind aliases', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'Test',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      categories: SAMPLE_CATEGORIES,
+    })
+
+    expect(
+      parseSmsAiOutput(
+        '<think>Checking merchant...</think>\nHere is the JSON:\n{"isTransactional":true,"kind":"payment","amount":"Tk 450.00","fee":"BDT 5","currency":"BDT","title":"Lunch at BFC","categoryId":1}\nDone.',
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'BDT',
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'expense',
+      amount: 45_000n,
+      fee: 500n,
+      title: 'Lunch at BFC',
+      categoryId: 'cat-food',
+    })
+
+    expect(
+      parseSmsAiOutput(
+        '{"isTransactional":true,"kind":"cashback","amount":"$12.50","fee":"0","currency":"USD","title":"Promo cashback","categoryId":1}',
+        prompt.expenseIndexToId,
+        prompt.incomeIndexToId,
+        'USD',
+      ),
+    ).toMatchObject({
+      isTransactional: true,
+      kind: 'income',
+      amount: 1_250n,
+      fee: 0n,
+      asset: 'USD',
+    })
+  })
 })
 
 describe('findDuplicateTransferMatch', () => {

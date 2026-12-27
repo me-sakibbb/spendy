@@ -18,12 +18,13 @@ import {
   type FeePreset,
   type TransferFormInput,
 } from '@spendy/core'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useFxRateOverride } from '../../components/fx-rate-pill'
-import type { Transfer, TransferDraft } from '../../data/ledger'
+import type { SmsImport, Transfer, TransferDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
+import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useLedger, useServices } from '../../provider/services'
@@ -35,6 +36,7 @@ import {
   type Account,
 } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
+import { useSession } from '../auth/session'
 import { useInvalidateLedger, useQuickAddDefaults } from '../transactions/hooks'
 import { useDeleteTransfer, useFeePresets } from './hooks'
 
@@ -97,11 +99,17 @@ function initialFeeChoice(existing: Transfer | null, presets: FeePreset[]): FeeC
  */
 export function useTransferEditor(
   existing: Transfer | null,
-  options?: { initialFromAccountId?: string; initialToAccountId?: string },
+  options?: {
+    initialFromAccountId?: string
+    initialToAccountId?: string
+    smsImport?: SmsImport | null
+  },
 ) {
   const router = useAppRouter()
   const ledger = useLedger()
   const { randomBytes } = useServices()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
   const invalidate = useInvalidateLedger()
   const accounts = useAccounts()
   const rates = useRates()
@@ -168,9 +176,44 @@ export function useTransferEditor(
     fromSel.isValid && toSel.isValid && effectiveFromAsset === effectiveToAsset && fromFx.isForeign,
   )
 
+  // Prefill from a pending SMS / app-notification / connector import (once per import id).
+  const smsPrefillAppliedRef = useRef<string | null>(null)
+  useEffect(() => {
+    const sms = options?.smsImport
+    if (existing || !sms || smsPrefillAppliedRef.current === sms.id || !accounts.data) return
+    smsPrefillAppliedRef.current = sms.id
+    initializedRef.current = true
+
+    const isIn = sms.transferDirection === 'in'
+    const fromId = isIn ? sms.peerAccountId : sms.accountId
+    const toId = isIn ? sms.accountId : sms.peerAccountId
+    const fromAcc = fromId ? accountOptions.find((a) => a.id === fromId) : undefined
+    const toAcc = toId ? accountOptions.find((a) => a.id === toId) : undefined
+
+    if (fromAcc) {
+      form.setValue('fromAccountId', fromAcc.id)
+      form.setValue('fromAsset', fromAcc.asset)
+    }
+    if (toAcc) {
+      form.setValue('toAccountId', toAcc.id)
+      form.setValue('toAsset', toAcc.asset)
+    }
+    const asset = sms.asset ?? fromAcc?.asset ?? toAcc?.asset ?? 'BDT'
+    const scale = fromAcc?.holdings.find((h) => h.asset === asset)?.scale ?? fromAcc?.scale ?? 2
+    if (sms.amount !== null) {
+      form.setValue('amount', toTypedAmount(sms.amount, scale))
+    }
+    if (sms.fee > 0n) {
+      setFeeChoice({ type: 'custom' })
+      form.setValue('fee', toTypedAmount(sms.fee, scale))
+    }
+    form.setValue('note', sms.title ?? sms.senderAddress)
+    form.setValue('occurredAt', new Date(sms.receivedAt))
+  }, [existing, options?.smsImport, accounts.data, accountOptions, form])
+
   // New transfers start from the requested pair (e.g. low-balance alert) or last used account.
   useEffect(() => {
-    if (existing || initializedRef.current || !accounts.data) return
+    if (existing || options?.smsImport || initializedRef.current || !accounts.data) return
     const hasPresetPair = Boolean(options?.initialFromAccountId || options?.initialToAccountId)
     if (!hasPresetPair && defaults.isPending) return
     initializedRef.current = true
@@ -268,14 +311,25 @@ export function useTransferEditor(
   ])
 
   const save = useMutation({
-    mutationFn: (draft: TransferDraft) => ledger.saveTransfer(draft),
+    mutationFn: async (draft: TransferDraft) => {
+      const applied = await ledger.saveTransfer(draft)
+      if (applied && options?.smsImport) {
+        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.groupId, draft.updatedAt)
+      }
+      return applied
+    },
     onSuccess: async (applied) => {
       if (!applied) {
         setStaleEdit(true)
         return
       }
-      await invalidate()
-      router.back(existing ? ROUTES.activity : ROUTES.home)
+      await Promise.all([
+        invalidate(),
+        options?.smsImport
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
+          : Promise.resolve(),
+      ])
+      router.back(existing || options?.smsImport ? ROUTES.activity : ROUTES.home)
     },
   })
 
@@ -324,6 +378,8 @@ export function useTransferEditor(
         feeMinor = parsed
       }
 
+      if (!fromFx.validateDraft() || (!sameForeignAsset && !toFx.validateDraft())) return
+
       setStaleEdit(false)
       const newId = () => uuidv7(randomBytes(10))
       save.mutate({
@@ -344,7 +400,7 @@ export function useTransferEditor(
         occurredAt: values.occurredAt.toISOString(),
         note: values.note,
         // Edits keep the legs' original source; the RPC only sets it on insert.
-        source: 'manual',
+        source: options?.smsImport ? 'sms' : 'manual',
         updatedAt: new Date().toISOString(),
       })
     })()

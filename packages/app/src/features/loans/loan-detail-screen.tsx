@@ -169,6 +169,10 @@ export function LoanDetailScreen() {
               <Text className="text-primary text-xs font-medium">
                 Overpaid by {loan.overpaidLabel} · Excess isn’t tracked as a reverse debt
               </Text>
+            ) : loan.writtenOffLabel ? (
+              <Text className="text-hero-muted text-xs font-medium">
+                {loan.writtenOffLabel} marked as {isLent ? 'Loan Expense' : 'Loan Income'}
+              </Text>
             ) : loan.dueLabel && !isSettled ? (
               <DueBadge state={loan.dueState} label={loan.dueLabel} />
             ) : null}
@@ -247,6 +251,54 @@ export function LoanDetailScreen() {
               ))
             )}
           </View>
+
+          {loan.writeOffViews.length > 0 ? (
+            <View className="gap-2.5">
+              <Text className="text-base font-semibold">
+                Adjustments ({loan.writeOffViews.length})
+              </Text>
+              {loan.writeOffViews.map((wo) => (
+                <ListRow
+                  key={wo.id}
+                  title={wo.kindLabel}
+                  subtitle={[wo.note, wo.dateLabel].filter(Boolean).join(' · ')}
+                  leading={
+                    <View className="bg-secondary h-11 w-11 items-center justify-center rounded-md">
+                      <Icon
+                        name="hand-coins"
+                        size={18}
+                        className={
+                          wo.kind === 'loan_writeoff_expense' ? 'text-expense' : 'text-income'
+                        }
+                      />
+                    </View>
+                  }
+                  trailing={
+                    <View className="flex-row items-center gap-2">
+                      <Text
+                        className={cn(
+                          'font-semibold tabular-nums',
+                          wo.kind === 'loan_writeoff_expense' ? 'text-expense' : 'text-income',
+                        )}
+                      >
+                        {wo.kind === 'loan_writeoff_expense'
+                          ? `-${wo.amountLabel}`
+                          : `+${wo.amountLabel}`}
+                      </Text>
+                      <Pressable
+                        onPress={() => void deleteRepayment.remove(wo.id)}
+                        hitSlop={8}
+                        aria-label="Delete adjustment"
+                        className="h-8 w-8 items-center justify-center rounded-md active:opacity-70"
+                      >
+                        <Icon name="trash" size={16} className="text-muted-foreground" />
+                      </Pressable>
+                    </View>
+                  }
+                />
+              ))}
+            </View>
+          ) : null}
 
           <RepaymentSheet
             open={repayOpen}

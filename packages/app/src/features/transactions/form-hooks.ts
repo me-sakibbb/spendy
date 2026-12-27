@@ -28,7 +28,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useFxRateOverride } from '../../components/fx-rate-pill'
-import type { LedgerTransaction, TransactionDraft } from '../../data/ledger'
+import type { LedgerTransaction, SmsImport, TransactionDraft } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
@@ -124,7 +124,11 @@ export type CategoryMode = 'auto' | 'manual'
  */
 export function useTransactionEditor(
   existing: LedgerTransaction | null,
-  options?: { categoryId?: string; existingFee?: LedgerTransaction | null },
+  options?: {
+    categoryId?: string
+    existingFee?: LedgerTransaction | null
+    smsImport?: SmsImport | null
+  },
 ) {
   const router = useAppRouter()
   const ledger = useLedger()
@@ -320,6 +324,40 @@ export function useTransactionEditor(
     form.setValue('categoryId', preset.id)
   }, [existing, options?.categoryId, categories.data, form])
 
+  // Prefill from a pending SMS / app-notification / connector import (once per import id).
+  const smsPrefillAppliedRef = useRef<string | null>(null)
+  useEffect(() => {
+    const sms = options?.smsImport
+    if (existing || !sms || smsPrefillAppliedRef.current === sms.id || !accounts.data) return
+    smsPrefillAppliedRef.current = sms.id
+
+    const nextKind: EntryKind = sms.kind === 'income' ? 'income' : 'expense'
+    form.setValue('kind', nextKind)
+
+    const acct = sms.accountId ? accounts.data.find((a) => a.id === sms.accountId) : undefined
+    const resolvedAsset = sms.asset ?? acct?.asset ?? 'BDT'
+    const scale =
+      acct?.holdings.find((h) => h.asset === resolvedAsset)?.scale ??
+      acct?.scale ??
+      (resolvedAsset === 'USD' ? 2 : 2)
+
+    if (acct) {
+      setAccountManuallyPicked(true)
+      form.setValue('accountId', acct.id)
+      form.setValue('asset', resolvedAsset)
+    }
+    if (sms.amount !== null) {
+      form.setValue('amount', toTypedAmount(sms.amount, scale))
+    }
+    form.setValue('fee', sms.fee > 0n ? toTypedAmount(sms.fee, scale) : '0')
+    form.setValue('note', sms.title ?? sms.senderAddress)
+    form.setValue('occurredAt', new Date(sms.receivedAt))
+    if (sms.categoryId) {
+      setCategoryMode('manual')
+      form.setValue('categoryId', sms.categoryId)
+    }
+  }, [existing, options?.smsImport, accounts.data, form])
+
   const category = categories.data?.byId.get(categoryId)
   // Subcategories stay collapsed (F14) except under the picked category's parent.
   const categoryExpanded = useExpandedCategories(category?.parentId)
@@ -340,6 +378,51 @@ export function useTransactionEditor(
       if (resolveAuto) {
         const picked = await auto.resolveNow(draft.note, draft.kind)
         if (picked) resolvedCategoryId = picked
+      }
+
+      const createRecurringRuleIfEnabled = async (applied: boolean, resolvedCategoryId: string) => {
+        if (!applied || existing || !repeatEnabled) return
+        const startDay = dayKey(draft.occurredAt)
+        const unit =
+          repeatFreq === 'daily'
+            ? 'day'
+            : repeatFreq === 'weekly'
+              ? 'week'
+              : repeatFreq === 'monthly'
+                ? 'month'
+                : 'year'
+        const byWeekday = unit === 'week' ? [weekdayOfDay(startDay)] : null
+        const byMonthday = unit === 'month' ? Number(startDay.slice(8, 10)) || 1 : null
+        const nextDueDate = computeNextDueDate(startDay, {
+          freq: repeatFreq,
+          intervalUnit: unit,
+          intervalCount: 1,
+          byWeekday,
+          byMonthday,
+        })
+        await ledger
+          .saveRecurringRule({
+            id: uuidv7(randomBytes(10)),
+            kind: draft.kind,
+            accountId: draft.accountId,
+            asset: draft.asset,
+            amount: draft.amount,
+            categoryId: resolvedCategoryId,
+            note: draft.note.trim(),
+            tags: draft.tags,
+            freq: repeatFreq,
+            intervalUnit: unit,
+            intervalCount: 1,
+            byWeekday,
+            byMonthday,
+            nextDueDate,
+            mode: repeatMode,
+            remindDaysBefore: 1,
+            endsAt: null,
+            remainingOccurrences: null,
+            updatedAt: draft.updatedAt,
+          })
+          .catch(() => {})
       }
 
       if (!existing && draft.kind === 'expense' && splitState.enabled) {
@@ -374,6 +457,10 @@ export function useTransactionEditor(
           rateToBase: draft.rateToBase,
           updatedAt: draft.updatedAt,
         })
+        await createRecurringRuleIfEnabled(applied, resolvedCategoryId)
+        if (applied && options?.smsImport) {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, draft.id, draft.updatedAt)
+        }
         if (applied && learn) {
           await ledger
             .learnCategoryRules(noteKeywords(draft.note), resolvedCategoryId, draft.updatedAt)
@@ -433,48 +520,9 @@ export function useTransactionEditor(
       }
 
       const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
-      if (applied && !existing && repeatEnabled) {
-        const startDay = dayKey(draft.occurredAt)
-        const unit =
-          repeatFreq === 'daily'
-            ? 'day'
-            : repeatFreq === 'weekly'
-              ? 'week'
-              : repeatFreq === 'monthly'
-                ? 'month'
-                : 'year'
-        const byWeekday = unit === 'week' ? [weekdayOfDay(startDay)] : null
-        const byMonthday = unit === 'month' ? Number(startDay.slice(8, 10)) || 1 : null
-        const nextDueDate = computeNextDueDate(startDay, {
-          freq: repeatFreq,
-          intervalUnit: unit,
-          intervalCount: 1,
-          byWeekday,
-          byMonthday,
-        })
-        await ledger
-          .saveRecurringRule({
-            id: uuidv7(randomBytes(10)),
-            kind: draft.kind,
-            accountId: draft.accountId,
-            asset: draft.asset,
-            amount: draft.amount,
-            categoryId: resolvedCategoryId,
-            note: draft.note.trim(),
-            tags: draft.tags,
-            freq: repeatFreq,
-            intervalUnit: unit,
-            intervalCount: 1,
-            byWeekday,
-            byMonthday,
-            nextDueDate,
-            mode: repeatMode,
-            remindDaysBefore: 1,
-            endsAt: null,
-            remainingOccurrences: null,
-            updatedAt: draft.updatedAt,
-          })
-          .catch(() => {})
+      await createRecurringRuleIfEnabled(applied, resolvedCategoryId)
+      if (applied && options?.smsImport) {
+        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.id, draft.updatedAt)
       }
       if (applied && learn) {
         await ledger
@@ -490,6 +538,9 @@ export function useTransactionEditor(
       }
       await Promise.all([
         invalidate(),
+        options?.smsImport
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
+          : Promise.resolve(),
         extraInvalidate === 'splits'
           ? Promise.all([
               queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
@@ -502,7 +553,7 @@ export function useTransactionEditor(
           ? queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) })
           : Promise.resolve(),
       ])
-      router.back(existing ? ROUTES.activity : ROUTES.home)
+      router.back(existing || options?.smsImport ? ROUTES.activity : ROUTES.home)
     },
     onError: (err) => {
       console.error('[TransactionForm] save failed:', err)
@@ -530,6 +581,7 @@ export function useTransactionEditor(
         form.setError('fee', { message: `Use at most ${scale} decimal places` })
         return
       }
+      if (!fx.validateDraft()) return
       setStaleEdit(false)
       save.mutate({
         // Only manual picks teach category_rules so AI guesses don't create noisy feedback loops.
@@ -549,7 +601,7 @@ export function useTransactionEditor(
           tags: values.tags,
           rateToBase: fx.rateForSubmit,
           // Edits keep the row's original source; the RPC only sets it on insert.
-          source: 'manual',
+          source: options?.smsImport ? 'sms' : 'manual',
           updatedAt: new Date().toISOString(),
         },
       })
@@ -629,12 +681,11 @@ export function useTransactionEditor(
     maxDate: new Date(),
     tagInput,
     tags,
-    canRepeat: !existing && !splitState.enabled && !disburseEnabled,
+    canRepeat: !existing && !disburseEnabled,
     repeatEnabled,
     setRepeatEnabled: (next: boolean) => {
       setRepeatEnabled(next)
       if (next) {
-        setSplitState((s) => ({ ...s, enabled: false }))
         setDisburseEnabled(false)
       }
     },
@@ -646,7 +697,6 @@ export function useTransactionEditor(
     splitState,
     setSplitState: (next: SplitBillState) => {
       setSplitState(next)
-      if (next.enabled) setRepeatEnabled(false)
       setSpecialError(null)
     },
     canDisburse: !existing && kind === 'income' && (asset === 'BDT' || asset === 'USD'),

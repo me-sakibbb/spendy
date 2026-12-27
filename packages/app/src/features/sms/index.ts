@@ -3,6 +3,7 @@ export {
   useDeleteNotificationApp,
   useDismissSmsImport,
   useNotificationApps,
+  usePendingSmsController,
   usePendingSmsImports,
   useSmsScanner,
   useSmsSenders,

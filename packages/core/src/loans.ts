@@ -28,39 +28,82 @@ export const MAX_CONTACT_NAME_LENGTH = 80
 export const MAX_CONTACT_PHONE_LENGTH = 32
 /** Days ahead that count as "due soon" for in-app badges (F29). */
 export const DUE_SOON_DAYS = 3
+/** Paying within 10% of remaining balance triggers the close/forgive loan prompt or alert. */
+export const LOAN_CLOSE_THRESHOLD_PCT = 10
+
+export type CloseLoanEvaluation = {
+  shouldPromptClose: boolean
+  shouldAlertForgiven: boolean
+  shortfall: bigint
+}
+
+/**
+ * Evaluates whether a partial repayment is close enough to full (within 10% of remaining) to
+ * prompt closing a lent loan (Loan Expense write-off) or alert on a borrowed loan (Loan Income).
+ */
+export function evaluateCloseLoanPrompt(
+  remaining: bigint,
+  paymentAmount: bigint,
+  direction: LoanDirection,
+): CloseLoanEvaluation {
+  if (remaining <= 0n || paymentAmount <= 0n || paymentAmount >= remaining) {
+    return { shouldPromptClose: false, shouldAlertForgiven: false, shortfall: 0n }
+  }
+  const shortfall = remaining - paymentAmount
+  const isClose = shortfall * 10n <= remaining
+  if (!isClose) {
+    return { shouldPromptClose: false, shouldAlertForgiven: false, shortfall }
+  }
+  return {
+    shouldPromptClose: direction === 'lent',
+    shouldAlertForgiven: direction === 'borrowed',
+    shortfall,
+  }
+}
 
 export type LoanSummary = {
   /** Sum of repayment magnitudes, in the loan's asset minor units. */
   repaid: bigint
-  /** Outstanding balance: max(0, principal - repaid). Overpayments cap remaining at 0. */
+  /** Sum of write-off / forgiven magnitudes, in the loan's asset minor units. */
+  writtenOff: bigint
+  /** Outstanding balance: max(0, principal - repaid - writtenOff). Overpayments cap remaining at 0. */
   remaining: bigint
   /** Excess repaid above principal: max(0, repaid - principal). */
   overpaid: bigint
-  /** Clamped 0..1 progress of principal repaid. */
+  /** Clamped 0..1 progress of principal settled. */
   progress: number
   status: LoanStatus
 }
 
 /**
- * Derives a loan's repaid total, remaining balance, overpayment and status (F28, F29).
+ * Derives a loan's repaid total, write-offs, remaining balance, overpayment and status (F28, F29).
  * Overpayment is allowed and marks the loan settled with 0 remaining (decision 2026-11-22).
  */
-export function summarizeLoan(principal: bigint, repaymentAmounts: readonly bigint[]): LoanSummary {
+export function summarizeLoan(
+  principal: bigint,
+  repaymentAmounts: readonly bigint[],
+  writeOffAmounts: readonly bigint[] = [],
+): LoanSummary {
   let repaid = 0n
   for (const amt of repaymentAmounts) {
     repaid += amt < 0n ? -amt : amt
   }
-  const remaining = principal > repaid ? principal - repaid : 0n
+  let writtenOff = 0n
+  for (const amt of writeOffAmounts) {
+    writtenOff += amt < 0n ? -amt : amt
+  }
+  const settled = repaid + writtenOff
+  const remaining = principal > settled ? principal - settled : 0n
   const overpaid = repaid > principal ? repaid - principal : 0n
-  const status: LoanStatus = remaining === 0n ? 'settled' : repaid > 0n ? 'partial' : 'open'
+  const status: LoanStatus = remaining === 0n ? 'settled' : settled > 0n ? 'partial' : 'open'
   const progress =
     principal <= 0n
       ? 1
       : remaining === 0n
         ? 1
-        : Math.min(1, Number((repaid * 1000n) / principal) / 1000)
+        : Math.min(1, Number((settled * 1000n) / principal) / 1000)
 
-  return { repaid, remaining, overpaid, progress, status }
+  return { repaid, writtenOff, remaining, overpaid, progress, status }
 }
 
 export type OpenLoanSlot = {
@@ -245,6 +288,81 @@ export function summarizeContactBalances(
     })
   }
   return result
+}
+
+export type LoanReminderInput = {
+  id: string
+  contactId: string
+  contactName: string
+  direction: LoanDirection
+  asset: string
+  scale: number
+  remaining: bigint
+  dueDaysDelta: number
+  dueState: LoanDueState
+  dueLabel: string | null
+  note: string | null
+}
+
+export type GroupedLoanReminder = {
+  key: string
+  contactId: string
+  contactName: string
+  direction: LoanDirection
+  asset: string
+  scale: number
+  totalRemaining: bigint
+  loanIds: string[]
+  loanCount: number
+  earliestDueDaysDelta: number
+  earliestDueState: LoanDueState
+  earliestDueLabel: string | null
+  singleNote: string | null
+}
+
+/**
+ * Groups loan reminders by person (`contactId:direction:asset`), summing remaining balances
+ * and keeping the earliest due date per group. Sorted earliest-due first.
+ */
+export function groupLoanReminders<T extends LoanReminderInput>(
+  loans: readonly T[],
+): GroupedLoanReminder[] {
+  const groups = new Map<string, GroupedLoanReminder>()
+
+  for (const loan of loans) {
+    const key = `${loan.contactId}:${loan.direction}:${loan.asset}`
+    const existing = groups.get(key)
+    if (!existing) {
+      groups.set(key, {
+        key,
+        contactId: loan.contactId,
+        contactName: loan.contactName,
+        direction: loan.direction,
+        asset: loan.asset,
+        scale: loan.scale,
+        totalRemaining: loan.remaining,
+        loanIds: [loan.id],
+        loanCount: 1,
+        earliestDueDaysDelta: loan.dueDaysDelta,
+        earliestDueState: loan.dueState,
+        earliestDueLabel: loan.dueLabel,
+        singleNote: loan.note,
+      })
+      continue
+    }
+
+    existing.totalRemaining += loan.remaining
+    existing.loanIds.push(loan.id)
+    existing.loanCount += 1
+    existing.singleNote = null
+    if (loan.dueDaysDelta < existing.earliestDueDaysDelta) {
+      existing.earliestDueDaysDelta = loan.dueDaysDelta
+      existing.earliestDueState = loan.dueState
+      existing.earliestDueLabel = loan.dueLabel
+    }
+  }
+
+  return [...groups.values()].sort((a, b) => a.earliestDueDaysDelta - b.earliestDueDaysDelta)
 }
 
 /** Strips formatting characters from a phone number for duplicate detection (F27). */

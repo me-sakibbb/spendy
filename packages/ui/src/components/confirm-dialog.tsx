@@ -8,6 +8,7 @@ type ConfirmDialogProps = {
   title: string
   message?: string
   confirmLabel: string
+  cancelLabel?: string
   destructive?: boolean
   loading?: boolean
   onConfirm: () => void
@@ -23,6 +24,7 @@ function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  cancelLabel = 'Cancel',
   destructive,
   loading,
   onConfirm,
@@ -56,7 +58,7 @@ function ConfirmDialog({
           </View>
           <View className="flex-row gap-3">
             <Button variant="secondary" className="flex-1" onPress={onCancel} disabled={loading}>
-              <Text>Cancel</Text>
+              <Text>{cancelLabel}</Text>
             </Button>
             <Button
               variant={destructive ? 'destructive' : 'default'}

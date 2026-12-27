@@ -3,6 +3,7 @@ import {
   BASE_CURRENCY,
   canHaveTransactionFee,
   dayKey,
+  evaluateCloseLoanPrompt,
   FIAT_CURRENCIES,
   formatDayHeading,
   formatMoney,
@@ -30,7 +31,7 @@ import { errorMessage, UserError } from '../auth/errors'
 import { useContacts } from '../contacts/hooks'
 import { useToast } from '../toast/toast'
 import { useInvalidateLedger } from '../transactions/hooks'
-import type { LoanView } from './hooks'
+import { useWriteOffLoanRemaining, type LoanView } from './hooks'
 
 const LOAN_ASSETS = new Set(['BDT', 'USD'])
 
@@ -273,10 +274,16 @@ export function useRepaymentEditor({
   const ledger = useLedger()
   const { randomBytes } = useServices()
   const haptics = useHaptics()
+  const toast = useToast()
   const invalidate = useInvalidateLedger()
+  const { writeOff } = useWriteOffLoanRemaining()
   const accountsQuery = useAccounts()
   const ratesQuery = useRates()
   const [serverError, setServerError] = useState<string | null>(null)
+  const [pendingClose, setPendingClose] = useState<{
+    values: RepaymentFormValues
+    shortfallLabel: string
+  } | null>(null)
 
   // Repayments must match the loan's asset (decision 2026-11-22).
   const matchingAccounts = useMemo(
@@ -326,7 +333,13 @@ export function useRepaymentEditor({
   const parsedAmount = parseAmount(form.watch('amount') || '', loan.scale)
 
   const mutation = useMutation({
-    mutationFn: async (values: RepaymentFormValues) => {
+    mutationFn: async ({
+      values,
+      closeLoan,
+    }: {
+      values: RepaymentFormValues
+      closeLoan: boolean
+    }) => {
       const amount = parseAmount(values.amount, loan.scale)
       if (amount === null || amount <= 0n) throw new UserError('Enter a valid amount.')
       const fee = canHaveFee ? parseOptionalFee(values.fee, loan.scale) : 0n
@@ -336,6 +349,7 @@ export function useRepaymentEditor({
       const feeId = uuidv7(randomBytes(10))
       const rateToBase =
         loan.asset === BASE_CURRENCY ? null : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
+      const occurredAt = values.occurredAt.toISOString()
 
       await ledger.saveRepayment({
         id,
@@ -344,20 +358,68 @@ export function useRepaymentEditor({
         amount,
         fee,
         feeId,
-        occurredAt: values.occurredAt.toISOString(),
+        occurredAt,
         note: values.note,
         rateToBase,
         source: 'manual',
         updatedAt: new Date().toISOString(),
+        closeLoan,
+        writeOffId: closeLoan ? uuidv7(randomBytes(10)) : undefined,
       })
+
+      return {
+        amount,
+        closeLoan,
+        accountId: values.accountId,
+        occurredAt,
+        note: values.note.trim() || null,
+        rateToBase,
+      }
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       haptics.success()
       setServerError(null)
       await invalidate()
+      if (!repayment && !res.closeLoan) {
+        const evalRes = evaluateCloseLoanPrompt(loan.remaining, res.amount, loan.direction)
+        if (evalRes.shouldAlertForgiven) {
+          const shortfallLabel = formatMoney(evalRes.shortfall, loan.asset, loan.scale)
+          toast.show({
+            message: `${shortfallLabel} left on this loan`,
+            actionLabel: 'Mark as Loan Income',
+            onAction: () =>
+              void writeOff({
+                loanId: loan.id,
+                accountId: res.accountId,
+                direction: loan.direction,
+                shortfallLabel,
+                occurredAt: res.occurredAt,
+                note: res.note,
+                rateToBase: res.rateToBase,
+              }),
+          })
+        }
+      }
       onSaved()
     },
     onError: (err) => setServerError(errorMessage(err)),
+  })
+
+  const submit = form.handleSubmit((values) => {
+    if (!repayment) {
+      const amount = parseAmount(values.amount, loan.scale)
+      if (amount !== null && amount > 0n) {
+        const evalRes = evaluateCloseLoanPrompt(loan.remaining, amount, loan.direction)
+        if (evalRes.shouldPromptClose) {
+          setPendingClose({
+            values,
+            shortfallLabel: formatMoney(evalRes.shortfall, loan.asset, loan.scale),
+          })
+          return
+        }
+      }
+    }
+    mutation.mutate({ values, closeLoan: false })
   })
 
   const occurredAt = form.watch('occurredAt')
@@ -373,9 +435,23 @@ export function useRepaymentEditor({
     dateDisplay: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
     isSubmitting: mutation.isPending,
     error: serverError,
-    submit: () => void form.handleSubmit((values) => mutation.mutate(values))(),
+    pendingClose,
+    confirmCloseLoan: () => {
+      if (!pendingClose) return
+      const next = pendingClose.values
+      setPendingClose(null)
+      mutation.mutate({ values: next, closeLoan: true })
+    },
+    confirmKeepOpen: () => {
+      if (!pendingClose) return
+      const next = pendingClose.values
+      setPendingClose(null)
+      mutation.mutate({ values: next, closeLoan: false })
+    },
+    submit: () => void submit(),
     resetFor: (target?: LoanRepayment | null, prefill?: bigint | null) => {
       setServerError(null)
+      setPendingClose(null)
       form.reset({
         accountId:
           target?.accountId ??
@@ -417,9 +493,14 @@ export function useContactRepaymentEditor({
   const haptics = useHaptics()
   const toast = useToast()
   const invalidate = useInvalidateLedger()
+  const { writeOff } = useWriteOffLoanRemaining()
   const accountsQuery = useAccounts()
   const ratesQuery = useRates()
   const [serverError, setServerError] = useState<string | null>(null)
+  const [pendingClose, setPendingClose] = useState<{
+    values: RepaymentFormValues
+    shortfallLabel: string
+  } | null>(null)
 
   const hasLent = useMemo(
     () => openLoans.some((l) => l.direction === 'lent' && l.remaining > 0n),
@@ -553,7 +634,13 @@ export function useContactRepaymentEditor({
   }
 
   const mutation = useMutation({
-    mutationFn: async (values: RepaymentFormValues) => {
+    mutationFn: async ({
+      values,
+      closeLoan,
+    }: {
+      values: RepaymentFormValues
+      closeLoan: boolean
+    }) => {
       const amount = parseAmount(values.amount, scale)
       if (amount === null || amount <= 0n) throw new UserError('Enter a valid amount.')
       const fee = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
@@ -576,6 +663,7 @@ export function useContactRepaymentEditor({
       try {
         for (let i = 0; i < plan.length; i += 1) {
           const leg = plan[i]!
+          const isLastLeg = i === plan.length - 1
           const repId = uuidv7(randomBytes(10))
           await ledger.saveRepayment({
             id: repId,
@@ -589,6 +677,8 @@ export function useContactRepaymentEditor({
             rateToBase,
             source: 'manual',
             updatedAt,
+            closeLoan: isLastLeg && closeLoan,
+            writeOffId: isLastLeg && closeLoan ? uuidv7(randomBytes(10)) : undefined,
           })
           savedIds.push(repId)
         }
@@ -607,13 +697,50 @@ export function useContactRepaymentEditor({
         throw err
       }
 
-      return { count: plan.length, allSettled: plan.every((p) => p.settles) }
+      const lastLeg = plan[plan.length - 1]!
+      const lastLoan = bucketLoans.find((l) => l.id === lastLeg.loanId)
+      const evalRes = lastLoan
+        ? evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.amount, direction)
+        : null
+
+      return {
+        count: plan.length,
+        allSettled: closeLoan || plan.every((p) => p.settles),
+        closeLoan,
+        forgivenAlert:
+          !closeLoan && evalRes?.shouldAlertForgiven && lastLoan
+            ? {
+                loanId: lastLoan.id,
+                accountId: values.accountId,
+                shortfallLabel: formatMoney(evalRes.shortfall, asset, scale),
+                occurredAt,
+                note: values.note.trim() || null,
+                rateToBase,
+              }
+            : null,
+      }
     },
     onSuccess: async (result) => {
       haptics.success()
       setServerError(null)
       await invalidate()
-      if (result.count > 1) {
+      if (result.forgivenAlert) {
+        const alert = result.forgivenAlert
+        toast.show({
+          message: `${alert.shortfallLabel} left on this loan`,
+          actionLabel: 'Mark as Loan Income',
+          onAction: () =>
+            void writeOff({
+              loanId: alert.loanId,
+              accountId: alert.accountId,
+              direction: 'borrowed',
+              shortfallLabel: alert.shortfallLabel,
+              occurredAt: alert.occurredAt,
+              note: alert.note,
+              rateToBase: alert.rateToBase,
+            }),
+        })
+      } else if (result.count > 1) {
         toast.show({
           message: result.allSettled
             ? `Settled ${result.count} loans`
@@ -623,6 +750,26 @@ export function useContactRepaymentEditor({
       onSaved()
     },
     onError: (err) => setServerError(errorMessage(err)),
+  })
+
+  const submit = form.handleSubmit((values) => {
+    const amount = parseAmount(values.amount, scale)
+    if (amount !== null && amount > 0n) {
+      const plan = allocateContactRepayment(bucketLoans, amount)
+      const lastLeg = plan[plan.length - 1]
+      const lastLoan = lastLeg ? bucketLoans.find((l) => l.id === lastLeg.loanId) : undefined
+      if (lastLeg && lastLoan) {
+        const evalRes = evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.amount, direction)
+        if (evalRes.shouldPromptClose) {
+          setPendingClose({
+            values,
+            shortfallLabel: formatMoney(evalRes.shortfall, asset, scale),
+          })
+          return
+        }
+      }
+    }
+    mutation.mutate({ values, closeLoan: false })
   })
 
   const occurredAt = form.watch('occurredAt')
@@ -650,7 +797,20 @@ export function useContactRepaymentEditor({
     dateDisplay: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
     isSubmitting: mutation.isPending,
     error: serverError,
-    submit: () => void form.handleSubmit((values) => mutation.mutate(values))(),
+    pendingClose,
+    confirmCloseLoan: () => {
+      if (!pendingClose) return
+      const next = pendingClose.values
+      setPendingClose(null)
+      mutation.mutate({ values: next, closeLoan: true })
+    },
+    confirmKeepOpen: () => {
+      if (!pendingClose) return
+      const next = pendingClose.values
+      setPendingClose(null)
+      mutation.mutate({ values: next, closeLoan: false })
+    },
+    submit: () => void submit(),
     resetFor: () => {
       const nextDirection = defaultContactDirection(openLoans, netBase)
       const nextAsset = assetsForDirection(openLoans, nextDirection)[0] ?? 'BDT'
@@ -663,6 +823,7 @@ export function useContactRepaymentEditor({
       setDirectionState(nextDirection)
       setAssetState(nextAsset)
       setServerError(null)
+      setPendingClose(null)
       form.reset({
         accountId: pickDefaultAccountId(nextLoans, nextAccounts),
         amount: '',

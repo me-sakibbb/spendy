@@ -10,6 +10,7 @@ export const ROUTES = {
   recurringDetail: (id: string) => `/recurring/${id}`,
   recurringEdit: (id: string) => `/recurring/${id}/edit`,
   add: '/add',
+  addFromSmsImport: (id: string) => `/add?smsImportId=${encodeURIComponent(id)}`,
   addWithCategory: (categoryId: string) => `/add?category=${encodeURIComponent(categoryId)}`,
   addTransfer: (params?: { fromAccountId?: string; toAccountId?: string }) => {
     const query = new URLSearchParams({ mode: 'transfer' })

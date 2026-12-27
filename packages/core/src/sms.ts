@@ -1044,6 +1044,25 @@ export type SmsAiOutputMaps = {
   recurringKindById?: ReadonlyMap<string, 'expense' | 'income'>
 }
 
+const SMS_KIND_ALIASES: Record<string, SmsImportKind> = {
+  payment: 'expense',
+  debit: 'expense',
+  purchase: 'expense',
+  credit: 'income',
+  refund: 'income',
+  cashback: 'income',
+}
+
+function normalizeAiDecimalField(value: unknown, defaultValue = ''): string {
+  if (typeof value === 'number') return Number.isFinite(value) ? value.toString() : defaultValue
+  if (typeof value !== 'string') return defaultValue
+  return value
+    .replace(/^(?:tk\.?|bdt|taka|৳|usd|usdt|usdc|\$)\s*/i, '')
+    .replace(/\s*(?:tk\.?|bdt|taka|usd|usdt|usdc)$/i, '')
+    .replace(/,/g, '')
+    .trim()
+}
+
 /**
  * Parses and validates Groq's JSON response into a typed `ParsedSmsTransaction`.
  * Returns null if malformed so callers can fall back to `parseSmsRegex`.
@@ -1057,6 +1076,8 @@ export function parseSmsAiOutput(
 ): ParsedSmsTransaction | null {
   const trimmed = text
     .trim()
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '')
     .trim()
@@ -1066,7 +1087,14 @@ export function parseSmsAiOutput(
   try {
     raw = JSON.parse(trimmed)
   } catch {
-    return null
+    const firstBrace = trimmed.indexOf('{')
+    const lastBrace = trimmed.lastIndexOf('}')
+    if (firstBrace === -1 || lastBrace <= firstBrace) return null
+    try {
+      raw = JSON.parse(trimmed.slice(firstBrace, lastBrace + 1))
+    } catch {
+      return null
+    }
   }
   if (!raw || typeof raw !== 'object') return null
 
@@ -1076,32 +1104,23 @@ export function parseSmsAiOutput(
   }
   if (obj.isTransactional !== true) return null
 
-  const kindRaw = obj.kind
-  if (typeof kindRaw !== 'string' || !(SMS_IMPORT_KINDS as readonly string[]).includes(kindRaw)) {
-    return null
-  }
-  const kind = kindRaw as SmsImportKind
+  const kindRaw = typeof obj.kind === 'string' ? obj.kind.trim().toLowerCase() : ''
+  const mappedKind = (SMS_IMPORT_KINDS as readonly string[]).includes(kindRaw)
+    ? (kindRaw as SmsImportKind)
+    : SMS_KIND_ALIASES[kindRaw]
+  if (!mappedKind) return null
+  const kind = mappedKind
 
   const currencyRaw = obj.currency
   const asset: FiatCurrency =
     currencyRaw === 'USD' || currencyRaw === 'BDT' ? currencyRaw : defaultAsset
   const scale = FIAT_CURRENCIES[asset].scale
 
-  const amountInput =
-    typeof obj.amount === 'number'
-      ? obj.amount.toString()
-      : typeof obj.amount === 'string'
-        ? obj.amount.replace(/,/g, '').trim()
-        : ''
+  const amountInput = normalizeAiDecimalField(obj.amount)
   const amount = parseSmsDecimalToMinor(amountInput, scale)
   if (!amount || amount <= 0n) return null
 
-  const feeInput =
-    typeof obj.fee === 'number'
-      ? obj.fee.toString()
-      : typeof obj.fee === 'string'
-        ? obj.fee.replace(/,/g, '').trim()
-        : '0'
+  const feeInput = normalizeAiDecimalField(obj.fee, '0')
   const feeParsed = feeInput ? parseSmsDecimalToMinor(feeInput, scale) : 0n
   const fee = feeParsed && feeParsed > 0n ? feeParsed : 0n
 

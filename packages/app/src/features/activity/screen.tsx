@@ -8,6 +8,7 @@ import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { ReminderRow } from '../home/reminders'
 import { ConfirmBillSheet } from '../recurring'
+import { PendingSmsSection, usePendingSmsController } from '../sms'
 import { ActivityRow } from './components'
 import { TransactionDetailsSheet } from './details-sheet'
 import { useActivityFilters } from './filters'
@@ -22,8 +23,10 @@ import {
 } from './hooks'
 
 function TransactionsContent() {
+  const router = useAppRouter()
   const activity = useActivity()
   const filters = useActivityFilters()
+  const sms = usePendingSmsController()
 
   function renderItem({ item }: { item: ActivityItem }) {
     if (item.type === 'day') {
@@ -49,6 +52,20 @@ function TransactionsContent() {
         contentContainerClassName="px-5 pb-28"
         ListHeaderComponent={
           <View className="gap-4 pb-2">
+            <PendingSmsSection
+              items={sms.items}
+              accountsById={sms.accountsById}
+              categoriesById={sms.categoriesById}
+              loansById={sms.loansById}
+              contactsById={sms.contactsById}
+              receivablesById={sms.receivablesById}
+              recurringById={sms.recurringById}
+              isScanning={sms.isScanning}
+              onScan={sms.scanNow}
+              onReview={(item) => router.push(ROUTES.addFromSmsImport(item.id))}
+              onQuickConfirm={sms.quickConfirm}
+              onDismiss={sms.dismiss}
+            />
             {!activity.rangeActive ? <AppMonthSwitcher /> : null}
             <SearchInput
               value={filters.state.search}
@@ -148,11 +165,13 @@ function RemindersContent({ filtersOpen }: { filtersOpen: boolean }) {
                   <Text
                     className={cn(
                       'text-sm font-semibold',
-                      group.tone === 'overdue'
-                        ? 'text-destructive'
-                        : group.tone === 'today'
-                          ? 'text-link'
-                          : 'text-muted-foreground',
+                      group.tone === 'alert'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : group.tone === 'overdue'
+                          ? 'text-destructive'
+                          : group.tone === 'today'
+                            ? 'text-link'
+                            : 'text-muted-foreground',
                     )}
                   >
                     {group.title}
@@ -169,6 +188,11 @@ function RemindersContent({ filtersOpen }: { filtersOpen: boolean }) {
                       onPress={() => reminders.openReminder(item)}
                       onQuickConfirm={
                         item.kind === 'recurring' ? () => reminders.quickConfirm(item) : undefined
+                      }
+                      onLowBalanceAction={
+                        item.kind === 'low_balance'
+                          ? () => reminders.openLowBalanceAction(item)
+                          : undefined
                       }
                     />
                   ))}

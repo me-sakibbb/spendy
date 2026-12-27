@@ -1469,6 +1469,30 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
     },
 
+    async updateSmsImportParsed(id, update, updatedAt) {
+      const { error } = await supabase
+        .from('sms_imports')
+        .update({
+          kind: update.kind,
+          transfer_direction: update.transferDirection,
+          peer_account_id: update.peerAccountId,
+          asset: update.asset,
+          amount: Number(update.amount),
+          fee: Number(update.fee),
+          title: update.title,
+          category_id: update.categoryId,
+          loan_id: update.loanId,
+          contact_id: update.contactId,
+          loan_direction: update.loanDirection,
+          receivable_id: update.receivableId,
+          recurring_rule_id: update.recurringRuleId,
+          parse_method: update.parseMethod,
+          updated_at: updatedAt,
+        })
+        .eq('id', id)
+      if (error) throw error
+    },
+
     async markSmsImportConfirmed(id, transactionId, updatedAt) {
       const { error } = await supabase
         .from('sms_imports')

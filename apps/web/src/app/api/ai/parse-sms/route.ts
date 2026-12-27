@@ -27,11 +27,12 @@ import { supabaseEnv } from '@/lib/supabase/env'
 
 const DAILY_LIMIT = 200
 const GROQ_TIMEOUT_MS = 15_000
-const GROQ_MAX_TOKENS = 800
+const GROQ_MAX_TOKENS = 1024
 const GROQ_RETRY_DELAY_MS = 800
-const GROQ_MAX_RETRY_DELAY_MS = 3_000
+const GROQ_MAX_RETRY_DELAY_MS = 5_000
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
 const DEFAULT_GROQ_MODEL = 'qwen/qwen3.8-27b'
+const FALLBACK_GROQ_MODEL = 'llama-3.3-70b-versatile'
 
 function json(body: SmsParseResponse | { error: string }, status = 200) {
   return Response.json(body, { status })
@@ -54,25 +55,31 @@ async function extract(model: string, apiKey: string, system: string, user: stri
   let lastError: unknown
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      const payload: Record<string, unknown> = {
+        model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        temperature: 0.1,
+        max_completion_tokens: GROQ_MAX_TOKENS,
+        response_format: { type: 'json_object' },
+      }
+      if (/^qwen\//i.test(model)) {
+        payload.reasoning_effort = 'none'
+      }
       const response = await fetch(GROQ_ENDPOINT, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-          temperature: 0.1,
-          max_completion_tokens: GROQ_MAX_TOKENS,
-          response_format: { type: 'json_object' },
-        }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
       })
       if (!response.ok) {
+        const errBody = await response.text().catch(() => '')
+        console.warn(`Groq ${model} HTTP ${response.status}: ${errBody.slice(0, 200)}`)
         const retryable = response.status === 429 || response.status >= 500
         if (retryable && attempt === 0) {
           await sleep(retryDelayMs(response))
@@ -167,6 +174,7 @@ export async function POST(request: Request) {
         const summary = summarizeLoan(
           l.principal,
           l.repayments.map((r) => r.amount),
+          l.writeOffs.map((w) => w.amount),
         )
         return {
           id: l.id,
@@ -240,44 +248,59 @@ export async function POST(request: Request) {
     if (quota.error) throw quota.error
     if (!quota.data) return json({ status: 'limited' })
 
-    const traceId = randomUUID()
-    const startedAt = performance.now()
-    const generation = await extract(model, apiKey, prompt.system, prompt.user)
-    await captureAiGeneration(userId, {
-      $ai_trace_id: traceId,
-      $ai_session_id: null,
-      $ai_span_id: randomUUID(),
-      $ai_span_name: 'sms_transaction_parsing',
-      $ai_model: model,
-      $ai_provider: 'groq',
-      $ai_input: [
-        { role: 'system', content: prompt.system },
-        { role: 'user', content: prompt.user },
-      ],
-      $ai_output_choices: [{ role: 'assistant', content: generation.text }],
-      $ai_input_tokens: generation.inputTokens,
-      $ai_output_tokens: generation.outputTokens,
-      $ai_latency: (performance.now() - startedAt) / 1000,
-      $ai_http_status: 200,
-      $ai_stop_reason: generation.stopReason,
-      $ai_temperature: 0.1,
-      $ai_max_tokens: GROQ_MAX_TOKENS,
-    })
+    const outputMaps = {
+      accountIndexToId: prompt.accountIndexToId,
+      loanIndexToId: prompt.loanIndexToId,
+      contactIndexToId: prompt.contactIndexToId,
+      receivableIndexToId: prompt.receivableIndexToId,
+      recurringIndexToId: prompt.recurringIndexToId,
+      recurringKindById: prompt.recurringKindById,
+    }
 
-    const result = parseSmsAiOutput(
-      generation.text,
-      prompt.expenseIndexToId,
-      prompt.incomeIndexToId,
-      accountAsset,
-      {
-        accountIndexToId: prompt.accountIndexToId,
-        loanIndexToId: prompt.loanIndexToId,
-        contactIndexToId: prompt.contactIndexToId,
-        receivableIndexToId: prompt.receivableIndexToId,
-        recurringIndexToId: prompt.recurringIndexToId,
-        recurringKindById: prompt.recurringKindById,
-      },
-    )
+    const modelsToTry = model === FALLBACK_GROQ_MODEL ? [model] : [model, FALLBACK_GROQ_MODEL]
+    let result: ReturnType<typeof parseSmsAiOutput> = null
+
+    for (const candidateModel of modelsToTry) {
+      try {
+        const traceId = randomUUID()
+        const startedAt = performance.now()
+        const generation = await extract(candidateModel, apiKey, prompt.system, prompt.user)
+        await captureAiGeneration(userId, {
+          $ai_trace_id: traceId,
+          $ai_session_id: null,
+          $ai_span_id: randomUUID(),
+          $ai_span_name: 'sms_transaction_parsing',
+          $ai_model: candidateModel,
+          $ai_provider: 'groq',
+          $ai_input: [
+            { role: 'system', content: prompt.system },
+            { role: 'user', content: prompt.user },
+          ],
+          $ai_output_choices: [{ role: 'assistant', content: generation.text }],
+          $ai_input_tokens: generation.inputTokens,
+          $ai_output_tokens: generation.outputTokens,
+          $ai_latency: (performance.now() - startedAt) / 1000,
+          $ai_http_status: 200,
+          $ai_stop_reason: generation.stopReason,
+          $ai_temperature: 0.1,
+          $ai_max_tokens: GROQ_MAX_TOKENS,
+        })
+        result = parseSmsAiOutput(
+          generation.text,
+          prompt.expenseIndexToId,
+          prompt.incomeIndexToId,
+          accountAsset,
+          outputMaps,
+        )
+        if (result) break
+        console.warn(`parseSmsAiOutput returned null for model ${candidateModel}`)
+      } catch (err) {
+        console.warn(
+          `Groq extract failed for ${candidateModel}:`,
+          err instanceof Error ? err.message : err,
+        )
+      }
+    }
     if (!result) return json({ status: 'unavailable' })
 
     await captureServerEvent(userId, 'ai_sms_parsed', {
