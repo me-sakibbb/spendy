@@ -368,7 +368,7 @@ export function useWriteOffLoanRemaining() {
 export type LoanFilterKind = 'all' | LoanDirection | 'settled'
 
 export type ContactLoanGroup = {
-  /** Unique key: `${contactId}:${direction}` */
+  /** Unique key: `${contactId}:${direction}:${asset}` */
   key: string
   contactId: string
   contactName: string
@@ -383,14 +383,14 @@ export type ContactLoanGroup = {
 }
 
 /**
- * Groups open loans by person (`contactId:direction`), summing remaining balances
- * and sorting largest remaining first, then alphabetically by contact name.
+ * Groups open loans by person and currency (`contactId:direction:asset`), summing
+ * remaining balances and sorting largest remaining first, then alphabetically by contact name.
  */
 export function groupOpenLoansByContact(loans: readonly LoanView[]): ContactLoanGroup[] {
   const byKey = new Map<string, LoanView[]>()
   for (const loan of loans) {
     if (loan.status === 'settled' || loan.remaining <= 0n) continue
-    const key = `${loan.contactId}:${loan.direction}`
+    const key = `${loan.contactId}:${loan.direction}:${loan.asset}`
     const list = byKey.get(key)
     if (list) list.push(loan)
     else byKey.set(key, [loan])

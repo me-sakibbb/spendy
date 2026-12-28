@@ -204,7 +204,7 @@ export function useTransactionEditor(
   const [subType, setSubType] = useState<EntrySubType>('regular')
   const [selectedContactId, setSelectedContactId] = useState('')
   const [loanDueAt, setLoanDueAt] = useState<Date | null>(null)
-  const [selectedRepayContactId, setSelectedRepayContactId] = useState('')
+  const [selectedRepayGroupKey, setSelectedRepayGroupKey] = useState('')
   const [selectedReceivableId, setSelectedReceivableId] = useState('')
   const [selectedDisbursementItemId, setSelectedDisbursementItemId] = useState('')
   const [pendingClose, setPendingClose] = useState<{
@@ -280,16 +280,16 @@ export function useTransactionEditor(
   const matchingBorrowedLoans = useMemo(
     () =>
       (loansQuery.data?.items ?? []).filter(
-        (l) => l.status !== 'settled' && l.direction === 'borrowed' && l.asset === asset,
+        (l) => l.status !== 'settled' && l.direction === 'borrowed',
       ),
-    [loansQuery.data?.items, asset],
+    [loansQuery.data?.items],
   )
   const matchingLentLoans = useMemo(
     () =>
       (loansQuery.data?.items ?? []).filter(
-        (l) => l.status !== 'settled' && l.direction === 'lent' && l.asset === asset,
+        (l) => l.status !== 'settled' && l.direction === 'lent',
       ),
-    [loansQuery.data?.items, asset],
+    [loansQuery.data?.items],
   )
   const matchingLoans = subType === 'repay_loan' ? matchingBorrowedLoans : matchingLentLoans
   const matchingLoanContacts = useMemo(
@@ -297,7 +297,7 @@ export function useTransactionEditor(
     [matchingLoans],
   )
   const selectedRepayContact =
-    matchingLoanContacts.find((g) => g.contactId === selectedRepayContactId) ?? null
+    matchingLoanContacts.find((g) => g.key === selectedRepayGroupKey) ?? null
 
   const matchingDisburseReceivables = useMemo(
     () =>
@@ -466,7 +466,9 @@ export function useTransactionEditor(
         nextKind = 'income'
         nextSubType = 'loan_repaid'
       }
-      setSelectedRepayContactId(targetLoan?.contactId ?? '')
+      setSelectedRepayGroupKey(
+        targetLoan ? `${targetLoan.contactId}:${targetLoan.direction}:${targetLoan.asset}` : '',
+      )
     } else if (sms.kind === 'disbursement') {
       nextKind = 'expense'
       nextSubType = 'disburse'
@@ -777,8 +779,11 @@ export function useTransactionEditor(
       }
 
       if (input.subType === 'repay_loan' || input.subType === 'loan_repaid') {
-        const group = matchingLoanContacts.find((g) => g.contactId === selectedRepayContactId)
-        if (!group) throw new UserError(`Pick a person with an open ${input.asset} loan`)
+        const group = matchingLoanContacts.find((g) => g.key === selectedRepayGroupKey)
+        if (!group) throw new UserError('Pick a person with an open loan')
+        if (group.asset !== input.asset) {
+          throw new UserError(`Pick a ${group.asset} account for this ${group.asset} loan`)
+        }
         const plan = allocateContactRepayment(group.loans, input.amount)
         if (plan.length === 0) throw new UserError('No open loans to apply this payment to.')
         const defaultNote =
@@ -1090,7 +1095,17 @@ export function useTransactionEditor(
       return
     }
     if ((subType === 'repay_loan' || subType === 'loan_repaid') && !selectedRepayContact) {
-      setSpecialError(`Pick a person with an open ${asset} loan`)
+      setSpecialError('Pick a person with an open loan')
+      return
+    }
+    if (
+      (subType === 'repay_loan' || subType === 'loan_repaid') &&
+      selectedRepayContact &&
+      selectedRepayContact.asset !== asset
+    ) {
+      setSpecialError(
+        `Pick a ${selectedRepayContact.asset} account for this ${selectedRepayContact.asset} loan`,
+      )
       return
     }
     if (subType === 'disburse' && !selectedReceivable) {
@@ -1166,7 +1181,7 @@ export function useTransactionEditor(
       form.setValue('kind', next)
       setSubType('regular')
       setSpecialError(null)
-      setSelectedRepayContactId('')
+      setSelectedRepayGroupKey('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
       // A manual category of the other kind can't be kept; auto re-picks by itself.
@@ -1180,7 +1195,7 @@ export function useTransactionEditor(
     setSubType: (next: EntrySubType) => {
       setSubType(next)
       setSpecialError(null)
-      setSelectedRepayContactId('')
+      setSelectedRepayGroupKey('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
     },
@@ -1204,7 +1219,6 @@ export function useTransactionEditor(
       setAccountManuallyPicked(true)
       form.setValue('accountId', id, { shouldValidate: true })
       form.setValue('asset', nextAsset ?? '')
-      setSelectedRepayContactId('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
       setSpecialError(null)
@@ -1283,11 +1297,26 @@ export function useTransactionEditor(
     setLoanDueAt,
     matchingLoans,
     matchingLoanContacts,
-    selectedRepayContactId,
+    selectedRepayGroupKey,
     selectedRepayContact,
-    setSelectedRepayContactId: (id: string) => {
-      setSelectedRepayContactId(id)
+    setSelectedRepayGroupKey: (key: string) => {
+      setSelectedRepayGroupKey(key)
       setSpecialError(null)
+      const group = matchingLoanContacts.find((g) => g.key === key)
+      if (group && group.asset !== asset) {
+        const preferredAccountId = group.loans.find((l) => l.accountId)?.accountId
+        const match =
+          (preferredAccountId
+            ? accountOptions.find((a) => a.id === preferredAccountId && a.asset === group.asset)
+            : undefined) ??
+          accountOptions.find((a) => a.asset === group.asset && a.holdings.length === 0) ??
+          accountOptions.find((a) => a.asset === group.asset)
+        if (match) {
+          setAccountManuallyPicked(true)
+          form.setValue('accountId', match.id, { shouldValidate: true })
+          form.setValue('asset', match.asset)
+        }
+      }
     },
     matchingReceivables,
     selectedReceivableId,

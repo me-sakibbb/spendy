@@ -157,7 +157,9 @@ export function ReviewSmsSheet({
     const matchedLoan = item.loanId
       ? openLoansRef.current.find((l) => l.id === item.loanId)
       : undefined
-    setLoanGroupKey(matchedLoan ? `${matchedLoan.contactId}:${matchedLoan.direction}` : '')
+    setLoanGroupKey(
+      matchedLoan ? `${matchedLoan.contactId}:${matchedLoan.direction}:${matchedLoan.asset}` : '',
+    )
     setContactId(item.contactId ?? '')
     setLoanDirection(item.loanDirection === 'borrowed' ? 'borrowed' : 'lent')
     setReceivableId(item.receivableId ?? '')
@@ -195,10 +197,7 @@ export function ReviewSmsSheet({
     return groups.flatMap((g) => [g.parent, ...g.children])
   }, [categories, isEntryKind, kind])
 
-  const matchingLoans = useMemo(
-    () => openLoans.filter((l) => l.status !== 'settled' && l.asset === asset),
-    [openLoans, asset],
-  )
+  const matchingLoans = useMemo(() => openLoans.filter((l) => l.status !== 'settled'), [openLoans])
   const contactLoanGroups = useMemo(() => groupOpenLoansByContact(matchingLoans), [matchingLoans])
   const selectedLoanGroup = contactLoanGroups.find((g) => g.key === loanGroupKey) ?? null
   const matchingReceivables = useMemo(
@@ -273,7 +272,11 @@ export function ReviewSmsSheet({
       return
     }
     if (kind === 'loan_repayment' && !selectedLoanGroup) {
-      setError(`Pick a person with an open ${asset} loan`)
+      setError('Pick a person with an open loan')
+      return
+    }
+    if (kind === 'loan_repayment' && selectedLoanGroup && selectedLoanGroup.asset !== asset) {
+      setError(`Pick a ${selectedLoanGroup.asset} account for this ${selectedLoanGroup.asset} loan`)
       return
     }
     if (kind === 'loan' && (!contactId || !liveContacts.some((c) => c.id === contactId))) {
@@ -602,11 +605,9 @@ export function ReviewSmsSheet({
                   />
                 </Field>
               ) : kind === 'loan_repayment' ? (
-                <Field label={`Person with open ${asset} loan`}>
+                <Field label="Person with open loan">
                   {contactLoanGroups.length === 0 ? (
-                    <Text className="text-muted-foreground text-sm">
-                      No open {asset} loans found.
-                    </Text>
+                    <Text className="text-muted-foreground text-sm">No open loans found.</Text>
                   ) : (
                     <View className="gap-2">
                       {contactLoanGroups.map((group) => (
@@ -618,10 +619,33 @@ export function ReviewSmsSheet({
                           amountTone={group.direction === 'lent' ? 'income' : 'expense'}
                           badge={group.direction}
                           selected={loanGroupKey === group.key}
-                          onPress={() => setLoanGroupKey(group.key)}
+                          onPress={() => {
+                            setLoanGroupKey(group.key)
+                            setError(null)
+                            if (group.asset !== asset) {
+                              const preferredAccountId = group.loans.find(
+                                (l) => l.accountId,
+                              )?.accountId
+                              const match =
+                                (preferredAccountId
+                                  ? liveAccounts.find(
+                                      (a) => a.id === preferredAccountId && a.asset === group.asset,
+                                    )
+                                  : undefined) ?? liveAccounts.find((a) => a.asset === group.asset)
+                              if (match) {
+                                setAccountId(match.id)
+                                setAccountAsset(match.asset)
+                              }
+                            }
+                          }}
                         />
                       ))}
-                      {selectedLoanGroup && selectedLoanGroup.openCount > 1 ? (
+                      {selectedLoanGroup && selectedLoanGroup.asset !== asset ? (
+                        <Text className="text-destructive text-xs">
+                          Switch to a {displayAssetCode(selectedLoanGroup.asset)} account to record
+                          this repayment.
+                        </Text>
+                      ) : selectedLoanGroup && selectedLoanGroup.openCount > 1 ? (
                         <Text className="text-muted-foreground text-xs">
                           Applies oldest-first across {selectedLoanGroup.openCount} open loans
                         </Text>

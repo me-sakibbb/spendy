@@ -388,15 +388,11 @@ export function TransactionForm({
                 {editor.subType === 'repay_loan' || editor.subType === 'loan_repaid' ? (
                   <Field
                     label={
-                      editor.subType === 'repay_loan'
-                        ? `Person you owe (${displayAssetCode(editor.asset)})`
-                        : `Person who owes you (${displayAssetCode(editor.asset)})`
+                      editor.subType === 'repay_loan' ? 'Person you owe' : 'Person who owes you'
                     }
                   >
                     {editor.matchingLoanContacts.length === 0 ? (
-                      <Text className="text-muted-foreground text-sm">
-                        No open {displayAssetCode(editor.asset)} loans found.
-                      </Text>
+                      <Text className="text-muted-foreground text-sm">No open loans found.</Text>
                     ) : (
                       <View className="gap-2">
                         {editor.matchingLoanContacts.map((group) => (
@@ -407,12 +403,18 @@ export function TransactionForm({
                             amountLabel={group.totalRemainingLabel}
                             amountTone={group.direction === 'lent' ? 'income' : 'expense'}
                             badge={group.direction}
-                            selected={editor.selectedRepayContactId === group.contactId}
-                            onPress={() => editor.setSelectedRepayContactId(group.contactId)}
+                            selected={editor.selectedRepayGroupKey === group.key}
+                            onPress={() => editor.setSelectedRepayGroupKey(group.key)}
                           />
                         ))}
                         {editor.selectedRepayContact &&
-                        editor.selectedRepayContact.openCount > 1 ? (
+                        editor.selectedRepayContact.asset !== editor.asset ? (
+                          <Text className="text-destructive text-xs">
+                            Switch to a {displayAssetCode(editor.selectedRepayContact.asset)}{' '}
+                            account to record this repayment.
+                          </Text>
+                        ) : editor.selectedRepayContact &&
+                          editor.selectedRepayContact.openCount > 1 ? (
                           <Text className="text-muted-foreground text-xs">
                             Applies oldest-first across {editor.selectedRepayContact.openCount} open
                             loans
