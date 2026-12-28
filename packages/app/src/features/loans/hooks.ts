@@ -366,3 +366,70 @@ export function useWriteOffLoanRemaining() {
 }
 
 export type LoanFilterKind = 'all' | LoanDirection | 'settled'
+
+export type ContactLoanGroup = {
+  /** Unique key: `${contactId}:${direction}` */
+  key: string
+  contactId: string
+  contactName: string
+  direction: LoanDirection
+  asset: string
+  scale: number
+  loans: LoanView[]
+  openCount: number
+  totalRemaining: bigint
+  totalRemainingLabel: string
+  subtitle: string
+}
+
+/**
+ * Groups open loans by person (`contactId:direction`), summing remaining balances
+ * and sorting largest remaining first, then alphabetically by contact name.
+ */
+export function groupOpenLoansByContact(loans: readonly LoanView[]): ContactLoanGroup[] {
+  const byKey = new Map<string, LoanView[]>()
+  for (const loan of loans) {
+    if (loan.status === 'settled' || loan.remaining <= 0n) continue
+    const key = `${loan.contactId}:${loan.direction}`
+    const list = byKey.get(key)
+    if (list) list.push(loan)
+    else byKey.set(key, [loan])
+  }
+
+  const groups: ContactLoanGroup[] = []
+  for (const [key, list] of byKey) {
+    const first = list[0]!
+    let totalRemaining = 0n
+    for (const loan of list) totalRemaining += loan.remaining
+    const openCount = list.length
+    const subtitle =
+      openCount === 1
+        ? first.note
+          ? `${first.openedLabel} · ${first.note}`
+          : first.openedLabel
+        : `${openCount} open loans`
+
+    groups.push({
+      key,
+      contactId: first.contactId,
+      contactName: first.contactName,
+      direction: first.direction,
+      asset: first.asset,
+      scale: first.scale,
+      loans: list,
+      openCount,
+      totalRemaining,
+      totalRemainingLabel: formatMoney(totalRemaining, first.asset, first.scale),
+      subtitle,
+    })
+  }
+
+  groups.sort((a, b) => {
+    if (a.totalRemaining !== b.totalRemaining) {
+      return a.totalRemaining > b.totalRemaining ? -1 : 1
+    }
+    return a.contactName.localeCompare(b.contactName)
+  })
+
+  return groups
+}

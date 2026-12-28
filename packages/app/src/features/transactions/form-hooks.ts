@@ -1,4 +1,5 @@
 import {
+  allocateContactRepayment,
   applyAmountKey,
   baseRate,
   canHaveTransactionFee,
@@ -52,7 +53,7 @@ import {
   useExpandedCategories,
   type AutoCategoryStatus,
 } from '../categories/hooks'
-import { useLoans, useWriteOffLoanRemaining } from '../loans/hooks'
+import { groupOpenLoansByContact, useLoans, useWriteOffLoanRemaining } from '../loans/hooks'
 import {
   buildDisbursementDrafts,
   resolveDisbursementContacts,
@@ -203,7 +204,7 @@ export function useTransactionEditor(
   const [subType, setSubType] = useState<EntrySubType>('regular')
   const [selectedContactId, setSelectedContactId] = useState('')
   const [loanDueAt, setLoanDueAt] = useState<Date | null>(null)
-  const [selectedLoanId, setSelectedLoanId] = useState('')
+  const [selectedRepayContactId, setSelectedRepayContactId] = useState('')
   const [selectedReceivableId, setSelectedReceivableId] = useState('')
   const [selectedDisbursementItemId, setSelectedDisbursementItemId] = useState('')
   const [pendingClose, setPendingClose] = useState<{
@@ -291,7 +292,12 @@ export function useTransactionEditor(
     [loansQuery.data?.items, asset],
   )
   const matchingLoans = subType === 'repay_loan' ? matchingBorrowedLoans : matchingLentLoans
-  const selectedLoan = matchingLoans.find((l) => l.id === selectedLoanId) ?? null
+  const matchingLoanContacts = useMemo(
+    () => groupOpenLoansByContact(matchingLoans),
+    [matchingLoans],
+  )
+  const selectedRepayContact =
+    matchingLoanContacts.find((g) => g.contactId === selectedRepayContactId) ?? null
 
   const matchingDisburseReceivables = useMemo(
     () =>
@@ -460,7 +466,7 @@ export function useTransactionEditor(
         nextKind = 'income'
         nextSubType = 'loan_repaid'
       }
-      setSelectedLoanId(sms.loanId ?? '')
+      setSelectedRepayContactId(targetLoan?.contactId ?? '')
     } else if (sms.kind === 'disbursement') {
       nextKind = 'expense'
       nextSubType = 'disburse'
@@ -771,32 +777,62 @@ export function useTransactionEditor(
       }
 
       if (input.subType === 'repay_loan' || input.subType === 'loan_repaid') {
-        const loan = matchingLoans.find((l) => l.id === selectedLoanId)
-        if (!loan) throw new UserError(`Pick an open ${input.asset} loan`)
+        const group = matchingLoanContacts.find((g) => g.contactId === selectedRepayContactId)
+        if (!group) throw new UserError(`Pick a person with an open ${input.asset} loan`)
+        const plan = allocateContactRepayment(group.loans, input.amount)
+        if (plan.length === 0) throw new UserError('No open loans to apply this payment to.')
         const defaultNote =
           input.subType === 'repay_loan'
-            ? `Repaid ${loan.contactName}`
-            : `Repayment from ${loan.contactName}`
+            ? `Repaid ${group.contactName}`
+            : `Repayment from ${group.contactName}`
         const finalNote = input.note || defaultNote
-        const repId = uuidv7(randomBytes(10))
-        await ledger.saveRepayment({
-          id: repId,
-          loanId: loan.id,
-          accountId: input.accountId,
-          amount: input.amount,
-          fee: input.subType === 'repay_loan' ? input.fee : 0n,
-          feeId:
-            input.subType === 'repay_loan' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
-          occurredAt: input.occurredAt,
-          note: finalNote,
-          rateToBase: input.rateToBase,
-          source: txSource,
-          updatedAt,
-          closeLoan: input.closeLoan,
-          writeOffId: input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
-        })
+        const savedIds: string[] = []
+        try {
+          for (let i = 0; i < plan.length; i += 1) {
+            const leg = plan[i]!
+            const isLastLeg = i === plan.length - 1
+            const repId = uuidv7(randomBytes(10))
+            await ledger.saveRepayment({
+              id: repId,
+              loanId: leg.loanId,
+              accountId: input.accountId,
+              amount: leg.amount,
+              fee: i === 0 && input.subType === 'repay_loan' ? input.fee : 0n,
+              feeId:
+                i === 0 && input.subType === 'repay_loan' && input.fee > 0n
+                  ? uuidv7(randomBytes(10))
+                  : undefined,
+              occurredAt: input.occurredAt,
+              note: finalNote,
+              rateToBase: input.rateToBase,
+              source: txSource,
+              updatedAt,
+              closeLoan: isLastLeg ? input.closeLoan : undefined,
+              writeOffId: isLastLeg && input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
+            })
+            savedIds.push(repId)
+          }
+        } catch (err) {
+          if (savedIds.length > 0) {
+            const rollbackAt = new Date(Date.now() + 1000).toISOString()
+            for (const savedId of savedIds) {
+              try {
+                await ledger.deleteRepayment(savedId, rollbackAt)
+              } catch {
+                // Best-effort rollback for earlier legs.
+              }
+            }
+            await invalidate()
+          }
+          throw err
+        }
+
+        const lastLeg = plan[plan.length - 1]!
+        const lastLoan = group.loans.find((l) => l.id === lastLeg.loanId)
+        if (!lastLoan) throw new UserError('No open loans to apply this payment to.')
+
         if (options?.smsImport) {
-          await ledger.markSmsImportConfirmed(options.smsImport.id, repId, updatedAt, {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, savedIds[0]!, updatedAt, {
             kind: 'loan_repayment',
             transferDirection: null,
             accountId: input.accountId,
@@ -805,7 +841,7 @@ export function useTransactionEditor(
             fee: input.subType === 'repay_loan' ? input.fee : 0n,
             title: finalNote,
             categoryId: null,
-            loanId: loan.id,
+            loanId: plan[0]!.loanId,
             contactId: null,
             loanDirection: null,
             receivableId: null,
@@ -813,7 +849,14 @@ export function useTransactionEditor(
             recurringRuleId: null,
           })
         }
-        return { kind: 'repay' as const, loan }
+        return {
+          kind: 'repay' as const,
+          group,
+          lastLeg,
+          lastLoan,
+          legCount: plan.length,
+          allSettled: Boolean(input.closeLoan) || plan.every((p) => p.settles),
+        }
       }
 
       if (input.subType === 'disburse') {
@@ -921,25 +964,35 @@ export function useTransactionEditor(
       ])
       if (res.kind === 'repay') {
         const evalRes = evaluateCloseLoanPrompt(
-          res.loan.remaining,
-          input.amount,
-          res.loan.direction,
+          res.lastLoan.remaining,
+          res.lastLeg.amount,
+          res.lastLoan.direction,
         )
-        if (evalRes.shouldAlertForgiven) {
-          const shortfallLabel = formatMoney(evalRes.shortfall, res.loan.asset, res.loan.scale)
+        if (!input.closeLoan && evalRes.shouldAlertForgiven) {
+          const shortfallLabel = formatMoney(
+            evalRes.shortfall,
+            res.lastLoan.asset,
+            res.lastLoan.scale,
+          )
           toast.show({
-            message: `${shortfallLabel} left on ${res.loan.contactName}'s loan`,
+            message: `${shortfallLabel} left on ${res.lastLoan.contactName}'s loan`,
             actionLabel: 'Mark as Loan Income',
             onAction: () =>
               void writeOff({
-                loanId: res.loan.id,
+                loanId: res.lastLoan.id,
                 accountId: input.accountId,
-                direction: res.loan.direction,
+                direction: res.lastLoan.direction,
                 shortfallLabel,
                 occurredAt: input.occurredAt,
                 note: input.note || null,
                 source: options?.smsImport ? 'sms' : 'manual',
               }),
+          })
+        } else if (res.legCount > 1) {
+          toast.show({
+            message: res.allSettled
+              ? `Settled ${res.legCount} loans`
+              : `Payment applied to ${res.legCount} loans`,
           })
         }
       }
@@ -1036,8 +1089,8 @@ export function useTransactionEditor(
       setSpecialError('Loans only support BDT or USD accounts')
       return
     }
-    if ((subType === 'repay_loan' || subType === 'loan_repaid') && !selectedLoan) {
-      setSpecialError(`Pick an open ${asset} loan`)
+    if ((subType === 'repay_loan' || subType === 'loan_repaid') && !selectedRepayContact) {
+      setSpecialError(`Pick a person with an open ${asset} loan`)
       return
     }
     if (subType === 'disburse' && !selectedReceivable) {
@@ -1060,14 +1113,25 @@ export function useTransactionEditor(
       rateToBase: fx.rateForSubmit,
     }
 
-    if ((subType === 'repay_loan' || subType === 'loan_repaid') && selectedLoan) {
-      const evalRes = evaluateCloseLoanPrompt(selectedLoan.remaining, minor, selectedLoan.direction)
-      if (evalRes.shouldPromptClose) {
-        setPendingClose({
-          input,
-          shortfallLabel: formatMoney(evalRes.shortfall, selectedLoan.asset, selectedLoan.scale),
-        })
-        return
+    if ((subType === 'repay_loan' || subType === 'loan_repaid') && selectedRepayContact) {
+      const plan = allocateContactRepayment(selectedRepayContact.loans, minor)
+      const lastLeg = plan[plan.length - 1]
+      const lastLoan = lastLeg
+        ? selectedRepayContact.loans.find((l) => l.id === lastLeg.loanId)
+        : undefined
+      if (lastLeg && lastLoan) {
+        const evalRes = evaluateCloseLoanPrompt(
+          lastLoan.remaining,
+          lastLeg.amount,
+          lastLoan.direction,
+        )
+        if (evalRes.shouldPromptClose) {
+          setPendingClose({
+            input,
+            shortfallLabel: formatMoney(evalRes.shortfall, lastLoan.asset, lastLoan.scale),
+          })
+          return
+        }
       }
     }
 
@@ -1102,7 +1166,7 @@ export function useTransactionEditor(
       form.setValue('kind', next)
       setSubType('regular')
       setSpecialError(null)
-      setSelectedLoanId('')
+      setSelectedRepayContactId('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
       // A manual category of the other kind can't be kept; auto re-picks by itself.
@@ -1116,7 +1180,7 @@ export function useTransactionEditor(
     setSubType: (next: EntrySubType) => {
       setSubType(next)
       setSpecialError(null)
-      setSelectedLoanId('')
+      setSelectedRepayContactId('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
     },
@@ -1140,7 +1204,7 @@ export function useTransactionEditor(
       setAccountManuallyPicked(true)
       form.setValue('accountId', id, { shouldValidate: true })
       form.setValue('asset', nextAsset ?? '')
-      setSelectedLoanId('')
+      setSelectedRepayContactId('')
       setSelectedReceivableId('')
       setSelectedDisbursementItemId('')
       setSpecialError(null)
@@ -1218,10 +1282,11 @@ export function useTransactionEditor(
     loanDueAt,
     setLoanDueAt,
     matchingLoans,
-    selectedLoanId,
-    selectedLoan,
-    setSelectedLoanId: (id: string) => {
-      setSelectedLoanId(id)
+    matchingLoanContacts,
+    selectedRepayContactId,
+    selectedRepayContact,
+    setSelectedRepayContactId: (id: string) => {
+      setSelectedRepayContactId(id)
       setSpecialError(null)
     },
     matchingReceivables,

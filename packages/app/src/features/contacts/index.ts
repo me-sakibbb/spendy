@@ -5,6 +5,7 @@ export {
   ContactRow,
   PhoneContactPickerSheet,
   PhoneImportSheet,
+  SelectableContactRow,
 } from './components'
 export { ContactsScreen } from './contacts-screen'
 export {

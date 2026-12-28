@@ -339,6 +339,7 @@ export type ConfirmSmsInput = {
   title: string
   categoryId: string | null
   loanId?: string | null
+  loanAllocations?: { loanId: string; amount: bigint }[]
   closeLoan?: boolean
   contactId?: string | null
   loanDirection?: LoanDirection | null
@@ -439,26 +440,53 @@ export function useConfirmSmsImport() {
       }
 
       if (input.kind === 'loan_repayment') {
-        if (!input.loanId) {
+        const legs =
+          input.loanAllocations && input.loanAllocations.length > 0
+            ? input.loanAllocations
+            : input.loanId
+              ? [{ loanId: input.loanId, amount: input.amount }]
+              : []
+        if (legs.length === 0) {
           throw new Error('Pick an open loan')
         }
-        const repId = uuidv7(randomBytes(10))
-        await ledger.saveRepayment({
-          id: repId,
-          loanId: input.loanId,
-          accountId: input.accountId,
-          amount: input.amount,
-          fee: input.fee,
-          feeId: input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
-          occurredAt: input.occurredAt,
-          note,
-          rateToBase: null,
-          source: 'sms',
-          updatedAt: nowIso,
-          closeLoan: input.closeLoan,
-          writeOffId: input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
-        })
-        await ledger.markSmsImportConfirmed(input.item.id, repId, nowIso, confirmedPayload)
+        const savedIds: string[] = []
+        try {
+          for (let i = 0; i < legs.length; i += 1) {
+            const leg = legs[i]!
+            const isLastLeg = i === legs.length - 1
+            const repId = uuidv7(randomBytes(10))
+            await ledger.saveRepayment({
+              id: repId,
+              loanId: leg.loanId,
+              accountId: input.accountId,
+              amount: leg.amount,
+              fee: i === 0 ? input.fee : 0n,
+              feeId: i === 0 && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
+              occurredAt: input.occurredAt,
+              note,
+              rateToBase: null,
+              source: 'sms',
+              updatedAt: nowIso,
+              closeLoan: isLastLeg ? input.closeLoan : undefined,
+              writeOffId: isLastLeg && input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
+            })
+            savedIds.push(repId)
+          }
+        } catch (err) {
+          if (savedIds.length > 0) {
+            const rollbackAt = new Date(Date.now() + 1000).toISOString()
+            for (const savedId of savedIds) {
+              try {
+                await ledger.deleteRepayment(savedId, rollbackAt)
+              } catch {
+                // Best-effort rollback for earlier legs.
+              }
+            }
+            await invalidateLedger()
+          }
+          throw err
+        }
+        await ledger.markSmsImportConfirmed(input.item.id, savedIds[0]!, nowIso, confirmedPayload)
         return
       }
 

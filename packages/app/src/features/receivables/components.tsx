@@ -22,14 +22,14 @@ import {
   Text,
 } from '@spendy/ui'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
 import { DateTimeField } from '../../components/date-time-field'
 import type { Contact, DisbursementItemDraft, LedgerRepository } from '../../data/ledger'
 import { useHaptics, useServices } from '../../provider/services'
 import type { Account } from '../accounts/hooks'
 import { FormError } from '../auth/components'
-import { ContactPickerSheet } from '../contacts/components'
+import { ContactPickerSheet, SelectableContactRow } from '../contacts/components'
 import { AccountChips } from '../transactions/components'
 import { useRecordDisbursement, useRecordReceipt, type ReceivableView } from './hooks'
 
@@ -916,16 +916,12 @@ export function RecordDisbursementSheet({
 
         {unpaidItems.length > 0 ? (
           <Field label="Recipient">
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerClassName="gap-2"
-            >
+            <View className="gap-2">
               {unpaidItems.map((it) => (
-                <Chip
+                <SelectableContactRow
                   key={it.id}
-                  label={`${it.recipientName} · ${it.remainingLabel}`}
+                  name={it.recipientName}
+                  amountLabel={it.remainingLabel}
                   selected={itemId === it.id}
                   onPress={() => {
                     haptics.tap()
@@ -935,8 +931,9 @@ export function RecordDisbursementSheet({
                 />
               ))}
               {receivable.itemViews.length === 0 ? (
-                <Chip
-                  label="General"
+                <SelectableContactRow
+                  name="General"
+                  leadingIcon="hand-coins"
                   selected={itemId === null}
                   onPress={() => {
                     haptics.tap()
@@ -944,7 +941,7 @@ export function RecordDisbursementSheet({
                   }}
                 />
               ) : null}
-            </ScrollView>
+            </View>
           </Field>
         ) : null}
 

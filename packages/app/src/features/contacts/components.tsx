@@ -11,7 +11,7 @@ import {
   SearchInput,
   Text,
 } from '@spendy/ui'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { ScrollView, View } from 'react-native'
 
 import { FormInput } from '../../components/form-input'
@@ -36,6 +36,91 @@ const TONE_CLASS = {
   expense: 'text-expense',
   neutral: 'text-muted-foreground',
 } as const
+
+/**
+ * Vertical selectable contact row styled like LoanCard / ContactRow, used in
+ * loan repayment and disbursement recipient pickers.
+ */
+export function SelectableContactRow({
+  name,
+  subtitle,
+  amountLabel,
+  amountTone = 'neutral',
+  badge = null,
+  leadingIcon,
+  selected,
+  onPress,
+}: {
+  name: string
+  subtitle?: string | null
+  amountLabel?: string | null
+  amountTone?: 'income' | 'expense' | 'neutral'
+  badge?: 'lent' | 'borrowed' | null
+  leadingIcon?: ComponentProps<typeof Icon>['name']
+  selected: boolean
+  onPress: () => void
+}) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      className={cn(
+        'bg-card border-border flex-row items-center gap-3 rounded-xl border px-3.5 py-3',
+        selected && 'border-primary bg-primary/5',
+      )}
+    >
+      {leadingIcon ? (
+        <View className="bg-secondary h-10 w-10 items-center justify-center rounded-full">
+          <Icon name={leadingIcon} size={18} className="text-muted-foreground" />
+        </View>
+      ) : badge ? (
+        <View className="relative">
+          <Avatar initials={initials(name)} />
+          <View
+            className={cn(
+              'border-card absolute -bottom-0.5 -right-0.5 h-4 w-4 items-center justify-center rounded-full border',
+              badge === 'lent' ? 'bg-primary' : 'bg-expense',
+            )}
+          >
+            <Icon
+              name={badge === 'lent' ? 'arrow-up-right' : 'arrow-down-left'}
+              size={10}
+              className="text-primary-foreground"
+            />
+          </View>
+        </View>
+      ) : (
+        <Avatar initials={initials(name)} />
+      )}
+
+      <View className="min-w-0 flex-1 gap-0.5">
+        <Text className="text-sm font-semibold" numberOfLines={1}>
+          {name}
+        </Text>
+        {subtitle ? (
+          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+
+      <View className="shrink-0 flex-row items-center gap-2.5">
+        {amountLabel ? (
+          <Text className={cn('text-sm font-bold tabular-nums', TONE_CLASS[amountTone])}>
+            {amountLabel}
+          </Text>
+        ) : null}
+        <View
+          className={cn(
+            'h-5 w-5 items-center justify-center rounded-full border',
+            selected ? 'bg-primary border-primary' : 'border-border',
+          )}
+        >
+          {selected ? <Icon name="check" size={12} className="text-primary-foreground" /> : null}
+        </View>
+      </View>
+    </PressableScale>
+  )
+}
 
 /** One contact row with avatar, name, phone/loan count and running balance (F27). */
 export function ContactRow({

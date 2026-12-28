@@ -1,4 +1,5 @@
 import {
+  allocateContactRepayment,
   displayAssetCode,
   evaluateCloseLoanPrompt,
   FIAT_CURRENCIES,
@@ -29,7 +30,7 @@ import {
   SegmentedControl,
   Text,
 } from '@spendy/ui'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
 import type { Contact, SmsImport } from '../../data/ledger'
@@ -39,8 +40,8 @@ import {
   type Account,
 } from '../accounts/hooks'
 import { useAutoCategory, type Categories } from '../categories/hooks'
-import { ContactPickerSheet } from '../contacts/components'
-import { useWriteOffLoanRemaining, type LoanView } from '../loans/hooks'
+import { ContactPickerSheet, SelectableContactRow } from '../contacts/components'
+import { groupOpenLoansByContact, useWriteOffLoanRemaining, type LoanView } from '../loans/hooks'
 import type { ReceivableView } from '../receivables/hooks'
 import type { RecurringRuleItem } from '../recurring'
 import { useToast } from '../toast/toast'
@@ -112,7 +113,9 @@ export function ReviewSmsSheet({
   const [accountAsset, setAccountAsset] = useState<string>('')
   const [peerAccountId, setPeerAccountId] = useState<string>('')
   const [peerAsset, setPeerAsset] = useState<string>('')
-  const [loanId, setLoanId] = useState<string>('')
+  const [loanGroupKey, setLoanGroupKey] = useState<string>('')
+  const openLoansRef = useRef(openLoans)
+  openLoansRef.current = openLoans
   const [contactId, setContactId] = useState<string>('')
   const [loanDirection, setLoanDirection] = useState<LoanDirection>('lent')
   const [receivableId, setReceivableId] = useState<string>('')
@@ -151,7 +154,10 @@ export function ReviewSmsSheet({
     setAccountAsset(initialAccount?.asset ?? '')
     setPeerAccountId(item.peerAccountId ?? '')
     setPeerAsset(initialPeerAccount?.asset ?? '')
-    setLoanId(item.loanId ?? '')
+    const matchedLoan = item.loanId
+      ? openLoansRef.current.find((l) => l.id === item.loanId)
+      : undefined
+    setLoanGroupKey(matchedLoan ? `${matchedLoan.contactId}:${matchedLoan.direction}` : '')
     setContactId(item.contactId ?? '')
     setLoanDirection(item.loanDirection === 'borrowed' ? 'borrowed' : 'lent')
     setReceivableId(item.receivableId ?? '')
@@ -193,6 +199,8 @@ export function ReviewSmsSheet({
     () => openLoans.filter((l) => l.status !== 'settled' && l.asset === asset),
     [openLoans, asset],
   )
+  const contactLoanGroups = useMemo(() => groupOpenLoansByContact(matchingLoans), [matchingLoans])
+  const selectedLoanGroup = contactLoanGroups.find((g) => g.key === loanGroupKey) ?? null
   const matchingReceivables = useMemo(
     () => receivables.filter((r) => r.remainingToReceive > 0n && r.asset === asset),
     [receivables, asset],
@@ -264,8 +272,8 @@ export function ReviewSmsSheet({
       setError('Pick a different destination/source account holding for the transfer')
       return
     }
-    if (kind === 'loan_repayment' && (!loanId || !matchingLoans.some((l) => l.id === loanId))) {
-      setError(`Pick an open ${asset} loan`)
+    if (kind === 'loan_repayment' && !selectedLoanGroup) {
+      setError(`Pick a person with an open ${asset} loan`)
       return
     }
     if (kind === 'loan' && (!contactId || !liveContacts.some((c) => c.id === contactId))) {
@@ -306,6 +314,11 @@ export function ReviewSmsSheet({
       return
     }
 
+    const loanPlan =
+      kind === 'loan_repayment' && selectedLoanGroup
+        ? allocateContactRepayment(selectedLoanGroup.loans, parsedAmount)
+        : []
+
     const payload: ConfirmSmsInput = {
       item,
       kind,
@@ -320,7 +333,11 @@ export function ReviewSmsSheet({
       fee: showFeeField ? parsedFee : 0n,
       title: title.trim() || 'SMS Transaction',
       categoryId: isEntryKind && !recurringRuleId ? resolvedCategoryId : null,
-      loanId: kind === 'loan_repayment' ? loanId : null,
+      loanId: kind === 'loan_repayment' ? (loanPlan[0]?.loanId ?? null) : null,
+      loanAllocations:
+        kind === 'loan_repayment'
+          ? loanPlan.map((p) => ({ loanId: p.loanId, amount: p.amount }))
+          : undefined,
       contactId: kind === 'loan' ? contactId : null,
       loanDirection: kind === 'loan' ? loanDirection : null,
       receivableId: kind === 'receivable_receipt' || kind === 'disbursement' ? receivableId : null,
@@ -329,12 +346,13 @@ export function ReviewSmsSheet({
       occurredAt: item.receivedAt,
     }
 
-    if (kind === 'loan_repayment') {
-      const targetLoan = openLoans.find((l) => l.id === loanId)
+    if (kind === 'loan_repayment' && selectedLoanGroup && loanPlan.length > 0) {
+      const lastLeg = loanPlan[loanPlan.length - 1]!
+      const targetLoan = selectedLoanGroup.loans.find((l) => l.id === lastLeg.loanId)
       if (targetLoan) {
         const evalRes = evaluateCloseLoanPrompt(
           targetLoan.remaining,
-          parsedAmount,
+          lastLeg.amount,
           targetLoan.direction,
         )
         const shortfallLabel = formatMoney(evalRes.shortfall, targetLoan.asset, targetLoan.scale)
@@ -584,27 +602,31 @@ export function ReviewSmsSheet({
                   />
                 </Field>
               ) : kind === 'loan_repayment' ? (
-                <Field label={`Open ${asset} loan`}>
-                  {matchingLoans.length === 0 ? (
+                <Field label={`Person with open ${asset} loan`}>
+                  {contactLoanGroups.length === 0 ? (
                     <Text className="text-muted-foreground text-sm">
                       No open {asset} loans found.
                     </Text>
                   ) : (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerClassName="gap-2"
-                    >
-                      {matchingLoans.map((loan) => (
-                        <Chip
-                          key={loan.id}
-                          label={`${loan.contactName} · ${loan.remainingLabel} (${loan.direction === 'lent' ? 'owes you' : 'you owe'})`}
-                          selected={loanId === loan.id}
-                          onPress={() => setLoanId(loan.id)}
+                    <View className="gap-2">
+                      {contactLoanGroups.map((group) => (
+                        <SelectableContactRow
+                          key={group.key}
+                          name={group.contactName}
+                          subtitle={`${group.direction === 'lent' ? 'Owes you' : 'You owe'} · ${group.subtitle}`}
+                          amountLabel={group.totalRemainingLabel}
+                          amountTone={group.direction === 'lent' ? 'income' : 'expense'}
+                          badge={group.direction}
+                          selected={loanGroupKey === group.key}
+                          onPress={() => setLoanGroupKey(group.key)}
                         />
                       ))}
-                    </ScrollView>
+                      {selectedLoanGroup && selectedLoanGroup.openCount > 1 ? (
+                        <Text className="text-muted-foreground text-xs">
+                          Applies oldest-first across {selectedLoanGroup.openCount} open loans
+                        </Text>
+                      ) : null}
+                    </View>
                   )}
                 </Field>
               ) : kind === 'loan' ? (
@@ -693,26 +715,23 @@ export function ReviewSmsSheet({
 
                   {selectedDisburseReceivable && matchingDisburseItems.length > 0 ? (
                     <Field label="Recipient / item (optional)">
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        keyboardShouldPersistTaps="handled"
-                        contentContainerClassName="gap-2"
-                      >
-                        <Chip
-                          label="Lump sum / general"
+                      <View className="gap-2">
+                        <SelectableContactRow
+                          name="Lump sum / general"
+                          leadingIcon="hand-coins"
                           selected={!disbursementItemId}
                           onPress={() => setDisbursementItemId('')}
                         />
                         {matchingDisburseItems.map((it) => (
-                          <Chip
+                          <SelectableContactRow
                             key={it.id}
-                            label={`${it.recipientName} · ${it.remainingLabel}`}
+                            name={it.recipientName}
+                            amountLabel={it.remainingLabel}
                             selected={disbursementItemId === it.id}
                             onPress={() => setDisbursementItemId(it.id)}
                           />
                         ))}
-                      </ScrollView>
+                      </View>
                     </Field>
                   ) : null}
                 </View>

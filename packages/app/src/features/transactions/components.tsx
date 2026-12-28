@@ -37,7 +37,7 @@ import { FxRatePill } from '../../components/fx-rate-pill'
 import { LoadingBlock } from '../accounts/components'
 import { FormError } from '../auth/components'
 import { CategoryChip, CategoryChipGroups } from '../categories/components'
-import { ContactPickerSheet } from '../contacts/components'
+import { ContactPickerSheet, SelectableContactRow } from '../contacts/components'
 import { DisbursementEditor } from '../receivables/components'
 import { SplitBillSection } from '../splits/components'
 import type { Account } from '../accounts/hooks'
@@ -176,7 +176,7 @@ export function TransactionForm({
 
   const quickFillRemaining =
     editor.subType === 'repay_loan' || editor.subType === 'loan_repaid'
-      ? (editor.selectedLoan?.remaining ?? 0n)
+      ? (editor.selectedRepayContact?.totalRemaining ?? 0n)
       : editor.subType === 'disburse'
         ? (editor.selectedDisburseItem?.remainingAmount ??
           editor.selectedReceivable?.remainingToDisburse ??
@@ -389,30 +389,36 @@ export function TransactionForm({
                   <Field
                     label={
                       editor.subType === 'repay_loan'
-                        ? `Open borrowed loan (${displayAssetCode(editor.asset)})`
-                        : `Open lent loan (${displayAssetCode(editor.asset)})`
+                        ? `Person you owe (${displayAssetCode(editor.asset)})`
+                        : `Person who owes you (${displayAssetCode(editor.asset)})`
                     }
                   >
-                    {editor.matchingLoans.length === 0 ? (
+                    {editor.matchingLoanContacts.length === 0 ? (
                       <Text className="text-muted-foreground text-sm">
                         No open {displayAssetCode(editor.asset)} loans found.
                       </Text>
                     ) : (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        keyboardShouldPersistTaps="handled"
-                        contentContainerClassName="gap-2"
-                      >
-                        {editor.matchingLoans.map((loan) => (
-                          <Chip
-                            key={loan.id}
-                            label={`${loan.contactName} · ${loan.remainingLabel}`}
-                            selected={editor.selectedLoanId === loan.id}
-                            onPress={() => editor.setSelectedLoanId(loan.id)}
+                      <View className="gap-2">
+                        {editor.matchingLoanContacts.map((group) => (
+                          <SelectableContactRow
+                            key={group.key}
+                            name={group.contactName}
+                            subtitle={group.subtitle}
+                            amountLabel={group.totalRemainingLabel}
+                            amountTone={group.direction === 'lent' ? 'income' : 'expense'}
+                            badge={group.direction}
+                            selected={editor.selectedRepayContactId === group.contactId}
+                            onPress={() => editor.setSelectedRepayContactId(group.contactId)}
                           />
                         ))}
-                      </ScrollView>
+                        {editor.selectedRepayContact &&
+                        editor.selectedRepayContact.openCount > 1 ? (
+                          <Text className="text-muted-foreground text-xs">
+                            Applies oldest-first across {editor.selectedRepayContact.openCount} open
+                            loans
+                          </Text>
+                        ) : null}
+                      </View>
                     )}
                   </Field>
                 ) : null}
@@ -446,26 +452,23 @@ export function TransactionForm({
 
                     {editor.selectedReceivable && editor.matchingDisburseItems.length > 0 ? (
                       <Field label="Recipient / item (optional)">
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          keyboardShouldPersistTaps="handled"
-                          contentContainerClassName="gap-2"
-                        >
-                          <Chip
-                            label="Lump sum / general"
+                        <View className="gap-2">
+                          <SelectableContactRow
+                            name="Lump sum / general"
+                            leadingIcon="hand-coins"
                             selected={!editor.selectedDisbursementItemId}
                             onPress={() => editor.setSelectedDisbursementItemId('')}
                           />
                           {editor.matchingDisburseItems.map((it) => (
-                            <Chip
+                            <SelectableContactRow
                               key={it.id}
-                              label={`${it.recipientName} · ${it.remainingLabel}`}
+                              name={it.recipientName}
+                              amountLabel={it.remainingLabel}
                               selected={editor.selectedDisbursementItemId === it.id}
                               onPress={() => editor.setSelectedDisbursementItemId(it.id)}
                             />
                           ))}
-                        </ScrollView>
+                        </View>
                       </Field>
                     ) : null}
                   </View>
