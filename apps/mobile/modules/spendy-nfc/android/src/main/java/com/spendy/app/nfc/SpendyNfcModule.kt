@@ -93,6 +93,7 @@ class SpendyNfcModule : Module() {
 
       activePromise = promise
       activeActivity = activity
+      NfcForegroundController.beginManualScan()
 
       val flags = NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
       val callback = NfcAdapter.ReaderCallback { tag ->
@@ -151,7 +152,10 @@ class SpendyNfcModule : Module() {
           NfcAdapter.getDefaultAdapter(activity)?.disableReaderMode(activity)
         } catch (_: Exception) {
         }
+        NfcForegroundController.endManualScan()
       }
+    } else {
+      NfcForegroundController.endManualScan()
     }
   }
 }

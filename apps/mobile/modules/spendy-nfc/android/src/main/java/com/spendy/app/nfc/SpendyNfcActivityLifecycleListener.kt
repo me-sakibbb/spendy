@@ -21,6 +21,14 @@ class SpendyNfcActivityLifecycleListener : ReactActivityLifecycleListener {
     handleIntent(activity?.intent)
   }
 
+  override fun onResume(activity: Activity) {
+    NfcForegroundController.onActivityResumed(activity)
+  }
+
+  override fun onPause(activity: Activity) {
+    NfcForegroundController.onActivityPaused(activity)
+  }
+
   override fun onNewIntent(intent: Intent?): Boolean {
     return handleIntent(intent)
   }
@@ -33,6 +41,7 @@ class SpendyNfcActivityLifecycleListener : ReactActivityLifecycleListener {
       return true
     }
     intent.putExtra(EXTRA_CONSUMED, true)
+    NfcForegroundController.markIntentTapHandled()
 
     val tag = extractTag(intent)
     if (tag == null) {
