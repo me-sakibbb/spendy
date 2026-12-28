@@ -449,3 +449,20 @@ describe('groupLoanReminders', () => {
     })
   })
 })
+
+describe('loanNetWorthTotals with custom rateToBase', () => {
+  it('uses saved rateToBase when provided and falls back to live usdBdt when omitted', () => {
+    const res = loanNetWorthTotals(
+      [
+        { direction: 'lent', asset: 'USD', remaining: 10_000n, rateToBase: '133' },
+        { direction: 'borrowed', asset: 'USD', remaining: 5_000n, rateToBase: null },
+      ],
+      RATES,
+    )
+    expect(res).toEqual({
+      receivablesBase: 1_330_000n,
+      payablesBase: 600_000n,
+      missingRates: [],
+    })
+  })
+})

@@ -77,8 +77,18 @@ function fail(msg) {
   process.exit(1)
 }
 
+function formatArgs(args, shell) {
+  if (!shell || !IS_WIN) return args
+  return args.map((arg) => {
+    const s = String(arg)
+    if (s.length === 0) return '""'
+    if (!/[\s"&|<>^()%]/.test(s)) return s
+    return `"${s.replace(/"/g, '\\"')}"`
+  })
+}
+
 function runCapture(cmd, args, { cwd = ROOT, env = process.env, shell = false } = {}) {
-  const res = spawnSync(cmd, args, { cwd, env, shell, encoding: 'utf8' })
+  const res = spawnSync(cmd, formatArgs(args, shell), { cwd, env, shell, encoding: 'utf8' })
   return {
     status: res.status ?? 1,
     stdout: (res.stdout ?? '').trim(),
@@ -88,7 +98,7 @@ function runCapture(cmd, args, { cwd = ROOT, env = process.env, shell = false } 
 }
 
 function runInherit(cmd, args, { cwd = ROOT, env = process.env, shell = false } = {}) {
-  const res = spawnSync(cmd, args, { cwd, env, shell, stdio: 'inherit' })
+  const res = spawnSync(cmd, formatArgs(args, shell), { cwd, env, shell, stdio: 'inherit' })
   if (res.status !== 0) {
     fail(`Command failed (${res.status}): ${cmd} ${args.join(' ')}`)
   }
@@ -225,7 +235,7 @@ function main() {
       )
     } else {
       console.log('[release] Deploying web to Vercel production via CLI...')
-      const res = spawnSync('vercel', vercelArgs, {
+      const res = spawnSync('vercel', formatArgs(vercelArgs, IS_WIN), {
         cwd: ROOT,
         env: vercel.env,
         shell: IS_WIN,
@@ -311,13 +321,19 @@ function main() {
     }
   }
 
+  let changedFiles = []
   let changedNativeFiles = []
   if (lastBuildCommit) {
     const diffRes = runCapture('git', ['diff', '--name-only', `${lastBuildCommit}..HEAD`])
     if (diffRes.status === 0 && diffRes.stdout) {
-      changedNativeFiles = diffRes.stdout.split(/\r?\n/).filter(isNativePath)
+      changedFiles = diffRes.stdout.split(/\r?\n/).filter(Boolean)
+      changedNativeFiles = changedFiles.filter(isNativePath)
     }
   }
+  const hasMobileChanges = changedFiles.some((f) => {
+    const norm = f.replaceAll('\\', '/')
+    return norm.startsWith('apps/mobile/') || norm.startsWith('packages/')
+  })
 
   let needsApk = false
   let reason = ''
@@ -384,6 +400,12 @@ function main() {
       )
     }
   } else {
+    if (!opts.forceOta && lastBuildCommit && !hasMobileChanges) {
+      console.log(
+        `[release] No mobile changes since ${lastBuildCommit.slice(0, 7)}; skipping OTA update.`,
+      )
+      return
+    }
     const commitSubject =
       runCapture('git', ['log', '-n', '1', '--format=%s']).stdout || 'OTA update'
     const otaMessage = opts.message ?? commitSubject

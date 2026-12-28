@@ -1,10 +1,10 @@
 import { z } from 'zod'
 
-import { FIAT_CURRENCIES } from './constants'
+import { BASE_CURRENCY, FIAT_CURRENCIES } from './constants'
 import { dayKey, type DayKey } from './month'
 import { toBase, type Rates } from './net-worth'
 import { amountInputSchema } from './profile'
-import { FUTURE_SKEW_MS, MAX_NOTE_LENGTH } from './transactions'
+import { FUTURE_SKEW_MS, MAX_NOTE_LENGTH, toBaseAmount } from './transactions'
 
 export const LOAN_DIRECTIONS = ['lent', 'borrowed'] as const
 export type LoanDirection = (typeof LOAN_DIRECTIONS)[number]
@@ -191,6 +191,8 @@ export type LoanValuationItem = {
   direction: LoanDirection
   asset: string
   remaining: bigint
+  /** Optional saved BDT-per-unit rate on the loan's principal ledger row (F35). */
+  rateToBase?: string | null
 }
 
 export type LoanNetWorthTotals = {
@@ -203,7 +205,8 @@ export type LoanNetWorthTotals = {
 }
 
 /**
- * Values outstanding loans in BDT poisha at today's FX rate for Net Worth (F6, F28).
+ * Values outstanding loans in BDT poisha, using each loan's saved `rateToBase` when set
+ * and falling back to today's live FX rate for Net Worth (F6, F28, F35).
  */
 export function loanNetWorthTotals(
   loans: readonly LoanValuationItem[],
@@ -216,7 +219,10 @@ export function loanNetWorthTotals(
   for (const loan of loans) {
     if (loan.remaining <= 0n) continue
     const scale = loan.asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
-    const base = toBase(loan.remaining, loan.asset, scale, rates)
+    const base =
+      loan.asset !== BASE_CURRENCY && loan.rateToBase
+        ? toBaseAmount(loan.remaining, scale, loan.rateToBase)
+        : toBase(loan.remaining, loan.asset, scale, rates)
     if (base === null) {
       missing.add(loan.asset)
       continue

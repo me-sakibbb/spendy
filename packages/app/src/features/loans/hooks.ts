@@ -4,6 +4,7 @@ import {
   FIAT_CURRENCIES,
   formatDayHeading,
   formatMoney,
+  formatRate,
   loanDueState,
   loanNetWorthTotals,
   summarizeLoan,
@@ -72,6 +73,8 @@ export type LoanView = Loan & {
   overpaidLabel: string | null
   /** BDT equivalent of remaining balance for USD loans once FX is cached. */
   remainingBaseLabel: string | null
+  /** Saved exchange rate label, e.g. "1 USD = ৳133.00" (F35). */
+  rateLabel: string | null
   repaymentViews: RepaymentView[]
   writeOffViews: LoanWriteOffView[]
 }
@@ -136,7 +139,14 @@ export function useLoans() {
       const singleValuation =
         loan.asset !== BASE_CURRENCY && summary.remaining > 0n
           ? loanNetWorthTotals(
-              [{ direction: loan.direction, asset: loan.asset, remaining: summary.remaining }],
+              [
+                {
+                  direction: loan.direction,
+                  asset: loan.asset,
+                  remaining: summary.remaining,
+                  rateToBase: loan.rateToBase,
+                },
+              ],
               rates,
             )
           : null
@@ -170,6 +180,10 @@ export function useLoans() {
           remainingBase !== null
             ? `≈ ${formatMoney(remainingBase, BASE_CURRENCY, FIAT_CURRENCIES.BDT.scale)}`
             : null,
+        rateLabel:
+          loan.asset !== BASE_CURRENCY && loan.rateToBase
+            ? `1 ${loan.asset} = ৳${formatRate(loan.rateToBase, 2)}`
+            : null,
         repaymentViews: loan.repayments.map((r) => ({
           ...r,
           accountName: accountById.get(r.accountId)?.name ?? 'Deleted account',
@@ -187,7 +201,12 @@ export function useLoans() {
     })
 
     const totals = loanNetWorthTotals(
-      items.map((l) => ({ direction: l.direction, asset: l.asset, remaining: l.remaining })),
+      items.map((l) => ({
+        direction: l.direction,
+        asset: l.asset,
+        remaining: l.remaining,
+        rateToBase: l.rateToBase,
+      })),
       rates,
     )
 

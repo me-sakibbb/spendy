@@ -861,10 +861,11 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         supabase
           .from('transactions')
           .select(
-            'id, kind, loan_id, group_id, account_id, asset, amount::text, base_amount::text, occurred_at, note, updated_at',
+            'id, kind, loan_id, group_id, account_id, asset, amount::text, base_amount::text, rate_to_base::text, occurred_at, note, updated_at',
           )
           .in('kind', [
             'loan_out',
+            'loan_in',
             'repay_in',
             'repay_out',
             'fee',
@@ -880,12 +881,14 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
 
       const feeByGroup = new Map<string, bigint>()
       const principalGroupByLoan = new Map<string, string>()
+      const rateByLoan = new Map<string, string | null>()
       for (const row of txRes.data) {
         if (row.kind === 'fee' && row.group_id) {
           const raw = BigInt(row.amount)
           feeByGroup.set(row.group_id, raw < 0n ? -raw : raw)
-        } else if (row.kind === 'loan_out' && row.loan_id && row.group_id) {
-          principalGroupByLoan.set(row.loan_id, row.group_id)
+        } else if ((row.kind === 'loan_out' || row.kind === 'loan_in') && row.loan_id) {
+          if (row.group_id) principalGroupByLoan.set(row.loan_id, row.group_id)
+          rateByLoan.set(row.loan_id, row.rate_to_base)
         }
       }
 
@@ -923,6 +926,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           amount: rawAmt < 0n ? -rawAmt : rawAmt,
           fee: row.group_id ? (feeByGroup.get(row.group_id) ?? 0n) : 0n,
           baseAmount: rawBase < 0n ? -rawBase : rawBase,
+          rateToBase: row.rate_to_base,
           occurredAt: row.occurred_at,
           note: row.note,
           updatedAt: row.updated_at,
@@ -945,6 +949,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           openedAt: row.opened_at,
           dueAt: row.due_at,
           note: row.note,
+          rateToBase: rateByLoan.get(row.id) ?? null,
           splitExpenseId: row.split_expense_id,
           updatedAt: row.updated_at,
           repayments: byLoan.get(row.id) ?? [],

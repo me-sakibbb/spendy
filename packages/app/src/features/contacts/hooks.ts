@@ -72,6 +72,7 @@ export function useContactBalances() {
         direction: l.direction,
         asset: l.asset,
         remaining: l.remaining,
+        rateToBase: l.rateToBase,
         status: l.status,
         dueAt: l.dueAt,
       })),

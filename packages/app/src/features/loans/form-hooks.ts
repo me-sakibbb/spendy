@@ -121,6 +121,7 @@ export function useLoanEditor({
     asset: currencyCode,
     liveRate:
       isNoAccount || currencyCode === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+    initialRate: loan && loan.asset === currencyCode ? loan.rateToBase : null,
   })
   const parsedAmount = parseAmount(form.watch('amount') || '', scale)
 
@@ -200,7 +201,11 @@ export function useLoanEditor({
     isLoading: accountsQuery.isPending || contactsQuery.isPending,
     isSubmitting: mutation.isPending,
     error: serverError,
-    submit: () => void form.handleSubmit((values) => mutation.mutate(values))(),
+    submit: () =>
+      void form.handleSubmit((values) => {
+        if (!fx.validateDraft()) return
+        mutation.mutate(values)
+      })(),
   }
 }
 
@@ -329,6 +334,7 @@ export function useRepaymentEditor({
   const fx = useFxRateOverride({
     asset: loan.asset,
     liveRate: loan.asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+    initialRate: repayment && loan.asset !== BASE_CURRENCY ? repayment.rateToBase : null,
   })
   const parsedAmount = parseAmount(form.watch('amount') || '', loan.scale)
 
@@ -406,6 +412,7 @@ export function useRepaymentEditor({
   })
 
   const submit = form.handleSubmit((values) => {
+    if (!fx.validateDraft()) return
     if (!repayment) {
       const amount = parseAmount(values.amount, loan.scale)
       if (amount !== null && amount > 0n) {
@@ -753,6 +760,7 @@ export function useContactRepaymentEditor({
   })
 
   const submit = form.handleSubmit((values) => {
+    if (!fx.validateDraft()) return
     const amount = parseAmount(values.amount, scale)
     if (amount !== null && amount > 0n) {
       const plan = allocateContactRepayment(bucketLoans, amount)

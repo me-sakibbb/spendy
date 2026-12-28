@@ -203,6 +203,7 @@ export function LoanDetailScreen() {
               }
             />
             <MetaRow label="Account" value={`${loan.accountName} (${loan.asset})`} />
+            {loan.rateLabel ? <MetaRow label="Rate" value={loan.rateLabel} /> : null}
             {loan.feeLabel ? <MetaRow label="Fee" value={loan.feeLabel} /> : null}
             <MetaRow label="Date" value={loan.openedLabel} />
             {loan.dueLabel ? <MetaRow label="Due" value={loan.dueLabel} /> : null}

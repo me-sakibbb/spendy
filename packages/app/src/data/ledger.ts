@@ -309,6 +309,8 @@ export type LoanRepayment = {
   fee: bigint
   /** Unsigned BDT poisha at repayment time. */
   baseAmount: bigint
+  /** Saved BDT-per-unit rate on the repayment ledger row (F35). */
+  rateToBase: string | null
   occurredAt: string
   note: string | null
   updatedAt: string
@@ -344,6 +346,8 @@ export type Loan = {
   openedAt: string
   dueAt: string | null
   note: string | null
+  /** Saved BDT-per-unit rate on the loan's principal ledger row (F35). */
+  rateToBase: string | null
   splitExpenseId?: string | null
   updatedAt: string
   repayments: LoanRepayment[]
