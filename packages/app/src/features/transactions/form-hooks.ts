@@ -6,7 +6,9 @@ import {
   dayKey,
   ENTRY_KIND_LABELS,
   ENTRY_KINDS,
+  evaluateCloseLoanPrompt,
   formatDayHeading,
+  formatMoney,
   formatTime,
   formatTypedAmount,
   isEntryKind,
@@ -14,6 +16,7 @@ import {
   parseAmount,
   parseOptionalFee,
   predictAccountFromNote,
+  proRataReceiptSplit,
   toTypedAmount,
   transactionFormSchema,
   uuidv7,
@@ -49,17 +52,20 @@ import {
   useExpandedCategories,
   type AutoCategoryStatus,
 } from '../categories/hooks'
+import { useLoans, useWriteOffLoanRemaining } from '../loans/hooks'
 import {
   buildDisbursementDrafts,
   resolveDisbursementContacts,
   type DisbursementEditorItem,
 } from '../receivables/components'
+import { useReceivables } from '../receivables/hooks'
 import {
   createInitialSplitState,
   resolveSplitShares,
   type SplitBillState,
 } from '../splits/components'
 import { useTagInput } from '../tags/hooks'
+import { useToast } from '../toast/toast'
 import {
   quickCategories,
   useDeleteTransaction,
@@ -75,6 +81,35 @@ export const KIND_OPTIONS = ENTRY_KINDS.map((kind) => ({
   value: kind,
   label: ENTRY_KIND_LABELS[kind],
 }))
+
+export type EntrySubType =
+  'regular' | 'lend' | 'repay_loan' | 'disburse' | 'loan_repaid' | 'receivable_receipt' | 'borrow'
+
+export const EXPENSE_SUBTYPE_OPTIONS: { value: EntrySubType; label: string }[] = [
+  { value: 'regular', label: 'Expense' },
+  { value: 'lend', label: 'Lend' },
+  { value: 'repay_loan', label: 'Repay loan' },
+  { value: 'disburse', label: 'Disburse' },
+]
+
+export const INCOME_SUBTYPE_OPTIONS: { value: EntrySubType; label: string }[] = [
+  { value: 'regular', label: 'Income' },
+  { value: 'loan_repaid', label: 'Loan repayment' },
+  { value: 'receivable_receipt', label: 'Receivable' },
+  { value: 'borrow', label: 'Borrow' },
+]
+
+type SpecialSubmitInput = {
+  subType: Exclude<EntrySubType, 'regular'>
+  accountId: string
+  asset: string
+  amount: bigint
+  fee: bigint
+  occurredAt: string
+  note: string
+  rateToBase: string | null
+  closeLoan?: boolean
+}
 
 function initialValues(
   existing: LedgerTransaction | null,
@@ -164,6 +199,23 @@ export function useTransactionEditor(
   const [disbursePayAccountId, setDisbursePayAccountId] = useState('')
   const [specialError, setSpecialError] = useState<string | null>(null)
 
+  // Expanded outflow/inflow sub-type state (new entries only)
+  const [subType, setSubType] = useState<EntrySubType>('regular')
+  const [selectedContactId, setSelectedContactId] = useState('')
+  const [loanDueAt, setLoanDueAt] = useState<Date | null>(null)
+  const [selectedLoanId, setSelectedLoanId] = useState('')
+  const [selectedReceivableId, setSelectedReceivableId] = useState('')
+  const [selectedDisbursementItemId, setSelectedDisbursementItemId] = useState('')
+  const [pendingClose, setPendingClose] = useState<{
+    input: SpecialSubmitInput
+    shortfallLabel: string
+  } | null>(null)
+
+  const toast = useToast()
+  const { writeOff } = useWriteOffLoanRemaining()
+  const loansQuery = useLoans()
+  const receivablesQuery = useReceivables()
+
   const contactsQuery = useQuery({
     queryKey: queryKeys.contacts(userId),
     enabled: Boolean(userId) && !existing,
@@ -191,16 +243,17 @@ export function useTransactionEditor(
     note,
     tags,
   } = form.watch()
-  const auto = useAutoCategory(note, kind, categoryMode === 'auto')
+  const isRegular = subType === 'regular' || Boolean(existing)
+  const auto = useAutoCategory(note, kind, isRegular && categoryMode === 'auto')
 
   // In auto mode the form's category follows AI detection (and the type).
   useEffect(() => {
-    if (categoryMode !== 'auto') return
+    if (!isRegular || categoryMode !== 'auto') return
     const next = auto.categoryId ?? ''
     if (form.getValues('categoryId') !== next) {
       form.setValue('categoryId', next, { shouldValidate: form.formState.isSubmitted })
     }
-  }, [categoryMode, auto.categoryId, form])
+  }, [isRegular, categoryMode, auto.categoryId, form])
 
   // Active liquid accounts, plus an edited row's account so it still shows as picked.
   const accountOptions = useMemo(
@@ -214,7 +267,58 @@ export function useTransactionEditor(
   const accountSel = resolveAccountSelection(account, pickedAsset)
   const asset = accountSel.asset
   const accountScale = accountSel.scale
-  const canHaveFee = canHaveTransactionFee(account?.type, kind === 'expense')
+  const isOutgoingEntry = isRegular
+    ? kind === 'expense'
+    : subType === 'lend' || subType === 'repay_loan' || subType === 'disburse'
+  const canHaveFee = canHaveTransactionFee(account?.type, isOutgoingEntry)
+
+  const liveContacts = useMemo(
+    () => (contactsQuery.data ?? []).filter((c) => !c.deleted),
+    [contactsQuery.data],
+  )
+  const matchingBorrowedLoans = useMemo(
+    () =>
+      (loansQuery.data?.items ?? []).filter(
+        (l) => l.status !== 'settled' && l.direction === 'borrowed' && l.asset === asset,
+      ),
+    [loansQuery.data?.items, asset],
+  )
+  const matchingLentLoans = useMemo(
+    () =>
+      (loansQuery.data?.items ?? []).filter(
+        (l) => l.status !== 'settled' && l.direction === 'lent' && l.asset === asset,
+      ),
+    [loansQuery.data?.items, asset],
+  )
+  const matchingLoans = subType === 'repay_loan' ? matchingBorrowedLoans : matchingLentLoans
+  const selectedLoan = matchingLoans.find((l) => l.id === selectedLoanId) ?? null
+
+  const matchingDisburseReceivables = useMemo(
+    () =>
+      (receivablesQuery.data?.items ?? []).filter(
+        (r) => r.remainingToDisburse > 0n && r.asset === asset,
+      ),
+    [receivablesQuery.data?.items, asset],
+  )
+  const matchingReceiptReceivables = useMemo(
+    () =>
+      (receivablesQuery.data?.items ?? []).filter(
+        (r) => r.remainingToReceive > 0n && r.asset === asset,
+      ),
+    [receivablesQuery.data?.items, asset],
+  )
+  const matchingReceivables =
+    subType === 'disburse' ? matchingDisburseReceivables : matchingReceiptReceivables
+  const selectedReceivable = matchingReceivables.find((r) => r.id === selectedReceivableId) ?? null
+  const matchingDisburseItems = useMemo(
+    () =>
+      subType === 'disburse' && selectedReceivable
+        ? selectedReceivable.itemViews.filter((it) => it.remainingAmount > 0n)
+        : [],
+    [subType, selectedReceivable],
+  )
+  const selectedDisburseItem =
+    matchingDisburseItems.find((it) => it.id === selectedDisbursementItemId) ?? null
 
   // Switching to Cash or Income hides the fee field and resets it to 0.
   useEffect(() => {
@@ -560,52 +664,279 @@ export function useTransactionEditor(
     },
   })
 
-  const submit = () =>
-    void form.handleSubmit((values) => {
-      if (!account || !accountSel.isValid) {
-        form.setError('accountId', { message: 'Pick a holding' })
-        return
+  const saveSpecial = useMutation({
+    mutationFn: async (input: SpecialSubmitInput) => {
+      const updatedAt = new Date().toISOString()
+
+      if (input.subType === 'lend' || input.subType === 'borrow') {
+        const contact = liveContacts.find((c) => c.id === selectedContactId)
+        if (!contact) throw new UserError('Pick a contact')
+        if (input.asset !== 'BDT' && input.asset !== 'USD') {
+          throw new UserError('Loans only support BDT or USD accounts')
+        }
+        const direction = input.subType === 'lend' ? 'lent' : 'borrowed'
+        const defaultNote =
+          direction === 'lent' ? `Lent to ${contact.name}` : `Borrowed from ${contact.name}`
+        await ledger.saveLoan({
+          id: uuidv7(randomBytes(10)),
+          txId: uuidv7(randomBytes(10)),
+          contactId: contact.id,
+          direction,
+          accountId: input.accountId,
+          asset: input.asset,
+          principal: input.amount,
+          fee: direction === 'lent' ? input.fee : 0n,
+          feeId: direction === 'lent' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
+          openedAt: input.occurredAt,
+          dueAt: loanDueAt ? loanDueAt.toISOString() : null,
+          note: input.note || defaultNote,
+          rateToBase: input.rateToBase,
+          source: 'manual',
+          updatedAt,
+        })
+        return { kind: 'loan' as const }
       }
-      const scale = accountScale
-      const minor = parseAmount(values.amount, scale)
-      if (minor === null) {
-        form.setError('amount', { message: `Use at most ${scale} decimal places` })
-        return
+
+      if (input.subType === 'repay_loan' || input.subType === 'loan_repaid') {
+        const loan = matchingLoans.find((l) => l.id === selectedLoanId)
+        if (!loan) throw new UserError(`Pick an open ${input.asset} loan`)
+        const defaultNote =
+          input.subType === 'repay_loan'
+            ? `Repaid ${loan.contactName}`
+            : `Repayment from ${loan.contactName}`
+        await ledger.saveRepayment({
+          id: uuidv7(randomBytes(10)),
+          loanId: loan.id,
+          accountId: input.accountId,
+          amount: input.amount,
+          fee: input.subType === 'repay_loan' ? input.fee : 0n,
+          feeId:
+            input.subType === 'repay_loan' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
+          occurredAt: input.occurredAt,
+          note: input.note || defaultNote,
+          rateToBase: input.rateToBase,
+          source: 'manual',
+          updatedAt,
+          closeLoan: input.closeLoan,
+          writeOffId: input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
+        })
+        return { kind: 'repay' as const, loan }
       }
-      if (minor === 0n) {
-        form.setError('amount', { message: 'Enter an amount' })
-        return
+
+      if (input.subType === 'disburse') {
+        const rec = matchingDisburseReceivables.find((r) => r.id === selectedReceivableId)
+        if (!rec) throw new UserError(`Pick a ${input.asset} receivable to disburse`)
+        const item = selectedDisbursementItemId
+          ? rec.itemViews.find((it) => it.id === selectedDisbursementItemId)
+          : undefined
+        const defaultNote = item
+          ? `Disbursed to ${item.recipientName} · ${rec.title}`
+          : `Disbursed · ${rec.title}`
+        await ledger.recordDisbursement({
+          id: uuidv7(randomBytes(10)),
+          receivableId: rec.id,
+          disbursementItemId: selectedDisbursementItemId || null,
+          accountId: input.accountId,
+          amount: input.amount,
+          fee: input.fee,
+          feeId: uuidv7(randomBytes(10)),
+          occurredAt: input.occurredAt,
+          note: input.note || defaultNote,
+          rateToBase: input.rateToBase,
+          updatedAt,
+        })
+        return { kind: 'receivable' as const }
       }
-      const feeMinor = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
-      if (feeMinor === null) {
-        form.setError('fee', { message: `Use at most ${scale} decimal places` })
-        return
-      }
-      if (!fx.validateDraft()) return
-      setStaleEdit(false)
-      save.mutate({
-        // Only manual picks teach category_rules so AI guesses don't create noisy feedback loops.
-        learn: categoryMode === 'manual',
-        resolveAuto: categoryMode === 'auto',
-        draft: {
-          id: existing?.id ?? uuidv7(randomBytes(10)),
-          kind: values.kind,
-          accountId: values.accountId,
-          asset,
-          amount: minor,
-          fee: feeMinor,
-          feeId: options?.existingFee?.id ?? uuidv7(randomBytes(10)),
-          categoryId: values.categoryId,
-          occurredAt: values.occurredAt.toISOString(),
-          note: values.note,
-          tags: values.tags,
-          rateToBase: fx.rateForSubmit,
-          // Edits keep the row's original source; the RPC only sets it on insert.
-          source: options?.smsImport ? 'sms' : 'manual',
-          updatedAt: new Date().toISOString(),
-        },
+
+      const rec = matchingReceiptReceivables.find((r) => r.id === selectedReceivableId)
+      if (!rec) throw new UserError(`Pick a pending ${input.asset} receivable`)
+      const { incomePart, holdPart } = proRataReceiptSplit({
+        receiptAmount: input.amount,
+        expectedAmount: rec.expectedAmount,
+        plannedDisbursement: rec.plannedDisbursement,
+        alreadyReceived: rec.receivedGross,
+        alreadyHeld: rec.heldTotal,
       })
-    })()
+      await ledger.recordReceivableReceipt({
+        receivableId: rec.id,
+        groupId: uuidv7(randomBytes(10)),
+        incomeTxId: uuidv7(randomBytes(10)),
+        holdTxId: uuidv7(randomBytes(10)),
+        accountId: input.accountId,
+        incomeAmount: incomePart,
+        holdAmount: holdPart,
+        occurredAt: input.occurredAt,
+        note: input.note || `Received · ${rec.title}`,
+        rateToBase: input.rateToBase,
+        updatedAt,
+      })
+      return { kind: 'receivable' as const }
+    },
+    onSuccess: async (res, input) => {
+      await Promise.all([
+        invalidate(),
+        res.kind === 'loan' || res.kind === 'repay'
+          ? Promise.all([
+              queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.contacts(userId) }),
+              queryClient.invalidateQueries({ queryKey: queryKeys.splitExpenses(userId) }),
+            ])
+          : queryClient.invalidateQueries({ queryKey: queryKeys.receivables(userId) }),
+      ])
+      if (res.kind === 'repay') {
+        const evalRes = evaluateCloseLoanPrompt(
+          res.loan.remaining,
+          input.amount,
+          res.loan.direction,
+        )
+        if (evalRes.shouldAlertForgiven) {
+          const shortfallLabel = formatMoney(evalRes.shortfall, res.loan.asset, res.loan.scale)
+          toast.show({
+            message: `${shortfallLabel} left on ${res.loan.contactName}'s loan`,
+            actionLabel: 'Mark as Loan Income',
+            onAction: () =>
+              void writeOff({
+                loanId: res.loan.id,
+                accountId: input.accountId,
+                direction: res.loan.direction,
+                shortfallLabel,
+                occurredAt: input.occurredAt,
+                note: input.note || null,
+                source: 'manual',
+              }),
+          })
+        }
+      }
+      router.back(ROUTES.home)
+    },
+    onError: (err) => {
+      console.error('[TransactionForm] special save failed:', err)
+    },
+  })
+
+  const submit = () => {
+    if (subType === 'regular' || existing) {
+      void form.handleSubmit((values) => {
+        if (!account || !accountSel.isValid) {
+          form.setError('accountId', { message: 'Pick a holding' })
+          return
+        }
+        const scale = accountScale
+        const minor = parseAmount(values.amount, scale)
+        if (minor === null) {
+          form.setError('amount', { message: `Use at most ${scale} decimal places` })
+          return
+        }
+        if (minor === 0n) {
+          form.setError('amount', { message: 'Enter an amount' })
+          return
+        }
+        const feeMinor = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
+        if (feeMinor === null) {
+          form.setError('fee', { message: `Use at most ${scale} decimal places` })
+          return
+        }
+        if (!fx.validateDraft()) return
+        setStaleEdit(false)
+        save.mutate({
+          // Only manual picks teach category_rules so AI guesses don't create noisy feedback loops.
+          learn: categoryMode === 'manual',
+          resolveAuto: categoryMode === 'auto',
+          draft: {
+            id: existing?.id ?? uuidv7(randomBytes(10)),
+            kind: values.kind,
+            accountId: values.accountId,
+            asset,
+            amount: minor,
+            fee: feeMinor,
+            feeId: options?.existingFee?.id ?? uuidv7(randomBytes(10)),
+            categoryId: values.categoryId,
+            occurredAt: values.occurredAt.toISOString(),
+            note: values.note,
+            tags: values.tags,
+            rateToBase: fx.rateForSubmit,
+            // Edits keep the row's original source; the RPC only sets it on insert.
+            source: options?.smsImport ? 'sms' : 'manual',
+            updatedAt: new Date().toISOString(),
+          },
+        })
+      })()
+      return
+    }
+
+    setSpecialError(null)
+    form.clearErrors()
+    const values = form.getValues()
+    if (!account || !accountSel.isValid) {
+      form.setError('accountId', { message: 'Pick a holding' })
+      return
+    }
+    const scale = accountScale
+    const minor = parseAmount(values.amount, scale)
+    if (minor === null) {
+      form.setError('amount', { message: `Use at most ${scale} decimal places` })
+      return
+    }
+    if (minor === 0n) {
+      form.setError('amount', { message: 'Enter an amount' })
+      return
+    }
+    if (values.occurredAt.getTime() > Date.now() + 5 * 60_000) {
+      form.setError('occurredAt', { message: 'Date cannot be in the future' })
+      return
+    }
+    const feeMinor = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
+    if (feeMinor === null) {
+      form.setError('fee', { message: `Use at most ${scale} decimal places` })
+      return
+    }
+    if (!fx.validateDraft()) return
+
+    if ((subType === 'lend' || subType === 'borrow') && !selectedContactId) {
+      setSpecialError('Pick a person for this loan')
+      return
+    }
+    if ((subType === 'lend' || subType === 'borrow') && asset !== 'BDT' && asset !== 'USD') {
+      setSpecialError('Loans only support BDT or USD accounts')
+      return
+    }
+    if ((subType === 'repay_loan' || subType === 'loan_repaid') && !selectedLoan) {
+      setSpecialError(`Pick an open ${asset} loan`)
+      return
+    }
+    if (subType === 'disburse' && !selectedReceivable) {
+      setSpecialError(`Pick a ${asset} receivable to disburse`)
+      return
+    }
+    if (subType === 'receivable_receipt' && !selectedReceivable) {
+      setSpecialError(`Pick a pending ${asset} receivable`)
+      return
+    }
+
+    const input: SpecialSubmitInput = {
+      subType,
+      accountId: values.accountId,
+      asset,
+      amount: minor,
+      fee: feeMinor,
+      occurredAt: values.occurredAt.toISOString(),
+      note: values.note.trim(),
+      rateToBase: fx.rateForSubmit,
+    }
+
+    if ((subType === 'repay_loan' || subType === 'loan_repaid') && selectedLoan) {
+      const evalRes = evaluateCloseLoanPrompt(selectedLoan.remaining, minor, selectedLoan.direction)
+      if (evalRes.shouldPromptClose) {
+        setPendingClose({
+          input,
+          shortfallLabel: formatMoney(evalRes.shortfall, selectedLoan.asset, selectedLoan.scale),
+        })
+        return
+      }
+    }
+
+    saveSpecial.mutate(input)
+  }
 
   const autoHint = useMemo(() => {
     if (categoryMode !== 'auto') return null
@@ -633,11 +964,27 @@ export function useTransactionEditor(
     setKind: (next: EntryKind) => {
       if (next === kind) return
       form.setValue('kind', next)
+      setSubType('regular')
+      setSpecialError(null)
+      setSelectedLoanId('')
+      setSelectedReceivableId('')
+      setSelectedDisbursementItemId('')
       // A manual category of the other kind can't be kept; auto re-picks by itself.
       if (categoryMode === 'manual' && category && category.kind !== next) {
         form.setValue('categoryId', '')
       }
     },
+    canSwitchSubType: !existing && !options?.smsImport,
+    isRegular,
+    subType,
+    setSubType: (next: EntrySubType) => {
+      setSubType(next)
+      setSpecialError(null)
+      setSelectedLoanId('')
+      setSelectedReceivableId('')
+      setSelectedDisbursementItemId('')
+    },
+    subTypeOptions: kind === 'expense' ? EXPENSE_SUBTYPE_OPTIONS : INCOME_SUBTYPE_OPTIONS,
     amountLabel: formatTypedAmount(amount, asset),
     parsedAmountMinor,
     accountScale,
@@ -646,6 +993,8 @@ export function useTransactionEditor(
       form.setValue('amount', applyAmountKey(amount, key, accountScale), {
         shouldValidate: form.formState.isSubmitted,
       }),
+    fillAmountMinor: (minor: bigint) =>
+      form.setValue('amount', toTypedAmount(minor, accountScale), { shouldValidate: false }),
     decimalDisabled: accountScale === 0,
     accountOptions,
     accountId,
@@ -655,6 +1004,10 @@ export function useTransactionEditor(
       setAccountManuallyPicked(true)
       form.setValue('accountId', id, { shouldValidate: true })
       form.setValue('asset', nextAsset ?? '')
+      setSelectedLoanId('')
+      setSelectedReceivableId('')
+      setSelectedDisbursementItemId('')
+      setSpecialError(null)
     },
     accountHint:
       !existing && !accountManuallyPicked && predictedAccount
@@ -681,7 +1034,7 @@ export function useTransactionEditor(
     maxDate: new Date(),
     tagInput,
     tags,
-    canRepeat: !existing && !disburseEnabled,
+    canRepeat: isRegular && !existing && !disburseEnabled,
     repeatEnabled,
     setRepeatEnabled: (next: boolean) => {
       setRepeatEnabled(next)
@@ -693,13 +1046,14 @@ export function useTransactionEditor(
     setRepeatFreq,
     repeatMode,
     setRepeatMode,
-    canSplit: !existing && kind === 'expense' && (asset === 'BDT' || asset === 'USD'),
+    canSplit: isRegular && !existing && kind === 'expense' && (asset === 'BDT' || asset === 'USD'),
     splitState,
     setSplitState: (next: SplitBillState) => {
       setSplitState(next)
       setSpecialError(null)
     },
-    canDisburse: !existing && kind === 'income' && (asset === 'BDT' || asset === 'USD'),
+    canDisburse:
+      isRegular && !existing && kind === 'income' && (asset === 'BDT' || asset === 'USD'),
     disburseEnabled,
     setDisburseEnabled: (next: boolean) => {
       setDisburseEnabled(next)
@@ -718,9 +1072,46 @@ export function useTransactionEditor(
     setDisbursePayNow,
     disbursePayAccountId,
     setDisbursePayAccountId,
-    contacts: contactsQuery.data ?? [],
+    contacts: liveContacts,
+    selectedContactId,
+    selectedContact: liveContacts.find((c) => c.id === selectedContactId) ?? null,
+    setSelectedContactId: (id: string) => {
+      setSelectedContactId(id)
+      setSpecialError(null)
+    },
+    loanDueAt,
+    setLoanDueAt,
+    matchingLoans,
+    selectedLoanId,
+    selectedLoan,
+    setSelectedLoanId: (id: string) => {
+      setSelectedLoanId(id)
+      setSpecialError(null)
+    },
+    matchingReceivables,
+    selectedReceivableId,
+    selectedReceivable,
+    setSelectedReceivableId: (id: string) => {
+      setSelectedReceivableId(id)
+      setSelectedDisbursementItemId('')
+      setSpecialError(null)
+    },
+    matchingDisburseItems,
+    selectedDisbursementItemId,
+    selectedDisburseItem,
+    setSelectedDisbursementItemId: (id: string) => {
+      setSelectedDisbursementItemId(id)
+      setSpecialError(null)
+    },
+    pendingClose,
+    confirmPendingClose: (closeLoan: boolean) => {
+      if (!pendingClose) return
+      const next = { ...pendingClose.input, closeLoan }
+      setPendingClose(null)
+      saveSpecial.mutate(next)
+    },
     submit,
-    isSubmitting: save.isPending,
+    isSubmitting: save.isPending || saveSpecial.isPending,
     isLoading: accounts.isPending || categories.isPending,
     error: staleEdit
       ? 'This entry was changed on another device. Go back and open it again.'
@@ -728,7 +1119,9 @@ export function useTransactionEditor(
         ? specialError
         : save.error
           ? errorMessage(save.error)
-          : null,
+          : saveSpecial.error
+            ? errorMessage(saveSpecial.error)
+            : null,
     canDelete: Boolean(existing),
     // The row leaves the lists optimistically and the Undo toast is app-wide, so go back now.
     remove: () => {

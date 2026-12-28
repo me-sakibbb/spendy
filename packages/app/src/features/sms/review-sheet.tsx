@@ -20,6 +20,7 @@ import {
   BottomSheet,
   Button,
   Chip,
+  cn,
   ConfirmDialog,
   Field,
   Icon,
@@ -58,7 +59,8 @@ const LOAN_DIR_OPTIONS: { value: LoanDirection; label: string }[] = [
 
 /**
  * Edit & confirm sheet for a pending SMS / app-notification transaction (F51).
- * Supports Expense, Income, Transfer, Loan repayment, New loan, Receivable receipt, and Recurring links.
+ * Supports Expense, Income, Transfer, Loan repayment, New loan, Receivable receipt,
+ * Disbursement, and Recurring links.
  */
 export function ReviewSmsSheet({
   item,
@@ -70,9 +72,11 @@ export function ReviewSmsSheet({
   recurringRules = [],
   isConfirming,
   isDismissing,
+  isReanalyzing = false,
   onClose,
   onConfirm,
   onDismiss,
+  onReanalyze,
 }: {
   item: SmsImport | null
   accounts: Account[]
@@ -83,9 +87,11 @@ export function ReviewSmsSheet({
   recurringRules?: RecurringRuleItem[]
   isConfirming: boolean
   isDismissing: boolean
+  isReanalyzing?: boolean
   onClose: () => void
   onConfirm: (input: ConfirmSmsInput) => void
   onDismiss: (id: string) => void
+  onReanalyze?: (item: SmsImport) => void
 }) {
   const liveAccounts = useMemo(
     () =>
@@ -110,6 +116,7 @@ export function ReviewSmsSheet({
   const [contactId, setContactId] = useState<string>('')
   const [loanDirection, setLoanDirection] = useState<LoanDirection>('lent')
   const [receivableId, setReceivableId] = useState<string>('')
+  const [disbursementItemId, setDisbursementItemId] = useState<string>('')
   const [recurringRuleId, setRecurringRuleId] = useState<string>('')
   const [amountText, setAmountText] = useState('')
   const [feeText, setFeeText] = useState('')
@@ -148,6 +155,7 @@ export function ReviewSmsSheet({
     setContactId(item.contactId ?? '')
     setLoanDirection(item.loanDirection === 'borrowed' ? 'borrowed' : 'lent')
     setReceivableId(item.receivableId ?? '')
+    setDisbursementItemId(item.disbursementItemId ?? '')
     setRecurringRuleId(item.recurringRuleId ?? '')
     setAmountText(item.amount !== null ? toTypedAmount(item.amount, itemScale) : '')
     setFeeText(item.fee > 0n ? toTypedAmount(item.fee, itemScale) : '')
@@ -189,6 +197,21 @@ export function ReviewSmsSheet({
     () => receivables.filter((r) => r.remainingToReceive > 0n && r.asset === asset),
     [receivables, asset],
   )
+  const matchingDisburseReceivables = useMemo(
+    () => receivables.filter((r) => r.remainingToDisburse > 0n && r.asset === asset),
+    [receivables, asset],
+  )
+  const selectedDisburseReceivable = useMemo(
+    () => matchingDisburseReceivables.find((r) => r.id === receivableId) ?? null,
+    [matchingDisburseReceivables, receivableId],
+  )
+  const matchingDisburseItems = useMemo(
+    () =>
+      (selectedDisburseReceivable?.itemViews ?? []).filter(
+        (it) => it.remainingAmount > 0n || it.id === disbursementItemId,
+      ),
+    [selectedDisburseReceivable, disbursementItemId],
+  )
   const matchingRecurring = useMemo(
     () => (isEntryKind ? recurringRules.filter((r) => r.kind === kind && !r.pausedAt) : []),
     [isEntryKind, kind, recurringRules],
@@ -215,7 +238,7 @@ export function ReviewSmsSheet({
     kind !== 'income' &&
     !(kind === 'loan' && loanDirection === 'borrowed')
 
-  const busy = isConfirming || isDismissing || isResolvingCategory
+  const busy = isConfirming || isDismissing || isResolvingCategory || isReanalyzing
 
   const handleConfirm = async () => {
     if (!item) return
@@ -256,6 +279,13 @@ export function ReviewSmsSheet({
       setError(`Pick a pending ${asset} receivable`)
       return
     }
+    if (
+      kind === 'disbursement' &&
+      (!receivableId || !matchingDisburseReceivables.some((r) => r.id === receivableId))
+    ) {
+      setError(`Pick a ${asset} receivable with remaining disbursement`)
+      return
+    }
 
     let resolvedCategoryId = categoryId
     if (isEntryKind && !recurringRuleId && categoryMode === 'auto' && auto.isDetecting) {
@@ -293,7 +323,8 @@ export function ReviewSmsSheet({
       loanId: kind === 'loan_repayment' ? loanId : null,
       contactId: kind === 'loan' ? contactId : null,
       loanDirection: kind === 'loan' ? loanDirection : null,
-      receivableId: kind === 'receivable_receipt' ? receivableId : null,
+      receivableId: kind === 'receivable_receipt' || kind === 'disbursement' ? receivableId : null,
+      disbursementItemId: kind === 'disbursement' && disbursementItemId ? disbursementItemId : null,
       recurringRuleId: isEntryKind && recurringRuleId ? recurringRuleId : null,
       occurredAt: item.receivedAt,
     }
@@ -350,24 +381,38 @@ export function ReviewSmsSheet({
       >
         {item ? (
           <View className="gap-4">
-            <View className="gap-1">
-              <Text role="heading" className="text-lg font-semibold tracking-tight">
-                Review transaction
-              </Text>
-              <Text className="text-muted-foreground text-xs">
-                From {item.senderAddress} (
-                {item.sourceType === 'notification'
-                  ? 'App'
-                  : item.sourceType === 'connector'
-                    ? 'Connector'
-                    : 'SMS'}
-                ) ·{' '}
-                {item.parseMethod === 'ai'
-                  ? 'Smart AI'
-                  : item.parseMethod === 'regex'
-                    ? 'On-device'
-                    : 'Direct'}
-              </Text>
+            <View className="flex-row items-start justify-between gap-2">
+              <View className="min-w-0 flex-1 gap-1">
+                <Text role="heading" className="text-lg font-semibold tracking-tight">
+                  Review transaction
+                </Text>
+                <Text className="text-muted-foreground text-xs">
+                  From {item.senderAddress} (
+                  {item.sourceType === 'notification'
+                    ? 'App'
+                    : item.sourceType === 'connector'
+                      ? 'Connector'
+                      : 'SMS'}
+                  ) ·{' '}
+                  {item.parseMethod === 'ai'
+                    ? 'Smart AI'
+                    : item.parseMethod === 'regex'
+                      ? 'On-device'
+                      : 'Direct'}
+                </Text>
+              </View>
+              {onReanalyze && item.rawBody && item.sourceType !== 'connector' ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  loading={isReanalyzing}
+                  onPress={() => onReanalyze(item)}
+                >
+                  <Icon name="sparkles" size={14} className="text-foreground" />
+                  <Text className="text-xs">Re-analyze</Text>
+                </Button>
+              ) : null}
             </View>
 
             <ScrollView
@@ -379,6 +424,48 @@ export function ReviewSmsSheet({
               {item.rawBody ? (
                 <View className="bg-secondary/60 border-border rounded-lg border p-3">
                   <Text className="text-muted-foreground text-xs leading-4">{item.rawBody}</Text>
+                </View>
+              ) : null}
+
+              {item.aiReason || item.aiConfidence ? (
+                <View
+                  className={cn(
+                    'flex-row items-start gap-2 rounded-lg border px-3 py-2.5',
+                    item.aiConfidence === 'low'
+                      ? 'border-amber-500/40 bg-amber-500/10'
+                      : 'bg-secondary/40 border-border',
+                  )}
+                >
+                  <Icon
+                    name="sparkles"
+                    size={14}
+                    className={
+                      item.aiConfidence === 'low'
+                        ? 'mt-0.5 text-amber-600 dark:text-amber-400'
+                        : 'text-primary mt-0.5'
+                    }
+                  />
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    {item.aiConfidence ? (
+                      <Text
+                        className={cn(
+                          'text-[11px] font-semibold uppercase tracking-wide',
+                          item.aiConfidence === 'low'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : item.aiConfidence === 'high'
+                              ? 'text-income'
+                              : 'text-muted-foreground',
+                        )}
+                      >
+                        {item.aiConfidence} confidence
+                      </Text>
+                    ) : null}
+                    {item.aiReason ? (
+                      <Text className="text-muted-foreground text-xs leading-4">
+                        {item.aiReason}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
               ) : null}
 
@@ -575,6 +662,60 @@ export function ReviewSmsSheet({
                     </ScrollView>
                   )}
                 </Field>
+              ) : kind === 'disbursement' ? (
+                <View className="gap-4">
+                  <Field label={`Receivable to disburse (${asset})`}>
+                    {matchingDisburseReceivables.length === 0 ? (
+                      <Text className="text-muted-foreground text-sm">
+                        No {asset} receivables with remaining disbursements found.
+                      </Text>
+                    ) : (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerClassName="gap-2"
+                      >
+                        {matchingDisburseReceivables.map((rec) => (
+                          <Chip
+                            key={rec.id}
+                            label={`${rec.title} · ${rec.remainingToDisburseLabel}`}
+                            selected={receivableId === rec.id}
+                            onPress={() => {
+                              setReceivableId(rec.id)
+                              setDisbursementItemId('')
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    )}
+                  </Field>
+
+                  {selectedDisburseReceivable && matchingDisburseItems.length > 0 ? (
+                    <Field label="Recipient / item (optional)">
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerClassName="gap-2"
+                      >
+                        <Chip
+                          label="Lump sum / general"
+                          selected={!disbursementItemId}
+                          onPress={() => setDisbursementItemId('')}
+                        />
+                        {matchingDisburseItems.map((it) => (
+                          <Chip
+                            key={it.id}
+                            label={`${it.recipientName} · ${it.remainingLabel}`}
+                            selected={disbursementItemId === it.id}
+                            onPress={() => setDisbursementItemId(it.id)}
+                          />
+                        ))}
+                      </ScrollView>
+                    </Field>
+                  ) : null}
+                </View>
               ) : (
                 <>
                   {matchingRecurring.length > 0 ? (

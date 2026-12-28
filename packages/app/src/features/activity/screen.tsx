@@ -8,7 +8,7 @@ import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { ReminderRow } from '../home/reminders'
 import { ConfirmBillSheet } from '../recurring'
-import { PendingSmsSection, usePendingSmsController } from '../sms'
+import { PendingSmsSection, ReviewSmsSheet, usePendingSmsController } from '../sms'
 import { ActivityRow } from './components'
 import { TransactionDetailsSheet } from './details-sheet'
 import { useActivityFilters } from './filters'
@@ -23,7 +23,6 @@ import {
 } from './hooks'
 
 function TransactionsContent() {
-  const router = useAppRouter()
   const activity = useActivity()
   const filters = useActivityFilters()
   const sms = usePendingSmsController()
@@ -62,7 +61,7 @@ function TransactionsContent() {
               recurringById={sms.recurringById}
               isScanning={sms.isScanning}
               onScan={sms.scanNow}
-              onReview={(item) => router.push(ROUTES.addFromSmsImport(item.id))}
+              onReview={sms.openReview}
               onQuickConfirm={sms.quickConfirm}
               onDismiss={sms.dismiss}
             />
@@ -109,6 +108,22 @@ function TransactionsContent() {
         onClose={activity.closeDetails}
         onEdit={activity.editSelected}
         onDelete={activity.deleteSelected}
+      />
+      <ReviewSmsSheet
+        item={sms.reviewing}
+        accounts={sms.accounts}
+        categories={sms.categories}
+        openLoans={sms.openLoans}
+        contacts={sms.contacts}
+        receivables={sms.receivables}
+        recurringRules={sms.recurringRules}
+        isConfirming={sms.isConfirming}
+        isDismissing={sms.isDismissing}
+        isReanalyzing={sms.isReanalyzing}
+        onClose={sms.closeReview}
+        onConfirm={sms.confirmFromSheet}
+        onDismiss={sms.dismissById}
+        onReanalyze={sms.reanalyze}
       />
     </>
   )

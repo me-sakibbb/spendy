@@ -92,4 +92,6 @@ export const queryKeys = {
   smsImportsPending: (userId: string | undefined) => ['sms-imports', userId, 'pending'] as const,
   /** App & device connectors (F56). */
   connectors: (userId: string | undefined) => ['connectors', userId] as const,
+  /** Per-user AI settings (e.g. Google Gemini API key). */
+  aiSettings: (userId: string | undefined) => ['ai-settings', userId] as const,
 }

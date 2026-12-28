@@ -5,6 +5,7 @@ export {
   useNotificationApps,
   usePendingSmsController,
   usePendingSmsImports,
+  useReanalyzeSmsImport,
   useSmsScanner,
   useSmsSenders,
   useToggleNotificationApp,

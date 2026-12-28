@@ -89,6 +89,7 @@ cloud_ai_enabled, sms_parse_mode ('ai'|'on_device'|'off'), onboarding_completed_
   (Google sign-ups get `display_name` from their metadata), which will also copy the default
   categories (4.3) once F13 lands. Theme is chosen during onboarding. Onboarding finishes through the
   `complete_onboarding` RPC, which saves preferences (including `sms_parse_mode`, defaulting to `'off'`) and the first account in one transaction.
+- **user_ai_settings** `(user_id = auth uid, gemini_api_key?, updated_at)`: per-user AI settings (RLS-protected so each user can store their own Google AI Studio / Gemini API key for server-side auto-transaction parsing without exposing it on `profiles`).
 - **user_roles** `(user_id, role, created_at)` with role `admin`. Read only by
   `custom_access_token_hook` (via `supabase_auth_admin`), which injects `app_role` into the JWT,
   and managed server-side with the service role. Never readable or writable directly by clients.
@@ -343,8 +344,8 @@ watermark_ms)` (F51, Android-only): user-configured Android app packages mapped 
   `NotificationListenerService` allow-list so only notifications from enabled apps are buffered.
 - **sms_imports** `(id, user_id, source_type ('sms'|'notification'|'connector'), sender_id?,
 notification_app_id?, connector_id?, connector_meta?, sender_address, sms_hash, android_sms_id?, received_at, raw_body?, status
-('pending'|'confirmed'|'dismissed'|'ignored'), kind?, transfer_direction?, account_id?,
-peer_account_id?, asset?, amount?, fee, title?, category_id?, parse_method ('ai'|'regex'|'none'),
+('pending'|'confirmed'|'dismissed'|'ignored'), kind? ('expense'|'income'|'transfer'|'loan_repayment'|'loan'|'receivable_receipt'|'disbursement'), transfer_direction?, account_id?,
+peer_account_id?, asset?, amount?, fee, title?, category_id?, loan_id?, contact_id?, loan_direction?, receivable_id?, disbursement_item_id?, recurring_rule_id?, ai_confidence?, ai_reason?, parse_method ('ai'|'regex'|'none'),
 transaction_id?)` (F51, F56): parsed SMS, app-notification, and connector review queue and deduplication log.
   Unique index on `(user_id, sms_hash)` prevents duplicates across scans. OTPs and non-transactional
   messages are stored as `ignored` with `raw_body = null` so codes are never persisted or
@@ -458,13 +459,8 @@ Jobs are idempotent (safe to run twice) and process users in batches.
    20 insights per user per day. Cloud AI off, no key/model (`GEMINI_API_KEY`, `GEMINI_MODEL`),
    limit hit or an error all leave the rule-based insight (`ruleInsight`) in place.
 4. Transactional SMS parsing (F51, Android-only): `POST /api/ai/parse-sms {sender, body,
-accountName, accountAsset}` (bearer JWT, rate-limited via `ai_usage` at 200/day under
-   `sms_parse`). Reads the user's live expense/income categories and matching `category_rules` hints,
-   builds a compact prompt with `smsParsePrompt` from core, and calls Groq (`GROQ_API_KEY`,
-   `qwen/qwen3.8-27b`) to extract `isTransactional`, `kind` (`expense`|`income`|`transfer`),
-   `transferDirection`, `amount`, `fee`, `currency`, clean `title`, and `categoryId`. When
-   `sms_parse_mode = 'on_device'`, `cloud_ai_enabled = false`, offline, quota hit, or on error, the
-   app falls back to `parseSmsRegex` in core.
+accountId?, accountName, accountAsset, source?, receivedAt?}` (bearer JWT, rate-limited via `ai_usage` at 200/day under
+   `parse`). Uses Gemini primary (`user_ai_settings.gemini_api_key` or `GEMINI_API_KEY`, default `gemini-2.5-flash`) with Groq fallback (`GROQ_API_KEY`, `qwen/qwen3.8-27b` / `llama-3.3-70b-versatile`). Reads the user's live categories, matching `category_rules` hints, active accounts (with sender/app aliases), contacts (with server-side phone redaction), open loans (with due dates & split-bill flag), receivables & disbursement items, recurring rules, recent transaction history (last 20, no balances), and top 12 relevant confirmed `sms_imports` examples, builds a compact prompt with `smsParsePrompt` from core, and extracts `isTransactional`, `kind` (`expense`|`income`|`transfer`|`loan_repayment`|`loan`|`receivable_receipt`|`disbursement`), `transferDirection`, `amount`, `fee`, `currency`, clean `title`, entity links, `aiConfidence` (`high`|`medium`|`low`), and `aiReason`. When `sms_parse_mode = 'on_device'`, `cloud_ai_enabled = false`, offline, quota hit, or on error, the app falls back to `parseSmsRegex` in core.
 
 ## 10. Scale
 
@@ -570,3 +566,5 @@ accountName, accountAsset}` (bearer JWT, rate-limited via `ai_usage` at 200/day 
 | 2026-12-24 | Added per-account `accounts.low_balance_threshold_base` (defaults: Cash ৳500, bKash ৳2,000, Rapid Pass / transit cards ৳200; editable or disabled in Settings → `Low balance alerts` and Edit Account); Home shows low-balance alerts with contextual top-up CTAs (`Cash out from`, `Withdraw from`, `Recharge from`, `Add from`, `Cash in`) picking the most-used transfer source from `listTransferPairs` (falling back to highest-balance liquid account) and opening `/add?mode=transfer&from=&to=` pre-filled                                                                  |
 | 2026-12-24 | Expanded SMS/notification AI parsing (`POST /api/ai/parse-sms` + `sms_imports`) with active accounts, server-side contact phone matching & redaction (`[Contact: <Name>]`, raw phone numbers never sent to Groq), open loans, pending receivables, and active recurring rules; supports 6 kinds (`expense`, `income`, `transfer`, `loan_repayment`, `loan`, `receivable_receipt`) plus `recurring_rule_id`, smart transfer peer matching, and ±15-min two-sided transfer deduplication                                                                                              |
 | 2026-12-25 | Near-complete loan repayments (within 10% of remaining balance: 90%–99.9%) support closing the loan without altering any account balance: `lent` loans prompt to close and record the shortfall as `loan_writeoff_expense` (**Loan Expense** system category `loan_expense`), while `borrowed` loans save immediately and show a toast alert with a `"Mark as Loan Income"` action (`loan_writeoff_income`, system category `loan_income`); `apply_transaction_balance()` skips both kinds and `apply_transaction_totals()` counts them in spending/income totals and budget alerts |
+| 2026-12-28 | Auto-transaction AI (`POST /api/ai/parse-sms` + `sms_imports`) upgraded to Gemini primary (`user_ai_settings.gemini_api_key` configurable in Settings, falling back to env `GEMINI_API_KEY` and Groq) with full context (`receivedAt` in Dhaka time, account sender/app aliases, loan due/split metadata, disbursement items `kind = 'disbursement'`, last 20 history items, top 12 redacted confirmed-import corrections), `ai_confidence` (`high`/`medium`/`low` gating 1-tap confirm), `ai_reason`, and in-sheet Re-analyze via `ReviewSmsSheet` mounted on Home & Activity      |
+| 2026-12-28 | Quick Add (`TransactionForm` / `useTransactionEditor`) keeps its existing layout while adding a compact sub-type chip strip for new entries: Expense (`Expense`, `Lend`, `Repay loan`, `Disburse` — plus `Split bill` on Expense) and Income (`Income`, `Loan repayment`, `Receivable`, `Borrow` — plus `Disburse part of this` on Income), reusing `saveLoan`, `saveRepayment`, `recordDisbursement`, and `recordReceivableReceipt` with 25%/50%/Full quick-fill and near-complete loan close/write-off handling                                                                   |

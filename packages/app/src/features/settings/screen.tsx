@@ -41,6 +41,7 @@ import {
   useEditDisplayName,
   useEditLowBalanceAlerts,
   useExportTransactionsCsv,
+  useGeminiApiKey,
   usePreferenceSettings,
   useResetUserData,
 } from './hooks'
@@ -79,6 +80,7 @@ export function SettingsScreen() {
   const { signOut, isPending: isSigningOut } = useSignOut()
   const { reset, isPending: isResetting } = useResetUserData()
   const editName = useEditDisplayName()
+  const geminiKey = useGeminiApiKey()
   const lowAlerts = useEditLowBalanceAlerts()
   const prefs = usePreferenceSettings()
   const csvExport = useExportTransactionsCsv()
@@ -154,6 +156,17 @@ export function SettingsScreen() {
               aria-label="Smart suggestions"
             />
           }
+        />
+        <ListRow
+          title="Google AI API key"
+          subtitle={
+            geminiKey.hasKey
+              ? `Saved (${geminiKey.maskedKey})`
+              : 'Paste your Gemini API key for smarter auto-transactions'
+          }
+          leading={<AccountMark icon="key-round" />}
+          trailing={<Icon name="chevron-right" className="text-muted-foreground" />}
+          onPress={geminiKey.openSheet}
         />
         {showSmsRow ? (
           <ListRow
@@ -254,6 +267,62 @@ export function SettingsScreen() {
       <Button variant="secondary" onPress={signOut} loading={isSigningOut}>
         <Text>Sign out</Text>
       </Button>
+
+      {/* Google AI (Gemini) API key */}
+      <BottomSheet open={geminiKey.open} onClose={geminiKey.closeSheet} label="Google AI API key">
+        <View className="gap-4">
+          <View className="gap-1">
+            <Text role="heading" className="text-lg font-semibold tracking-tight">
+              Google AI API key
+            </Text>
+            <Text className="text-muted-foreground text-sm">
+              Used server-side for Gemini auto-transaction parsing (falls back to Groq if blank).{' '}
+              {geminiKey.hasKey ? `Current key: ${geminiKey.maskedKey}.` : ''}
+            </Text>
+          </View>
+          <Field label="Gemini API key" error={geminiKey.error ?? undefined}>
+            <Input
+              value={geminiKey.draft}
+              onChangeText={geminiKey.setDraft}
+              placeholder={geminiKey.hasKey ? 'Paste new key to replace' : 'AIza...'}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              maxLength={256}
+              onSubmitEditing={() => void geminiKey.save()}
+            />
+          </Field>
+          <View className="flex-row gap-3">
+            {geminiKey.hasKey ? (
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={geminiKey.isPending}
+                onPress={() => void geminiKey.clear()}
+              >
+                <Text>Remove key</Text>
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={geminiKey.isPending}
+                onPress={geminiKey.closeSheet}
+              >
+                <Text>Cancel</Text>
+              </Button>
+            )}
+            <Button
+              className="flex-1"
+              loading={geminiKey.isPending}
+              onPress={() => void geminiKey.save()}
+            >
+              <Text>Save</Text>
+            </Button>
+          </View>
+        </View>
+      </BottomSheet>
 
       {/* Edit display name */}
       <BottomSheet open={editName.open} onClose={editName.closeSheet} label="Edit name">

@@ -15,6 +15,7 @@ import type {
   RecurringFreq,
   RecurringIntervalUnit,
   RecurringMode,
+  SmsAiConfidence,
   SmsImportKind,
   SmsImportSourceType,
   SmsImportStatus,
@@ -531,7 +532,12 @@ export type LedgerRepository = {
   insertSmsImports(drafts: SmsImportDraft[]): Promise<void>
   updateSmsImportPeerAccount(id: string, peerAccountId: string, updatedAt: string): Promise<void>
   updateSmsImportParsed(id: string, update: SmsImportParsedUpdate, updatedAt: string): Promise<void>
-  markSmsImportConfirmed(id: string, transactionId: string, updatedAt: string): Promise<void>
+  markSmsImportConfirmed(
+    id: string,
+    transactionId: string,
+    updatedAt: string,
+    confirmed?: SmsImportConfirmedUpdate,
+  ): Promise<void>
   dismissSmsImport(id: string, updatedAt: string): Promise<void>
 
   // App & device connectors (F56)
@@ -706,7 +712,10 @@ export type SmsImport = {
   contactId: string | null
   loanDirection: LoanDirection | null
   receivableId: string | null
+  disbursementItemId: string | null
   recurringRuleId: string | null
+  aiConfidence: SmsAiConfidence | null
+  aiReason: string | null
   parseMethod: SmsParseMethod
   transactionId: string | null
   updatedAt: string
@@ -738,7 +747,10 @@ export type SmsImportDraft = {
   contactId: string | null
   loanDirection: LoanDirection | null
   receivableId: string | null
+  disbursementItemId?: string | null
   recurringRuleId: string | null
+  aiConfidence?: SmsAiConfidence | null
+  aiReason?: string | null
   parseMethod: SmsParseMethod
   updatedAt: string
 }
@@ -756,8 +768,28 @@ export type SmsImportParsedUpdate = {
   contactId: string | null
   loanDirection: LoanDirection | null
   receivableId: string | null
+  disbursementItemId?: string | null
   recurringRuleId: string | null
+  aiConfidence?: SmsAiConfidence | null
+  aiReason?: string | null
   parseMethod: SmsParseMethod
+}
+
+export type SmsImportConfirmedUpdate = {
+  kind: SmsImportKind
+  transferDirection: SmsTransferDirection | null
+  accountId: string
+  peerAccountId: string | null
+  amount: bigint
+  fee: bigint
+  title: string
+  categoryId: string | null
+  loanId: string | null
+  contactId: string | null
+  loanDirection: LoanDirection | null
+  receivableId: string | null
+  disbursementItemId: string | null
+  recurringRuleId: string | null
 }
 
 export type ConnectorConfig = {

@@ -1465,6 +1465,8 @@ export type Database = {
       sms_imports: {
         Row: {
           account_id: string | null
+          ai_confidence: string | null
+          ai_reason: string | null
           amount: number | null
           android_sms_id: string | null
           asset: string | null
@@ -1474,6 +1476,7 @@ export type Database = {
           contact_id: string | null
           created_at: string
           deleted_at: string | null
+          disbursement_item_id: string | null
           fee: number
           id: string
           kind: string | null
@@ -1501,6 +1504,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           account_id?: string | null
+          ai_confidence?: string | null
+          ai_reason?: string | null
           amount?: number | null
           android_sms_id?: string | null
           asset?: string | null
@@ -1510,6 +1515,7 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
+          disbursement_item_id?: string | null
           fee?: number
           id: string
           kind?: string | null
@@ -1536,6 +1542,8 @@ export type Database = {
         }
         Update: {
           account_id?: string | null
+          ai_confidence?: string | null
+          ai_reason?: string | null
           amount?: number | null
           android_sms_id?: string | null
           asset?: string | null
@@ -1545,6 +1553,7 @@ export type Database = {
           contact_id?: string | null
           created_at?: string
           deleted_at?: string | null
+          disbursement_item_id?: string | null
           fee?: number
           id?: string
           kind?: string | null
@@ -1596,6 +1605,13 @@ export type Database = {
             columns: ["contact_id"]
             isOneToOne: false
             referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sms_imports_disbursement_item_id_fkey"
+            columns: ["disbursement_item_id"]
+            isOneToOne: false
+            referencedRelation: "disbursement_items"
             referencedColumns: ["id"]
           },
           {
@@ -2013,6 +2029,25 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      user_ai_settings: {
+        Row: {
+          gemini_api_key: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          gemini_api_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          gemini_api_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {

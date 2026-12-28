@@ -14,15 +14,23 @@ import {
   type ThemePreference,
   type TransactionKind,
 } from '@spendy/core'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import type { LedgerTransaction, TransactionCursor, TransactionFilter } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
+import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
-import { useAnalytics, useHaptics, useLedger, useServices } from '../../provider/services'
+import {
+  useAnalytics,
+  useHaptics,
+  useLedger,
+  useServices,
+  useSupabase,
+} from '../../provider/services'
 import { useAccounts, useSetAccountLowBalanceThreshold } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
+import { useSession } from '../auth/session'
 import { useProfile, useUpdateProfile } from '../profile/hooks'
 import { useToast } from '../toast/toast'
 
@@ -359,5 +367,105 @@ export function useExportTransactionsCsv() {
   return {
     exportCsv: (options: ExportCsvOptions) => mutation.mutateAsync(options),
     isPending: mutation.isPending,
+  }
+}
+
+/** Manages the user's personal Google (Gemini) API key stored in `user_ai_settings`. */
+export function useGeminiApiKey() {
+  const supabase = useSupabase()
+  const queryClient = useQueryClient()
+  const userId = useSession().session?.user.id
+  const haptics = useHaptics()
+  const toast = useToast()
+
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [validationError, setValidationError] = useState<string | null>(null)
+
+  const query = useQuery({
+    queryKey: queryKeys.aiSettings(userId),
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('user_ai_settings')
+        .select('gemini_api_key')
+        .eq('user_id', userId!)
+        .maybeSingle()
+      if (error) throw error
+      return data?.gemini_api_key?.trim() || null
+    },
+  })
+
+  const saveMutation = useMutation({
+    mutationFn: async (nextKey: string | null) => {
+      if (!userId) throw new Error('Not signed in')
+      const nowIso = new Date().toISOString()
+      const { error } = await supabase.from('user_ai_settings').upsert(
+        {
+          user_id: userId,
+          gemini_api_key: nextKey,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' },
+      )
+      if (error) throw error
+      return nextKey
+    },
+    onSuccess: (nextKey) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.aiSettings(userId) })
+      haptics.success()
+      toast.show({
+        message: nextKey ? 'Google API key saved' : 'Google API key removed',
+      })
+      setOpen(false)
+    },
+    onError: (err) => {
+      toast.show({ message: errorMessage(err) })
+    },
+  })
+
+  const savedKey = query.data ?? null
+  const maskedKey = savedKey ? `••••••${savedKey.slice(-4)}` : null
+
+  function openSheet() {
+    setDraft('')
+    setValidationError(null)
+    setOpen(true)
+  }
+
+  function closeSheet() {
+    if (!saveMutation.isPending) setOpen(false)
+  }
+
+  async function save() {
+    const trimmed = draft.trim()
+    if (trimmed.length < 10 || trimmed.length > 256) {
+      setValidationError('Paste a valid Google AI Studio (Gemini) API key')
+      return
+    }
+    setValidationError(null)
+    await saveMutation.mutateAsync(trimmed)
+  }
+
+  async function clear() {
+    setValidationError(null)
+    await saveMutation.mutateAsync(null)
+  }
+
+  return {
+    hasKey: Boolean(savedKey),
+    maskedKey,
+    open,
+    draft,
+    setDraft: (value: string) => {
+      setDraft(value)
+      if (validationError) setValidationError(null)
+    },
+    error: validationError,
+    isPending: saveMutation.isPending,
+    openSheet,
+    closeSheet,
+    save,
+    clear,
   }
 }

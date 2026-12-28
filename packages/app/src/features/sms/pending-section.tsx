@@ -20,13 +20,16 @@ function formatShortTime(iso: string): string {
 }
 
 function canQuickConfirm(item: SmsImport): boolean {
+  if (item.aiConfidence === 'low') return false
   if (!item.accountId || !item.amount || item.amount <= 0n || !item.kind) return false
   if (item.kind === 'transfer') {
     return Boolean(item.peerAccountId && item.peerAccountId !== item.accountId)
   }
   if (item.kind === 'loan_repayment') return Boolean(item.loanId)
   if (item.kind === 'loan') return Boolean(item.contactId && item.loanDirection)
-  if (item.kind === 'receivable_receipt') return Boolean(item.receivableId)
+  if (item.kind === 'receivable_receipt' || item.kind === 'disbursement') {
+    return Boolean(item.receivableId)
+  }
   if (item.recurringRuleId) return true
   return Boolean(item.categoryId)
 }
@@ -145,6 +148,17 @@ export function PendingSmsSection({
           } else if (item.kind === 'receivable_receipt') {
             iconName = 'receipt'
             typeLabel = receivable ? `Receivable · ${receivable.title}` : 'Receivable'
+          } else if (item.kind === 'disbursement') {
+            iconName = 'arrow-up-right'
+            const disbItem =
+              receivable && item.disbursementItemId
+                ? receivable.items.find((it) => it.id === item.disbursementItemId)
+                : undefined
+            typeLabel = receivable
+              ? disbItem
+                ? `Disburse · ${disbItem.recipientName} (${receivable.title})`
+                : `Disburse · ${receivable.title}`
+              : 'Disbursement'
           } else if (recurring) {
             iconName = 'repeat'
             typeLabel = `Recurring · ${recurring.note}`
@@ -157,6 +171,12 @@ export function PendingSmsSection({
               : item.senderAddress
           const subtitleParts = [sourceLabel, account?.name, typeLabel, timeLabel].filter(Boolean)
           const quickReady = canQuickConfirm(item)
+          const isLowConfidence = item.aiConfidence === 'low'
+          const aiHint = isLowConfidence
+            ? item.aiReason
+              ? `Low confidence · ${item.aiReason}`
+              : 'Low confidence · Tap to review'
+            : item.aiReason
 
           return (
             <PressableScale
@@ -175,6 +195,19 @@ export function PendingSmsSection({
                   <Text className="text-muted-foreground text-[13px]" numberOfLines={1}>
                     {subtitleParts.join(' · ')}
                   </Text>
+                  {aiHint ? (
+                    <Text
+                      className={cn(
+                        'text-[11px]',
+                        isLowConfidence
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-muted-foreground/80',
+                      )}
+                      numberOfLines={1}
+                    >
+                      {aiHint}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <View className="flex-row items-center gap-1.5">

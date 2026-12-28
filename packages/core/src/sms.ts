@@ -22,6 +22,7 @@ export const SMS_IDLE_WATERMARK_STALE_MS = 6 * 60 * 60_000
 export const MAX_SMS_SENDER_LENGTH = 60
 export const MAX_SMS_BODY_LENGTH = 1000
 export const MAX_SMS_TITLE_LENGTH = 120
+export const MAX_AI_REASON_LENGTH = 180
 export const MAX_PACKAGE_NAME_LENGTH = 160
 export const MAX_APP_NAME_LENGTH = 80
 
@@ -32,6 +33,7 @@ export const SMS_IMPORT_KINDS = [
   'loan_repayment',
   'loan',
   'receivable_receipt',
+  'disbursement',
 ] as const
 export type SmsImportKind = (typeof SMS_IMPORT_KINDS)[number]
 
@@ -42,10 +44,16 @@ export const SMS_IMPORT_KIND_LABELS: Record<SmsImportKind, string> = {
   loan_repayment: 'Loan repay',
   loan: 'Loan',
   receivable_receipt: 'Receivable',
+  disbursement: 'Disbursement',
 }
+
+export const SMS_AI_CONFIDENCES = ['high', 'medium', 'low'] as const
+export type SmsAiConfidence = (typeof SMS_AI_CONFIDENCES)[number]
 
 export const TRANSFER_DEDUPE_WINDOW_MS = 15 * 60_000
 const MAX_PROMPT_CONTACTS = 40
+const MAX_PROMPT_RECENT_HISTORY = 20
+const MAX_PROMPT_CONFIRMED_EXAMPLES = 12
 
 export type SmsImportSourceType = 'sms' | 'notification' | 'connector'
 export type SmsTransferDirection = 'out' | 'in'
@@ -57,6 +65,7 @@ export type SmsAccountCandidate = {
   name: string
   type: AccountType
   asset: string
+  aliases?: readonly string[]
 }
 
 export type SmsContactCandidate = {
@@ -74,6 +83,19 @@ export type SmsOpenLoanCandidate = {
   remaining: bigint
   scale: number
   note: string | null
+  principal?: bigint
+  openedAt?: string
+  dueAt?: string | null
+  isSplitBill?: boolean
+}
+
+export type SmsDisbursementItemCandidate = {
+  id: string
+  recipientName: string
+  contactId: string | null
+  remaining: bigint
+  dueAt: string | null
+  note: string | null
 }
 
 export type SmsReceivableCandidate = {
@@ -84,6 +106,8 @@ export type SmsReceivableCandidate = {
   asset: string
   remaining: bigint
   scale: number
+  remainingToDisburse?: bigint
+  disbursementItems?: readonly SmsDisbursementItemCandidate[]
 }
 
 export type SmsRecurringCandidate = {
@@ -95,6 +119,24 @@ export type SmsRecurringCandidate = {
   amount: bigint
   scale: number
   nextDueDate: string
+}
+
+export type SmsRecentHistoryEntry = {
+  date: string
+  kind: string
+  accountName: string
+  amount: string
+  asset: string
+  note: string | null
+  target?: string | null
+}
+
+export type SmsConfirmedExample = {
+  sender: string
+  snippet: string
+  kind: SmsImportKind
+  title: string
+  target?: string | null
 }
 
 export type ParsedSmsTransaction =
@@ -114,7 +156,10 @@ export type ParsedSmsTransaction =
       contactId?: string | null
       loanDirection?: LoanDirection | null
       receivableId?: string | null
+      disbursementItemId?: string | null
       recurringRuleId?: string | null
+      aiConfidence?: SmsAiConfidence | null
+      aiReason?: string | null
     }
   | {
       isTransactional: false
@@ -167,6 +212,7 @@ export const smsParseRequestSchema = z.object({
   accountName: z.string().trim().min(1).max(MAX_SMS_SENDER_LENGTH),
   accountAsset: z.enum(['BDT', 'USD']),
   source: z.enum(['sms', 'notification']).optional(),
+  receivedAt: z.string().trim().max(40).optional(),
 })
 
 export type SmsParseRequest = z.infer<typeof smsParseRequestSchema>
@@ -187,7 +233,10 @@ export type SmsParseApiResult =
       contactId?: string | null
       loanDirection?: LoanDirection | null
       receivableId?: string | null
+      disbursementItemId?: string | null
       recurringRuleId?: string | null
+      aiConfidence?: SmsAiConfidence | null
+      aiReason?: string | null
     }
   | { isTransactional: false }
 
@@ -780,7 +829,51 @@ export function matchAndRedactContactPhones(
     }
   }
 
+  // Unambiguous partial/first-name token matching (length >= 4, unique across contacts)
+  const tokenToContact = new Map<string, SmsContactCandidate | null>()
+  for (const contact of contacts) {
+    const tokens = contact.name
+      .trim()
+      .split(/[\s.,_-]+/)
+      .map((t) => t.toLowerCase())
+      .filter((t) => t.length >= 4 && /\p{L}/u.test(t))
+    for (const token of new Set(tokens)) {
+      if (!tokenToContact.has(token)) {
+        tokenToContact.set(token, contact)
+      } else if (tokenToContact.get(token)?.id !== contact.id) {
+        tokenToContact.set(token, null)
+      }
+    }
+  }
+  for (const [token, contact] of tokenToContact) {
+    if (!contact || matchedIds.has(contact.id)) continue
+    const re = new RegExp(
+      `(?<![\\p{L}\\p{M}\\p{N}])${escapeRegExp(token)}(?![\\p{L}\\p{M}\\p{N}])`,
+      'iu',
+    )
+    if (re.test(redactedBody)) {
+      addMatched(contact)
+    }
+  }
+
   return { redactedBody, matchedContacts }
+}
+
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000
+
+function formatDhakaDateTime(iso: string | undefined): string | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return null
+  const d = new Date(ms + DHAKA_OFFSET_MS)
+  const yyyy = d.getUTCFullYear()
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(d.getUTCDate()).padStart(2, '0')
+  const hour24 = d.getUTCHours()
+  const min = String(d.getUTCMinutes()).padStart(2, '0')
+  const ampm = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  return `${yyyy}-${mm}-${dd} ${hour12}:${min} ${ampm} (Asia/Dhaka)`
 }
 
 export type SmsParsePrompt = {
@@ -792,6 +885,8 @@ export type SmsParsePrompt = {
   loanIndexToId: Map<number, string>
   contactIndexToId: Map<number, string>
   receivableIndexToId: Map<number, string>
+  disbursementItemIndexToId: Map<number, string>
+  disbursementItemReceivableById: Map<string, string>
   recurringIndexToId: Map<number, string>
   recurringKindById: Map<string, 'expense' | 'income'>
 }
@@ -842,7 +937,7 @@ function buildIndexedCategories(
   return { entries, indexToId, labelById }
 }
 
-/** Builds the system + user prompt for Groq SMS/notification transaction extraction & categorization (F51). */
+/** Builds the system + user prompt for AI SMS/notification transaction extraction & categorization (F51). */
 export function smsParsePrompt({
   sender,
   body,
@@ -851,12 +946,15 @@ export function smsParsePrompt({
   categories,
   rules = [],
   source = 'sms',
+  receivedAt,
   accounts = [],
   currentAccountId,
   contacts = [],
   openLoans = [],
   receivables = [],
   recurringRules = [],
+  recentHistory = [],
+  confirmedExamples = [],
 }: {
   sender: string
   body: string
@@ -865,12 +963,15 @@ export function smsParsePrompt({
   categories: readonly CategoryCandidate[]
   rules?: readonly CategoryRule[]
   source?: SmsImportSourceType
+  receivedAt?: string
   accounts?: readonly SmsAccountCandidate[]
   currentAccountId?: string | null
   contacts?: readonly SmsContactCandidate[]
   openLoans?: readonly SmsOpenLoanCandidate[]
   receivables?: readonly SmsReceivableCandidate[]
   recurringRules?: readonly SmsRecurringCandidate[]
+  recentHistory?: readonly SmsRecentHistoryEntry[]
+  confirmedExamples?: readonly SmsConfirmedExample[]
 }): SmsParsePrompt {
   const expense = buildIndexedCategories(categories, 'expense')
   const income = buildIndexedCategories(categories, 'income')
@@ -887,7 +988,14 @@ export function smsParsePrompt({
     .map((a, i) => {
       const idx = i + 1
       accountIndexToId.set(idx, a.id)
-      return { id: idx, name: a.name, type: a.type, asset: a.asset }
+      const aliases = (a.aliases ?? []).map((al) => al.trim()).filter(Boolean)
+      return {
+        id: idx,
+        name: a.name,
+        type: a.type,
+        asset: a.asset,
+        ...(aliases.length > 0 ? { aliases } : {}),
+      }
     })
 
   const loanIndexToId = new Map<number, string>()
@@ -902,6 +1010,12 @@ export function smsParsePrompt({
         direction: l.direction,
         asset: l.asset,
         remaining: toTypedAmount(l.remaining, l.scale),
+        ...(l.principal && l.principal > 0n
+          ? { principal: toTypedAmount(l.principal, l.scale) }
+          : {}),
+        ...(l.openedAt ? { openedAt: l.openedAt.slice(0, 10) } : {}),
+        ...(l.dueAt ? { dueAt: l.dueAt.slice(0, 10) } : {}),
+        ...(l.isSplitBill ? { splitBill: true } : {}),
         ...(l.note ? { note: l.note } : {}),
         ...(matchedContactIds.has(l.contactId) ? { matchedInMessage: true } : {}),
       }
@@ -926,17 +1040,43 @@ export function smsParsePrompt({
   })
 
   const receivableIndexToId = new Map<number, string>()
+  const disbursementItemIndexToId = new Map<number, string>()
+  const disbursementItemReceivableById = new Map<string, string>()
+  let nextDisbursementItemIdx = 1
   const receivableEntries = receivables
-    .filter((r) => r.remaining > 0n)
+    .filter((r) => r.remaining > 0n || (r.remainingToDisburse ?? 0n) > 0n)
     .map((r, i) => {
       const idx = i + 1
       receivableIndexToId.set(idx, r.id)
+      const items = (r.disbursementItems ?? [])
+        .filter((it) => it.remaining > 0n)
+        .map((it) => {
+          const itemIdx = nextDisbursementItemIdx++
+          disbursementItemIndexToId.set(itemIdx, it.id)
+          disbursementItemReceivableById.set(it.id, r.id)
+          const recipientMatch =
+            (it.contactId !== null && matchedContactIds.has(it.contactId)) ||
+            (it.recipientName.trim().length >= 3 &&
+              redactedBody.toLowerCase().includes(it.recipientName.trim().toLowerCase()))
+          return {
+            id: itemIdx,
+            recipient: it.recipientName,
+            remaining: toTypedAmount(it.remaining, r.scale),
+            ...(it.dueAt ? { dueAt: it.dueAt.slice(0, 10) } : {}),
+            ...(it.note ? { note: it.note } : {}),
+            ...(recipientMatch ? { matchedInMessage: true } : {}),
+          }
+        })
       return {
         id: idx,
         title: r.title,
         ...(r.payerName ? { payer: r.payerName } : {}),
         asset: r.asset,
-        remaining: toTypedAmount(r.remaining, r.scale),
+        ...(r.remaining > 0n ? { remainingToReceive: toTypedAmount(r.remaining, r.scale) } : {}),
+        ...(r.remainingToDisburse && r.remainingToDisburse > 0n
+          ? { remainingToDisburse: toTypedAmount(r.remainingToDisburse, r.scale) }
+          : {}),
+        ...(items.length > 0 ? { disbursementItems: items } : {}),
         ...(r.contactId && matchedContactIds.has(r.contactId) ? { matchedInMessage: true } : {}),
       }
     })
@@ -967,36 +1107,55 @@ export function smsParsePrompt({
       times: r.hits,
     }))
 
+  const safeConfirmedExamples = confirmedExamples
+    .slice(0, MAX_PROMPT_CONFIRMED_EXAMPLES)
+    .map((ex) => {
+      const { redactedBody: redactedSnippet } = matchAndRedactContactPhones(ex.snippet, contacts)
+      return {
+        sender: ex.sender,
+        snippet: redactedSnippet.trim().replace(/\s+/g, ' ').slice(0, 140),
+        kind: ex.kind,
+        title: ex.title,
+        ...(ex.target ? { target: ex.target } : {}),
+      }
+    })
+
+  const safeRecentHistory = recentHistory.slice(0, MAX_PROMPT_RECENT_HISTORY)
+  const receivedAtDhaka = formatDhakaDateTime(receivedAt)
+
   const system = [
-    'You are Spendy, a personal finance app used in Bangladesh.',
+    'You are Spendy, an intelligent personal finance assistant used in Bangladesh.',
     'Extract structured transaction data from a single bank, card, MFS (bKash, Nagad, Rocket, Upay), or crypto-card (e.g. RedotPay) SMS or app push notification.',
     'Ignore OTPs, verification codes, promotional offers, failed/declined alerts, and balance-only inquiries by returning {"isTransactional":false}.',
     'Note: known contact phone numbers have already been replaced with "[Contact: <Name>]" in the message text.',
+    'Use ALL provided context: receivedAtDhaka (for meal timing & due dates), otherAccounts (including their aliases), openLoans (including splitBill & dueAt), contacts, receivables (for both incoming receipts and outgoing disbursements), recurringRules, recentHistory, and confirmedExamples (past user confirmations/corrections).',
     'For real transactions:',
     '- Classify kind as ONE of:',
-    '  * "transfer": ATM withdrawal, cash out to cash, add money from bank/card/wallet, recharge transit card (Rapid Pass/MRT), or transfer between the user’s own accounts (use otherAccounts to pick peerAccountId). Set transferDirection to "out" (leaving this account) or "in" (entering this account).',
-    '  * "loan_repayment": Money received from or sent to a contact who matches an open loan in openLoans (especially when "[Contact: <Name>]" or the contact’s name appears with matching direction: "lent" loan expects incoming money, "borrowed" loan expects outgoing money). Set loanId from openLoans.',
+    '  * "transfer": ATM withdrawal, cash out to cash, add money from bank/card/wallet, recharge transit card (Rapid Pass/MRT), or transfer between the user’s own accounts (use otherAccounts and their aliases to pick peerAccountId). Set transferDirection to "out" (leaving this account) or "in" (entering this account).',
+    '  * "loan_repayment": Money received from or sent to a contact who matches an open loan in openLoans (especially when "[Contact: <Name>]" or the contact’s name appears with matching direction: "lent" loan expects incoming money, "borrowed" loan expects outgoing money; also watch for splitBill paybacks). Set loanId from openLoans.',
     '  * "loan": Money sent to ("lent") or received from ("borrowed") a known contact in contacts when it looks like a personal transfer/lending with NO matching open loan. Set contactId and loanDirection ("lent" | "borrowed"). Only pick "loan" when clearly matching a known contact — unknown recipients stay "expense"/"income".',
-    '  * "receivable_receipt": Incoming money that matches an expected entry in receivables (by payer/contact/title and currency/amount). Set receivableId from receivables.',
+    '  * "receivable_receipt": Incoming money that matches an expected entry in receivables (remainingToReceive > 0, matching payer/contact/title and currency/amount). Set receivableId from receivables.',
+    '  * "disbursement": Outgoing money paying out a planned disbursement on an existing receivable in receivables (remainingToDisburse > 0, matching recipient/contact/note/amount in disbursementItems or receivable title). Set receivableId from receivables and disbursementItemId from the matching item in disbursementItems (or null if general/lump-sum).',
     '  * "expense": Merchant payment, purchase, unknown send money, mobile recharge, utility bill pay, subscription. Set categoryId from expenseCategories, and if it clearly matches an active rule in recurringRules (same kind/currency and matching bill/merchant/amount), also set recurringRuleId.',
     '  * "income": Salary, refund, cashback, interest, or incoming payment from someone not matching a loan/receivable. Set categoryId from incomeCategories, and if it matches recurringRules, also set recurringRuleId.',
-    '- Set unused link fields (transferDirection, peerAccountId, loanId, contactId, loanDirection, receivableId, recurringRuleId, categoryId) to null.',
+    '- Set unused link fields (transferDirection, peerAccountId, loanId, contactId, loanDirection, receivableId, disbursementItemId, recurringRuleId, categoryId) to null.',
     '- Extract amount as a plain positive decimal string (excluding any fee if listed separately) and fee as a plain decimal string ("0" if none).',
     '- Set currency to "BDT" or "USD" (treat USDT/USDC deductions on USD cards as "USD", defaulting to accountAsset if unclear).',
-    'Then follow these 3 steps in order in your JSON:',
-    '1. "reasoning" (1 short sentence): First identify whether this matches an own-account transfer, an open loan repayment, a new loan with a contact, an expected receivable, a recurring bill, or a regular merchant/income entry (using your knowledge of Bangladesh and global brands and the message time for meals).',
-    '2. "title" (2-4 words, natural sentence case; capitalize first word and proper nouns/acronyms; lowercase connectors like at, from, and, for, to):',
+    'Then follow these 4 steps in order in your JSON:',
+    '1. "reasoning" (1 concise sentence): Explain why this kind and any linked entity (account, loan, contact, receivable, disbursement item, recurring rule, or category) was chosen.',
+    '2. "confidence": "high" when the kind and linked entity/category are clear and unambiguous; "medium" when plausible but worth a quick glance; "low" when ambiguous or guessed.',
+    '3. "title" (2-4 words, natural sentence case; capitalize first word and proper nouns/acronyms; lowercase connectors like at, from, and, for, to):',
     '   - Preserve exact merchant spelling (e.g. "Chillox", not "Chillax"), use well-known local short names/acronyms (e.g. "BEST FRIED CHICKEN" -> "BFC", "TABAQ COFFEE" -> "Tabaq", "STAR KABAB & RESTAURANT" -> "Star Kabab"), and NEVER copy raw ALL-CAPS POS/bank text, area/city/country names, legal/POS suffixes (POS, TXN, LTD, LIMITED, PVT, RESTAURANT, COFFEE, truncated codes like "(BF"), card/account numbers, dates, times, TrxID, or balances.',
     '   - Coffee shops / cafes (e.g. Tabaq Coffee, North End, Gloria Jean\'s, any Coffee/Cafe): ALWAYS "Coffee at <Short Place>" (never "Snacks").',
-    '   - Restaurants / fast food (e.g. BFC, Chillox, Alfresco, Sultan\'s Dine, Star Kabab): "<Meal> at <Short Place>" using the exact message time: 7:00 AM-10:30 AM -> "Breakfast", 10:30 AM-12:00 PM -> "Brunch", 12:00 PM-4:30 PM -> "Lunch", 4:30 PM-7:00 PM -> "Snacks", 7:00 PM-11:30 PM -> "Dinner" (fallback "Food at <Short Place>" only if no time is in the message).',
+    '   - Restaurants / fast food (e.g. BFC, Chillox, Alfresco, Sultan\'s Dine, Star Kabab): "<Meal> at <Short Place>" using the message time (or receivedAtDhaka if no time is in the message): 7:00 AM-10:30 AM -> "Breakfast", 10:30 AM-12:00 PM -> "Brunch", 12:00 PM-4:30 PM -> "Lunch", 4:30 PM-7:00 PM -> "Snacks", 7:00 PM-11:30 PM -> "Dinner" (fallback "Food at <Short Place>" only if unclear).',
     '   - Supermarkets / grocery stores: "Groceries from <Short Store>".',
     '   - Pharmacies: "Medicine from <Short Pharmacy>".',
     '   - Retail / clothing stores: "Shopping from <Short Store>".',
     '   - Digital / recurring subscriptions: "<Service> Subscription".',
     '   - Ride-hailing: "<Service> ride".',
-    '   - Transfers, loans, bills, recharges, income: concise plain purpose (e.g. "Bank transfer", "bKash cash out", "Repayment from Rahim", "Lent to Karim", "GP recharge", "DESCO bill", "Salary", "Cashback").',
-    '3. "categoryId" / link IDs: Pick the best IDs strictly from the provided lists (categoryId only for "expense" or "income", preferring specific subcategories when clear).',
-    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer"|"loan_repayment"|"loan"|"receivable_receipt","transferDirection":"out"|"in"|null,"peerAccountId":number|null,"loanId":number|null,"contactId":number|null,"loanDirection":"lent"|"borrowed"|null,"receivableId":number|null,"recurringRuleId":number|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","reasoning":"...","title":"...","categoryId":number|null}.',
+    '   - Transfers, loans, disbursements, bills, recharges, income: concise plain purpose (e.g. "Bank transfer", "bKash cash out", "Repayment from Rahim", "Lent to Karim", "Disbursed to Nadia", "GP recharge", "DESCO bill", "Salary", "Cashback").',
+    '4. "categoryId" / link IDs: Pick the best IDs strictly from the provided lists (categoryId only for "expense" or "income", preferring specific subcategories when clear).',
+    'Reply with ONLY valid JSON: {"isTransactional":boolean,"kind":"expense"|"income"|"transfer"|"loan_repayment"|"loan"|"receivable_receipt"|"disbursement","transferDirection":"out"|"in"|null,"peerAccountId":number|null,"loanId":number|null,"contactId":number|null,"loanDirection":"lent"|"borrowed"|null,"receivableId":number|null,"disbursementItemId":number|null,"recurringRuleId":number|null,"amount":"123.45","fee":"0","currency":"BDT"|"USD","confidence":"high"|"medium"|"low","reasoning":"...","title":"...","categoryId":number|null}.',
   ].join('\n')
 
   const user = JSON.stringify({
@@ -1004,6 +1163,7 @@ export function smsParsePrompt({
     sender: sender.trim(),
     accountName: accountName.trim(),
     accountAsset,
+    ...(receivedAtDhaka ? { receivedAtDhaka } : {}),
     sms: redactedBody.trim().replace(/\s+/g, ' '),
     expenseCategories: expense.entries,
     incomeCategories: income.entries,
@@ -1013,6 +1173,8 @@ export function smsParsePrompt({
     ...(receivableEntries.length > 0 ? { receivables: receivableEntries } : {}),
     ...(recurringEntries.length > 0 ? { recurringRules: recurringEntries } : {}),
     ...(hints.length > 0 ? { pastUserPreferences: hints } : {}),
+    ...(safeConfirmedExamples.length > 0 ? { confirmedExamples: safeConfirmedExamples } : {}),
+    ...(safeRecentHistory.length > 0 ? { recentHistory: safeRecentHistory } : {}),
   })
 
   return {
@@ -1024,6 +1186,8 @@ export function smsParsePrompt({
     loanIndexToId,
     contactIndexToId,
     receivableIndexToId,
+    disbursementItemIndexToId,
+    disbursementItemReceivableById,
     recurringIndexToId,
     recurringKindById,
   }
@@ -1040,6 +1204,8 @@ export type SmsAiOutputMaps = {
   loanIndexToId?: ReadonlyMap<number, string>
   contactIndexToId?: ReadonlyMap<number, string>
   receivableIndexToId?: ReadonlyMap<number, string>
+  disbursementItemIndexToId?: ReadonlyMap<number, string>
+  disbursementItemReceivableById?: ReadonlyMap<string, string>
   recurringIndexToId?: ReadonlyMap<number, string>
   recurringKindById?: ReadonlyMap<string, 'expense' | 'income'>
 }
@@ -1141,10 +1307,24 @@ export function parseSmsAiOutput(
       ? obj.loanDirection
       : null
 
-  const receivableId =
-    kind === 'receivable_receipt'
+  let receivableId =
+    kind === 'receivable_receipt' || kind === 'disbursement'
       ? resolveIndex(obj.receivableId, extraMaps?.receivableIndexToId)
       : null
+
+  let disbursementItemId =
+    kind === 'disbursement'
+      ? resolveIndex(obj.disbursementItemId, extraMaps?.disbursementItemIndexToId)
+      : null
+
+  if (kind === 'disbursement' && disbursementItemId) {
+    const ownerReceivableId = extraMaps?.disbursementItemReceivableById?.get(disbursementItemId)
+    if (!receivableId && ownerReceivableId) {
+      receivableId = ownerReceivableId
+    } else if (receivableId && ownerReceivableId && ownerReceivableId !== receivableId) {
+      disbursementItemId = null
+    }
+  }
 
   let categoryId: string | null = null
   let recurringRuleId: string | null = null
@@ -1160,6 +1340,16 @@ export function parseSmsAiOutput(
     }
   }
 
+  const confRaw = typeof obj.confidence === 'string' ? obj.confidence.trim().toLowerCase() : ''
+  const aiConfidence: SmsAiConfidence = (SMS_AI_CONFIDENCES as readonly string[]).includes(confRaw)
+    ? (confRaw as SmsAiConfidence)
+    : 'medium'
+
+  const aiReason =
+    typeof obj.reasoning === 'string' && obj.reasoning.trim().length > 0
+      ? obj.reasoning.trim().replace(/\s+/g, ' ').slice(0, MAX_AI_REASON_LENGTH)
+      : null
+
   const title =
     typeof obj.title === 'string' && obj.title.trim().length > 0
       ? obj.title.trim().replace(/\s+/g, ' ').slice(0, MAX_SMS_TITLE_LENGTH)
@@ -1174,11 +1364,14 @@ export function parseSmsAiOutput(
     asset,
     title,
     categoryId,
+    aiConfidence,
+    aiReason,
     ...(peerAccountId ? { peerAccountId } : {}),
     ...(loanId ? { loanId } : {}),
     ...(contactId ? { contactId } : {}),
     ...(loanDirection ? { loanDirection } : {}),
     ...(receivableId ? { receivableId } : {}),
+    ...(disbursementItemId ? { disbursementItemId } : {}),
     ...(recurringRuleId ? { recurringRuleId } : {}),
   }
 }

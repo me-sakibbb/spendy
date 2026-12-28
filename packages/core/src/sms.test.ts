@@ -288,6 +288,8 @@ describe('smsParsePrompt & parseSmsAiOutput', () => {
       asset: 'BDT',
       title: 'Agora Groceries',
       categoryId: 'cat-groceries',
+      aiConfidence: 'medium',
+      aiReason: null,
     })
   })
 
@@ -526,6 +528,8 @@ describe('App notification helpers & RedotPay parsing', () => {
       asset: 'USD',
       title: 'OpenAI',
       categoryId: null,
+      aiConfidence: 'medium',
+      aiReason: null,
     })
   })
 
@@ -983,7 +987,154 @@ describe('rich SMS prompt context and AI output parsing', () => {
       amount: 1_250n,
       fee: 0n,
       asset: 'USD',
+      aiConfidence: 'medium',
+      aiReason: null,
     })
+  })
+
+  it('supports disbursement linking, rich context, confidence/reasoning, and phone redaction in examples', () => {
+    const prompt = smsParsePrompt({
+      sender: 'bKash',
+      body: 'Send Money Tk 2,500.00 to 01712345678 successful.',
+      accountName: 'bKash',
+      accountAsset: 'BDT',
+      categories: SAMPLE_CATEGORIES,
+      receivedAt: '2026-12-28T07:30:00.000Z',
+      accounts: [
+        { id: 'acc-1', name: 'bKash', type: 'mobile_wallet', asset: 'BDT', aliases: ['bKash'] },
+        {
+          id: 'acc-2',
+          name: 'City Bank',
+          type: 'bank',
+          asset: 'BDT',
+          aliases: ['CityBank', 'Citytouch'],
+        },
+      ],
+      currentAccountId: 'acc-1',
+      contacts: [
+        { id: 'c-1', name: 'Nadia Rahman', phone: '01712345678' },
+        { id: 'c-2', name: 'Karim Ahmed', phone: '01812345678' },
+      ],
+      openLoans: [
+        {
+          id: 'l-1',
+          contactId: 'c-2',
+          contactName: 'Karim Ahmed',
+          direction: 'lent',
+          asset: 'BDT',
+          remaining: 100_000n,
+          principal: 200_000n,
+          scale: 2,
+          openedAt: '2026-12-01T10:00:00Z',
+          dueAt: '2026-12-30T10:00:00Z',
+          isSplitBill: true,
+          note: 'Dinner split',
+        },
+      ],
+      receivables: [
+        {
+          id: 'r-1',
+          title: 'Team event budget',
+          payerName: 'Office',
+          contactId: null,
+          asset: 'BDT',
+          remaining: 0n,
+          remainingToDisburse: 500_000n,
+          scale: 2,
+          disbursementItems: [
+            {
+              id: 'di-1',
+              recipientName: 'Nadia Rahman',
+              contactId: 'c-1',
+              remaining: 250_000n,
+              dueAt: '2026-12-29T00:00:00Z',
+              note: 'Catering',
+            },
+          ],
+        },
+      ],
+      confirmedExamples: [
+        {
+          sender: 'bKash',
+          snippet: 'Send Money Tk 2500 to 01712345678',
+          kind: 'disbursement',
+          title: 'Disbursed to Nadia',
+          target: 'Team event budget > Nadia Rahman',
+        },
+      ],
+      recentHistory: [
+        {
+          date: '2026-12-27',
+          kind: 'expense',
+          accountName: 'bKash',
+          amount: '500.00',
+          asset: 'BDT',
+          note: 'Lunch at BFC',
+          target: 'Food & Dining',
+        },
+      ],
+    })
+
+    const userPayload = JSON.parse(prompt.user) as Record<string, unknown>
+    expect(userPayload.receivedAtDhaka).toBe('2026-12-28 1:30 PM (Asia/Dhaka)')
+    expect(JSON.stringify(userPayload.confirmedExamples)).not.toContain('01712345678')
+    expect(JSON.stringify(userPayload.confirmedExamples)).toContain('[Contact: Nadia Rahman]')
+    expect(userPayload.otherAccounts).toEqual([
+      { id: 1, name: 'City Bank', type: 'bank', asset: 'BDT', aliases: ['CityBank', 'Citytouch'] },
+    ])
+    expect(userPayload.openLoans).toMatchObject([
+      { id: 1, contact: 'Karim Ahmed', splitBill: true, dueAt: '2026-12-30' },
+    ])
+
+    const extraMaps = {
+      receivableIndexToId: prompt.receivableIndexToId,
+      disbursementItemIndexToId: prompt.disbursementItemIndexToId,
+      disbursementItemReceivableById: prompt.disbursementItemReceivableById,
+    }
+
+    const parsed = parseSmsAiOutput(
+      JSON.stringify({
+        isTransactional: true,
+        kind: 'disbursement',
+        receivableId: null,
+        disbursementItemId: 1,
+        amount: '2500',
+        fee: '5',
+        currency: 'BDT',
+        confidence: 'high',
+        reasoning: 'Matches Nadia Rahman disbursement item on Team event budget.',
+        title: 'Disbursed to Nadia',
+        categoryId: null,
+      }),
+      prompt.expenseIndexToId,
+      prompt.incomeIndexToId,
+      'BDT',
+      extraMaps,
+    )
+
+    expect(parsed).toMatchObject({
+      isTransactional: true,
+      kind: 'disbursement',
+      receivableId: 'r-1',
+      disbursementItemId: 'di-1',
+      amount: 250_000n,
+      fee: 500n,
+      aiConfidence: 'high',
+      aiReason: 'Matches Nadia Rahman disbursement item on Team event budget.',
+    })
+  })
+
+  it('matches unambiguous first-name contact tokens without matching ambiguous names', () => {
+    const contacts = [
+      { id: 'c-1', name: 'Nadia Rahman', phone: null },
+      { id: 'c-2', name: 'Rahim Uddin', phone: null },
+      { id: 'c-3', name: 'Rahim Khan', phone: null },
+    ]
+    const uniqueRes = matchAndRedactContactPhones('Sent Tk 500 to Nadia for lunch', contacts)
+    expect(uniqueRes.matchedContacts.map((c) => c.id)).toEqual(['c-1'])
+
+    const ambiguousRes = matchAndRedactContactPhones('Sent Tk 500 to Rahim for lunch', contacts)
+    expect(ambiguousRes.matchedContacts).toEqual([])
   })
 })
 

@@ -18,6 +18,7 @@ import {
   type RecurringFreq,
   type RecurringIntervalUnit,
   type RecurringMode,
+  type SmsAiConfidence,
   type SmsImportKind,
   type SmsImportSourceType,
   type SmsImportStatus,
@@ -1316,7 +1317,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const { data, error } = await supabase
         .from('sms_imports')
         .select(
-          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
+          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, disbursement_item_id, recurring_rule_id, ai_confidence, ai_reason, parse_method, transaction_id, updated_at',
         )
         .eq('status', 'pending')
         .is('deleted_at', null)
@@ -1354,7 +1355,10 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         contactId: row.contact_id,
         loanDirection: (row.loan_direction as LoanDirection | null) ?? null,
         receivableId: row.receivable_id,
+        disbursementItemId: row.disbursement_item_id,
         recurringRuleId: row.recurring_rule_id,
+        aiConfidence: (row.ai_confidence as SmsAiConfidence | null) ?? null,
+        aiReason: row.ai_reason,
         parseMethod: row.parse_method as SmsParseMethod,
         transactionId: row.transaction_id,
         updatedAt: row.updated_at,
@@ -1365,7 +1369,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       const { data, error } = await supabase
         .from('sms_imports')
         .select(
-          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, recurring_rule_id, parse_method, transaction_id, updated_at',
+          'id, source_type, sender_id, notification_app_id, connector_id, connector_meta, sender_address, sms_hash, android_sms_id, received_at, raw_body, status, kind, transfer_direction, account_id, peer_account_id, asset, amount::text, fee::text, title, category_id, loan_id, contact_id, loan_direction, receivable_id, disbursement_item_id, recurring_rule_id, ai_confidence, ai_reason, parse_method, transaction_id, updated_at',
         )
         .eq('account_id', accountId)
         .gte('received_at', sinceIso)
@@ -1404,7 +1408,10 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         contactId: row.contact_id,
         loanDirection: (row.loan_direction as LoanDirection | null) ?? null,
         receivableId: row.receivable_id,
+        disbursementItemId: row.disbursement_item_id,
         recurringRuleId: row.recurring_rule_id,
+        aiConfidence: (row.ai_confidence as SmsAiConfidence | null) ?? null,
+        aiReason: row.ai_reason,
         parseMethod: row.parse_method as SmsParseMethod,
         transactionId: row.transaction_id,
         updatedAt: row.updated_at,
@@ -1456,7 +1463,10 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         contact_id: d.contactId,
         loan_direction: d.loanDirection,
         receivable_id: d.receivableId,
+        disbursement_item_id: d.disbursementItemId ?? null,
         recurring_rule_id: d.recurringRuleId,
+        ai_confidence: d.aiConfidence ?? null,
+        ai_reason: d.aiReason ?? null,
         parse_method: d.parseMethod,
         updated_at: d.updatedAt,
       }))
@@ -1490,7 +1500,10 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
           contact_id: update.contactId,
           loan_direction: update.loanDirection,
           receivable_id: update.receivableId,
+          disbursement_item_id: update.disbursementItemId ?? null,
           recurring_rule_id: update.recurringRuleId,
+          ai_confidence: update.aiConfidence ?? null,
+          ai_reason: update.aiReason ?? null,
           parse_method: update.parseMethod,
           updated_at: updatedAt,
         })
@@ -1498,11 +1511,29 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       if (error) throw error
     },
 
-    async markSmsImportConfirmed(id, transactionId, updatedAt) {
-      const { error } = await supabase
-        .from('sms_imports')
-        .update({ status: 'confirmed', transaction_id: transactionId, updated_at: updatedAt })
-        .eq('id', id)
+    async markSmsImportConfirmed(id, transactionId, updatedAt, confirmed) {
+      const patch = confirmed
+        ? {
+            status: 'confirmed',
+            transaction_id: transactionId,
+            kind: confirmed.kind,
+            transfer_direction: confirmed.transferDirection,
+            account_id: confirmed.accountId,
+            peer_account_id: confirmed.peerAccountId,
+            amount: Number(confirmed.amount),
+            fee: Number(confirmed.fee),
+            title: confirmed.title,
+            category_id: confirmed.categoryId,
+            loan_id: confirmed.loanId,
+            contact_id: confirmed.contactId,
+            loan_direction: confirmed.loanDirection,
+            receivable_id: confirmed.receivableId,
+            disbursement_item_id: confirmed.disbursementItemId,
+            recurring_rule_id: confirmed.recurringRuleId,
+            updated_at: updatedAt,
+          }
+        : { status: 'confirmed', transaction_id: transactionId, updated_at: updatedAt }
+      const { error } = await supabase.from('sms_imports').update(patch).eq('id', id)
       if (error) throw error
     },
 
