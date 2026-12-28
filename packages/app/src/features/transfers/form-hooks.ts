@@ -176,12 +176,14 @@ export function useTransferEditor(
     fromSel.isValid && toSel.isValid && effectiveFromAsset === effectiveToAsset && fromFx.isForeign,
   )
 
-  // Prefill from a pending SMS / app-notification / connector import (once per import id).
+  // Prefill from a pending SMS / app-notification / connector import (re-runs if re-analyzed).
   const smsPrefillAppliedRef = useRef<string | null>(null)
   useEffect(() => {
     const sms = options?.smsImport
-    if (existing || !sms || smsPrefillAppliedRef.current === sms.id || !accounts.data) return
-    smsPrefillAppliedRef.current = sms.id
+    if (existing || !sms || !accounts.data) return
+    const key = `${sms.id}:${sms.updatedAt}`
+    if (smsPrefillAppliedRef.current === key) return
+    smsPrefillAppliedRef.current = key
     initializedRef.current = true
 
     const isIn = sms.transferDirection === 'in'
@@ -314,7 +316,23 @@ export function useTransferEditor(
     mutationFn: async (draft: TransferDraft) => {
       const applied = await ledger.saveTransfer(draft)
       if (applied && options?.smsImport) {
-        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.groupId, draft.updatedAt)
+        const isIn = options.smsImport.transferDirection === 'in'
+        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.groupId, draft.updatedAt, {
+          kind: 'transfer',
+          transferDirection: options.smsImport.transferDirection ?? 'out',
+          accountId: isIn ? draft.toAccountId : draft.fromAccountId,
+          peerAccountId: isIn ? draft.fromAccountId : draft.toAccountId,
+          amount: draft.amount,
+          fee: draft.fee,
+          title: draft.note || 'Transfer',
+          categoryId: null,
+          loanId: null,
+          contactId: null,
+          loanDirection: null,
+          receivableId: null,
+          disbursementItemId: null,
+          recurringRuleId: null,
+        })
       }
       return applied
     },

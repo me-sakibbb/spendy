@@ -428,15 +428,52 @@ export function useTransactionEditor(
     form.setValue('categoryId', preset.id)
   }, [existing, options?.categoryId, categories.data, form])
 
-  // Prefill from a pending SMS / app-notification / connector import (once per import id).
+  // Prefill from a pending SMS / app-notification / connector import (re-runs if re-analyzed).
   const smsPrefillAppliedRef = useRef<string | null>(null)
   useEffect(() => {
     const sms = options?.smsImport
-    if (existing || !sms || smsPrefillAppliedRef.current === sms.id || !accounts.data) return
-    smsPrefillAppliedRef.current = sms.id
+    if (existing || !sms || !accounts.data) return
+    if (sms.kind === 'loan_repayment' && !loansQuery.data) return
+    const key = `${sms.id}:${sms.updatedAt}`
+    if (smsPrefillAppliedRef.current === key) return
+    smsPrefillAppliedRef.current = key
 
-    const nextKind: EntryKind = sms.kind === 'income' ? 'income' : 'expense'
+    let nextKind: EntryKind = 'expense'
+    let nextSubType: EntrySubType = 'regular'
+    if (sms.kind === 'income') {
+      nextKind = 'income'
+    } else if (sms.kind === 'loan') {
+      if (sms.loanDirection === 'borrowed') {
+        nextKind = 'income'
+        nextSubType = 'borrow'
+      } else {
+        nextKind = 'expense'
+        nextSubType = 'lend'
+      }
+      setSelectedContactId(sms.contactId ?? '')
+    } else if (sms.kind === 'loan_repayment') {
+      const targetLoan = sms.loanId ? loansQuery.data?.byId.get(sms.loanId) : undefined
+      if (targetLoan?.direction === 'borrowed') {
+        nextKind = 'expense'
+        nextSubType = 'repay_loan'
+      } else {
+        nextKind = 'income'
+        nextSubType = 'loan_repaid'
+      }
+      setSelectedLoanId(sms.loanId ?? '')
+    } else if (sms.kind === 'disbursement') {
+      nextKind = 'expense'
+      nextSubType = 'disburse'
+      setSelectedReceivableId(sms.receivableId ?? '')
+      setSelectedDisbursementItemId(sms.disbursementItemId ?? '')
+    } else if (sms.kind === 'receivable_receipt') {
+      nextKind = 'income'
+      nextSubType = 'receivable_receipt'
+      setSelectedReceivableId(sms.receivableId ?? '')
+    }
+
     form.setValue('kind', nextKind)
+    setSubType(nextSubType)
 
     const acct = sms.accountId ? accounts.data.find((a) => a.id === sms.accountId) : undefined
     const resolvedAsset = sms.asset ?? acct?.asset ?? 'BDT'
@@ -456,11 +493,11 @@ export function useTransactionEditor(
     form.setValue('fee', sms.fee > 0n ? toTypedAmount(sms.fee, scale) : '0')
     form.setValue('note', sms.title ?? sms.senderAddress)
     form.setValue('occurredAt', new Date(sms.receivedAt))
-    if (sms.categoryId) {
+    if (nextSubType === 'regular' && sms.categoryId) {
       setCategoryMode('manual')
       form.setValue('categoryId', sms.categoryId)
     }
-  }, [existing, options?.smsImport, accounts.data, form])
+  }, [existing, options?.smsImport, accounts.data, loansQuery.data, form])
 
   const category = categories.data?.byId.get(categoryId)
   // Subcategories stay collapsed (F14) except under the picked category's parent.
@@ -626,7 +663,22 @@ export function useTransactionEditor(
       const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
       await createRecurringRuleIfEnabled(applied, resolvedCategoryId)
       if (applied && options?.smsImport) {
-        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.id, draft.updatedAt)
+        await ledger.markSmsImportConfirmed(options.smsImport.id, draft.id, draft.updatedAt, {
+          kind: draft.kind,
+          transferDirection: null,
+          accountId: draft.accountId,
+          peerAccountId: null,
+          amount: draft.amount,
+          fee: draft.fee ?? 0n,
+          title: draft.note,
+          categoryId: resolvedCategoryId,
+          loanId: null,
+          contactId: null,
+          loanDirection: null,
+          receivableId: null,
+          disbursementItemId: null,
+          recurringRuleId: null,
+        })
       }
       if (applied && learn) {
         await ledger
@@ -667,6 +719,7 @@ export function useTransactionEditor(
   const saveSpecial = useMutation({
     mutationFn: async (input: SpecialSubmitInput) => {
       const updatedAt = new Date().toISOString()
+      const txSource = options?.smsImport ? 'sms' : 'manual'
 
       if (input.subType === 'lend' || input.subType === 'borrow') {
         const contact = liveContacts.find((c) => c.id === selectedContactId)
@@ -677,8 +730,10 @@ export function useTransactionEditor(
         const direction = input.subType === 'lend' ? 'lent' : 'borrowed'
         const defaultNote =
           direction === 'lent' ? `Lent to ${contact.name}` : `Borrowed from ${contact.name}`
+        const finalNote = input.note || defaultNote
+        const loanId = uuidv7(randomBytes(10))
         await ledger.saveLoan({
-          id: uuidv7(randomBytes(10)),
+          id: loanId,
           txId: uuidv7(randomBytes(10)),
           contactId: contact.id,
           direction,
@@ -689,11 +744,29 @@ export function useTransactionEditor(
           feeId: direction === 'lent' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
           openedAt: input.occurredAt,
           dueAt: loanDueAt ? loanDueAt.toISOString() : null,
-          note: input.note || defaultNote,
+          note: finalNote,
           rateToBase: input.rateToBase,
-          source: 'manual',
+          source: txSource,
           updatedAt,
         })
+        if (options?.smsImport) {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, loanId, updatedAt, {
+            kind: 'loan',
+            transferDirection: null,
+            accountId: input.accountId,
+            peerAccountId: null,
+            amount: input.amount,
+            fee: direction === 'lent' ? input.fee : 0n,
+            title: finalNote,
+            categoryId: null,
+            loanId: null,
+            contactId: contact.id,
+            loanDirection: direction,
+            receivableId: null,
+            disbursementItemId: null,
+            recurringRuleId: null,
+          })
+        }
         return { kind: 'loan' as const }
       }
 
@@ -704,8 +777,10 @@ export function useTransactionEditor(
           input.subType === 'repay_loan'
             ? `Repaid ${loan.contactName}`
             : `Repayment from ${loan.contactName}`
+        const finalNote = input.note || defaultNote
+        const repId = uuidv7(randomBytes(10))
         await ledger.saveRepayment({
-          id: uuidv7(randomBytes(10)),
+          id: repId,
           loanId: loan.id,
           accountId: input.accountId,
           amount: input.amount,
@@ -713,13 +788,31 @@ export function useTransactionEditor(
           feeId:
             input.subType === 'repay_loan' && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
           occurredAt: input.occurredAt,
-          note: input.note || defaultNote,
+          note: finalNote,
           rateToBase: input.rateToBase,
-          source: 'manual',
+          source: txSource,
           updatedAt,
           closeLoan: input.closeLoan,
           writeOffId: input.closeLoan ? uuidv7(randomBytes(10)) : undefined,
         })
+        if (options?.smsImport) {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, repId, updatedAt, {
+            kind: 'loan_repayment',
+            transferDirection: null,
+            accountId: input.accountId,
+            peerAccountId: null,
+            amount: input.amount,
+            fee: input.subType === 'repay_loan' ? input.fee : 0n,
+            title: finalNote,
+            categoryId: null,
+            loanId: loan.id,
+            contactId: null,
+            loanDirection: null,
+            receivableId: null,
+            disbursementItemId: null,
+            recurringRuleId: null,
+          })
+        }
         return { kind: 'repay' as const, loan }
       }
 
@@ -732,8 +825,10 @@ export function useTransactionEditor(
         const defaultNote = item
           ? `Disbursed to ${item.recipientName} · ${rec.title}`
           : `Disbursed · ${rec.title}`
+        const finalNote = input.note || defaultNote
+        const txId = uuidv7(randomBytes(10))
         await ledger.recordDisbursement({
-          id: uuidv7(randomBytes(10)),
+          id: txId,
           receivableId: rec.id,
           disbursementItemId: selectedDisbursementItemId || null,
           accountId: input.accountId,
@@ -741,10 +836,28 @@ export function useTransactionEditor(
           fee: input.fee,
           feeId: uuidv7(randomBytes(10)),
           occurredAt: input.occurredAt,
-          note: input.note || defaultNote,
+          note: finalNote,
           rateToBase: input.rateToBase,
           updatedAt,
         })
+        if (options?.smsImport) {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, txId, updatedAt, {
+            kind: 'disbursement',
+            transferDirection: null,
+            accountId: input.accountId,
+            peerAccountId: null,
+            amount: input.amount,
+            fee: input.fee,
+            title: finalNote,
+            categoryId: null,
+            loanId: null,
+            contactId: null,
+            loanDirection: null,
+            receivableId: rec.id,
+            disbursementItemId: selectedDisbursementItemId || null,
+            recurringRuleId: null,
+          })
+        }
         return { kind: 'receivable' as const }
       }
 
@@ -757,24 +870,47 @@ export function useTransactionEditor(
         alreadyReceived: rec.receivedGross,
         alreadyHeld: rec.heldTotal,
       })
+      const finalNote = input.note || `Received · ${rec.title}`
+      const groupId = uuidv7(randomBytes(10))
       await ledger.recordReceivableReceipt({
         receivableId: rec.id,
-        groupId: uuidv7(randomBytes(10)),
+        groupId,
         incomeTxId: uuidv7(randomBytes(10)),
         holdTxId: uuidv7(randomBytes(10)),
         accountId: input.accountId,
         incomeAmount: incomePart,
         holdAmount: holdPart,
         occurredAt: input.occurredAt,
-        note: input.note || `Received · ${rec.title}`,
+        note: finalNote,
         rateToBase: input.rateToBase,
         updatedAt,
       })
+      if (options?.smsImport) {
+        await ledger.markSmsImportConfirmed(options.smsImport.id, groupId, updatedAt, {
+          kind: 'receivable_receipt',
+          transferDirection: null,
+          accountId: input.accountId,
+          peerAccountId: null,
+          amount: input.amount,
+          fee: 0n,
+          title: finalNote,
+          categoryId: null,
+          loanId: null,
+          contactId: null,
+          loanDirection: null,
+          receivableId: rec.id,
+          disbursementItemId: null,
+          recurringRuleId: null,
+        })
+      }
       return { kind: 'receivable' as const }
     },
     onSuccess: async (res, input) => {
       await Promise.all([
         invalidate(),
+        options?.smsImport
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.smsImportsPending(userId) })
+          : Promise.resolve(),
         res.kind === 'loan' || res.kind === 'repay'
           ? Promise.all([
               queryClient.invalidateQueries({ queryKey: queryKeys.loans(userId) }),
@@ -802,12 +938,12 @@ export function useTransactionEditor(
                 shortfallLabel,
                 occurredAt: input.occurredAt,
                 note: input.note || null,
-                source: 'manual',
+                source: options?.smsImport ? 'sms' : 'manual',
               }),
           })
         }
       }
-      router.back(ROUTES.home)
+      router.back(options?.smsImport ? ROUTES.activity : ROUTES.home)
     },
     onError: (err) => {
       console.error('[TransactionForm] special save failed:', err)
@@ -974,7 +1110,7 @@ export function useTransactionEditor(
         form.setValue('categoryId', '')
       }
     },
-    canSwitchSubType: !existing && !options?.smsImport,
+    canSwitchSubType: !existing,
     isRegular,
     subType,
     setSubType: (next: EntrySubType) => {

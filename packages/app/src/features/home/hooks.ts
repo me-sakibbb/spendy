@@ -855,7 +855,7 @@ export function useHomeScreen() {
     recent: { ...recent, rows: recentRows },
 
     pendingSms,
-    reviewPendingSms: (item: SmsImport) => pendingSms.openReview(item),
+    reviewPendingSms: (item: SmsImport) => router.push(ROUTES.addFromSmsImport(item.id)),
 
     refreshing,
     refresh: () => {
