@@ -5,6 +5,7 @@ import { View } from 'react-native'
 import { AppTopBar } from '../../components/app-top-bar'
 import { TransactionDetailsSheet } from '../activity/details-sheet'
 import { ConfirmBillSheet } from '../recurring'
+import { PendingSmsSection } from '../sms'
 import { HomeBalances } from './balances'
 import { SectionHeader, Tile } from './components'
 import { SafeToSpendHero } from './hero'
@@ -52,6 +53,25 @@ export function HomeScreen() {
       />
 
       <RecentActivity
+        hasPending={home.pendingSms.items.length > 0}
+        pending={
+          <PendingSmsSection
+            embedded
+            hideAmounts={home.hidden}
+            items={home.pendingSms.items}
+            accountsById={home.pendingSms.accountsById}
+            categoriesById={home.pendingSms.categoriesById}
+            loansById={home.pendingSms.loansById}
+            contactsById={home.pendingSms.contactsById}
+            receivablesById={home.pendingSms.receivablesById}
+            recurringById={home.pendingSms.recurringById}
+            isScanning={home.pendingSms.isScanning}
+            onScan={home.pendingSms.scanNow}
+            onReview={home.reviewPendingSms}
+            onQuickConfirm={home.pendingSms.quickConfirm}
+            onDismiss={home.pendingSms.dismiss}
+          />
+        }
         rows={home.recent.rows}
         isPending={home.recent.isPending}
         isError={home.recent.isError}

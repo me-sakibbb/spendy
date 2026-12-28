@@ -44,6 +44,8 @@ export function PendingSmsSection({
   receivablesById,
   recurringById,
   isScanning,
+  embedded = false,
+  hideAmounts = false,
   onScan,
   onReview,
   onQuickConfirm,
@@ -57,6 +59,8 @@ export function PendingSmsSection({
   receivablesById?: Map<string, ReceivableView>
   recurringById?: Map<string, RecurringRuleItem>
   isScanning: boolean
+  embedded?: boolean
+  hideAmounts?: boolean
   onScan: () => void
   onReview: (item: SmsImport) => void
   onQuickConfirm: (item: SmsImport) => void
@@ -65,17 +69,39 @@ export function PendingSmsSection({
   if (items.length === 0) return null
 
   return (
-    <View className="gap-1">
-      <SectionHeader
-        title={`Pending transactions (${items.length})`}
-        actionLabel={isScanning ? 'Scanning…' : 'Scan'}
-        onAction={onScan}
-      />
+    <View className={cn('gap-1', embedded && 'mb-1.5')}>
+      {embedded ? (
+        <View className="flex-row items-center justify-between py-1">
+          <Text className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+            Pending ({items.length})
+          </Text>
+          <Pressable
+            onPress={onScan}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={isScanning ? 'Scanning' : 'Scan for pending transactions'}
+          >
+            <Text className="text-link text-xs font-medium">
+              {isScanning ? 'Scanning…' : 'Scan'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <SectionHeader
+          title={`Pending transactions (${items.length})`}
+          actionLabel={isScanning ? 'Scanning…' : 'Scan'}
+          onAction={onScan}
+        />
+      )}
       <View className="gap-2.5">
         {items.map((item) => {
           const asset: FiatCurrency = item.asset === 'USD' ? 'USD' : 'BDT'
           const scale = FIAT_CURRENCIES[asset].scale
-          const amountLabel = item.amount !== null ? formatMoney(item.amount, asset, scale) : '—'
+          const amountLabel = hideAmounts
+            ? '৳ ••••'
+            : item.amount !== null
+              ? formatMoney(item.amount, asset, scale)
+              : '—'
           const account = item.accountId ? accountsById.get(item.accountId) : undefined
           const peerAccount = item.peerAccountId ? accountsById.get(item.peerAccountId) : undefined
           const category = item.categoryId ? categoriesById.get(item.categoryId) : undefined

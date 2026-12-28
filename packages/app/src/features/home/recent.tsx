@@ -1,4 +1,5 @@
 import { Skeleton, Text } from '@spendy/ui'
+import type { ReactNode } from 'react'
 import { View } from 'react-native'
 
 import { RetryBlock } from '../accounts/components'
@@ -8,6 +9,8 @@ import { SectionHeader } from './components'
 
 /** This month's latest transactions; a tap opens the details sheet (F9). */
 export function RecentActivity({
+  pending,
+  hasPending = false,
   rows,
   isPending,
   isError,
@@ -16,6 +19,8 @@ export function RecentActivity({
   onOpen,
   onSeeAll,
 }: {
+  pending?: ReactNode
+  hasPending?: boolean
   rows: ActivityRowItem[]
   isPending: boolean
   isError: boolean
@@ -27,6 +32,7 @@ export function RecentActivity({
   return (
     <View className="gap-1">
       <SectionHeader title="Recent activity" actionLabel="See all" onAction={onSeeAll} />
+      {pending}
       {isPending ? (
         <View className="gap-2.5">
           {[0, 1, 2].map((i) => (
@@ -36,9 +42,11 @@ export function RecentActivity({
       ) : isError ? (
         <RetryBlock message="Couldn't load recent transactions." onRetry={onRetry} />
       ) : rows.length === 0 ? (
-        <View className="bg-card border-border rounded-lg border px-4 py-6">
-          <Text className="text-muted-foreground text-center">{emptyLabel}</Text>
-        </View>
+        hasPending ? null : (
+          <View className="bg-card border-border rounded-lg border px-4 py-6">
+            <Text className="text-muted-foreground text-center">{emptyLabel}</Text>
+          </View>
+        )
       ) : (
         <View className="gap-2.5">
           {rows.map((row) => (

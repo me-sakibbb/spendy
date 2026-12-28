@@ -1719,6 +1719,8 @@ export function usePendingSmsController() {
     isConfirming: confirmSms.isPending,
     isDismissing: dismissSms.isPending,
     scanNow: () => void smsScanner.scanNow(),
+    scanBackground: () => smsScanner.scanBackground(),
+    refetch: () => pendingSms.refetch(),
     openReview: (item: SmsImport) => setReviewingSms(item),
     closeReview: () => setReviewingSms(null),
     quickConfirm: (item: SmsImport) => {

@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 
+import type { SmsImport } from '../../data/ledger'
 import { queryKeys } from '../../lib/query-keys'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
@@ -42,7 +43,7 @@ import { useCategories } from '../categories/hooks'
 import { useLoans } from '../loans/hooks'
 import { useReceivables } from '../receivables/hooks'
 import { useConfirmBillSheet, useRecurringRules, type RecurringRuleItem } from '../recurring'
-import { usePendingSmsImports, useSmsScanner } from '../sms'
+import { usePendingSmsController } from '../sms'
 import { useToday } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
 import { useMonthSummaryTile } from '../reports/hooks'
@@ -805,8 +806,7 @@ export function useHomeScreen() {
   }, [netWorth.data, hidden])
 
   // Keep background SMS/notification scanning active on app open / foreground / pull-to-refresh.
-  const smsScanner = useSmsScanner()
-  const pendingSms = usePendingSmsImports()
+  const pendingSms = usePendingSmsController()
 
   return {
     greeting: name ? `Hi, ${name}` : 'Spendy',
@@ -854,6 +854,9 @@ export function useHomeScreen() {
 
     recent: { ...recent, rows: recentRows },
 
+    pendingSms,
+    reviewPendingSms: (item: SmsImport) => router.push(ROUTES.addFromSmsImport(item.id)),
+
     refreshing,
     refresh: () => {
       setRefreshing(true)
@@ -868,7 +871,7 @@ export function useHomeScreen() {
         transferPairs.refetch(),
         monthSummary.refetch(),
         pendingSms.refetch(),
-        smsScanner.scanBackground(),
+        pendingSms.scanBackground(),
       ]).then(() => {
         setRefreshing(false)
         haptics.success()

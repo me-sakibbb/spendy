@@ -91,7 +91,7 @@ export function LoanCard({
   const isSettled = loan.status === 'settled'
   const isPartial = loan.status === 'partial'
   const pct = Math.round(loan.progress * 100)
-  const subtitle = loan.note || loan.openedLabel
+  const subtitle = loan.note ? `${loan.openedLabel} · ${loan.note}` : loan.openedLabel
   const hasBadges = Boolean((loan.dueLabel && !isSettled) || isSettled || loan.overpaidLabel)
 
   return (
