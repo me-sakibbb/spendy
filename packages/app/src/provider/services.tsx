@@ -85,6 +85,11 @@ export type NfcScanResult = {
   blocksHex: string[]
 }
 
+/** Payload emitted when Android launches or resumes Spendy from a FeliCa card tap. */
+export type NfcTapPayload =
+  | { id: string; idmHex: string; blocksHex: string[]; scannedAtMs: number; error?: undefined }
+  | { id: string; error: string; scannedAtMs: number; idmHex?: undefined; blocksHex?: undefined }
+
 /** Android NFC card reader bridge for transit connectors (F56). Absent on web. */
 export type NfcReader = {
   isAvailable: boolean
@@ -94,6 +99,8 @@ export type NfcReader = {
   scanRapidPassCard: (timeoutMs?: number) => Promise<NfcScanResult>
   cancelScan: () => void
   hashEntry: (input: string) => Promise<string>
+  consumePendingTap?: () => NfcTapPayload | null
+  subscribeCardTaps?: (listener: (payload: NfcTapPayload) => void) => () => void
 }
 
 /** Privacy-safe product analytics (PostHog). Never pass amounts, balances, or transaction notes. */

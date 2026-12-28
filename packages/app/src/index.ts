@@ -18,7 +18,7 @@ export {
   RecurringDetailScreen,
 } from './features/recurring'
 export { GetStartedScreen, OnboardingScreen } from './features/onboarding'
-export { ConnectorsScreen } from './features/connectors'
+export { ConnectorsScreen, NfcTapHost } from './features/connectors'
 export { CategoryAccountsScreen, SettingsScreen } from './features/settings'
 export { SmsSettingsScreen } from './features/sms'
 export { EditTransactionScreen } from './features/transactions'

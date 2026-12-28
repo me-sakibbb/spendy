@@ -28,16 +28,10 @@ import { ROUTES } from '../../lib/routes'
 import { useZodForm } from '../../lib/use-zod-form'
 import { useServices } from '../../provider/services'
 import { useAccounts, type Account } from '../accounts/hooks'
-import { errorMessage } from '../auth/errors'
 import { useToast } from '../toast/toast'
 import { AccountChips } from '../transactions/components'
-import {
-  useConnectors,
-  useDeleteConnector,
-  useSyncRapidPassNfc,
-  useToggleConnector,
-  useUpsertConnector,
-} from './hooks'
+import { useConnectors, useDeleteConnector, useToggleConnector, useUpsertConnector } from './hooks'
+import { useNfcTap } from './nfc-tap-context'
 
 function formatRelativeSync(iso: string | null): string {
   if (!iso) return 'Not synced yet'
@@ -68,24 +62,20 @@ export function ConnectorsScreen() {
   const upsertConnector = useUpsertConnector()
   const toggleConnector = useToggleConnector()
   const deleteConnector = useDeleteConnector()
-  const syncNfc = useSyncRapidPassNfc()
+  const { openManualScan } = useNfcTap()
   const toast = useToast()
 
   const isAndroid = Platform.OS === 'android' || Boolean(nfcReader?.isAvailable)
 
   const [nfcSupported, setNfcSupported] = useState(false)
-  const [nfcEnabled, setNfcEnabled] = useState(true)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [editing, setEditing] = useState<Connector | undefined>(undefined)
-  const [scanningConnector, setScanningConnector] = useState<Connector | null>(null)
-  const [scanError, setScanError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Connector | null>(null)
 
   useEffect(() => {
     if (!nfcReader?.isAvailable) return
     void nfcReader.isSupported().then(setNfcSupported)
-    void nfcReader.isEnabled().then(setNfcEnabled)
   }, [nfcReader])
 
   const bdtAccounts = useMemo(
@@ -148,44 +138,6 @@ export function ConnectorsScreen() {
     setSetupOpen(false)
     toast.show({ message: editing ? 'Connector updated' : 'Rapid Pass connected' })
   })
-
-  const startNfcScan = async (connector: Connector) => {
-    if (!nfcReader?.isAvailable) return
-    setScanError(null)
-    setScanningConnector(connector)
-    const enabled = await nfcReader.isEnabled()
-    setNfcEnabled(enabled)
-    if (!enabled) return
-
-    try {
-      const result = await syncNfc.mutateAsync(connector)
-      setScanningConnector(null)
-      const balStr =
-        result.balanceMinor !== null
-          ? ` · Balance ${formatMoney(result.balanceMinor, 'BDT', FIAT_CURRENCIES.BDT.scale)}`
-          : ''
-      if (result.importedCount > 0) {
-        toast.show({
-          message: `Queued ${result.importedCount} ${result.importedCount === 1 ? 'item' : 'items'}${balStr}`,
-        })
-      } else {
-        toast.show({
-          message: `Up to date (0 new)${balStr}`,
-        })
-      }
-    } catch (err) {
-      const msg = errorMessage(err)
-      if (!/cancelled/i.test(msg)) {
-        setScanError(msg)
-      }
-    }
-  }
-
-  const closeNfcScan = () => {
-    nfcReader?.cancelScan()
-    setScanningConnector(null)
-    setScanError(null)
-  }
 
   const connectors = connectorsQuery.data ?? []
 
@@ -264,7 +216,7 @@ export function ConnectorsScreen() {
                     <Button
                       size="sm"
                       disabled={!connector.enabled}
-                      onPress={() => void startNfcScan(connector)}
+                      onPress={() => void openManualScan(connector)}
                     >
                       <Icon name="wifi" size={14} className="text-primary-foreground" />
                       <Text>Tap card to sync</Text>
@@ -395,51 +347,6 @@ export function ConnectorsScreen() {
             >
               <Text>Save</Text>
             </Button>
-          </View>
-        </View>
-      </BottomSheet>
-
-      {/* NFC card scan sheet */}
-      <BottomSheet
-        open={Boolean(scanningConnector)}
-        onClose={closeNfcScan}
-        label="Tap Rapid Pass card"
-      >
-        <View className="items-center gap-4 py-2">
-          <AccountMark icon="wifi" />
-          <View className="items-center gap-1">
-            <Text role="heading" className="text-lg font-semibold tracking-tight">
-              {nfcEnabled ? 'Ready to scan' : 'NFC is turned off'}
-            </Text>
-            <Text className="text-muted-foreground text-center text-sm">
-              {nfcEnabled
-                ? 'Hold your Rapid Pass or MRT Pass against the back of your phone.'
-                : 'Turn on NFC in your phone settings to read your Rapid Pass card.'}
-            </Text>
-          </View>
-
-          {scanError ? (
-            <Text className="text-destructive text-center text-sm">{scanError}</Text>
-          ) : null}
-
-          <View className="w-full flex-row gap-3">
-            <Button variant="secondary" className="flex-1" onPress={closeNfcScan}>
-              <Text>Cancel</Text>
-            </Button>
-            {!nfcEnabled ? (
-              <Button
-                className="flex-1"
-                onPress={() => {
-                  void nfcReader?.openSettings()
-                }}
-              >
-                <Text>Open NFC Settings</Text>
-              </Button>
-            ) : scanError && scanningConnector ? (
-              <Button className="flex-1" onPress={() => void startNfcScan(scanningConnector)}>
-                <Text>Try again</Text>
-              </Button>
-            ) : null}
           </View>
         </View>
       </BottomSheet>

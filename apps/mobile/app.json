@@ -70,7 +70,8 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-contacts",
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/with-nfc-tech-filter"
     ],
     "experiments": {
       "typedRoutes": true

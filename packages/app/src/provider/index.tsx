@@ -7,6 +7,7 @@ import { createSupabaseLedger } from '../data/supabase-ledger'
 import type { LedgerRepository } from '../data/ledger'
 import { ActivityFiltersProvider } from '../features/activity/filters'
 import { SessionProvider } from '../features/auth/session'
+import { NfcTapProvider } from '../features/connectors/nfc-tap-context'
 import { SelectedMonthProvider } from '../features/month/hooks'
 import { ThemeProvider } from '../features/theme/theme'
 import { ToastProvider } from '../features/toast/toast'
@@ -140,7 +141,9 @@ export function SpendyProvider({ children, ...services }: SpendyProviderProps) {
                 <SafeAreaProvider
                   initialMetrics={Platform.OS === 'web' ? WEB_SAFE_AREA_METRICS : undefined}
                 >
-                  <ToastProvider>{children}</ToastProvider>
+                  <ToastProvider>
+                    <NfcTapProvider>{children}</NfcTapProvider>
+                  </ToastProvider>
                 </SafeAreaProvider>
               </ActivityFiltersProvider>
             </SelectedMonthProvider>
@@ -163,6 +166,7 @@ export type {
   InstalledApp,
   NfcReader,
   NfcScanResult,
+  NfcTapPayload,
   NotificationReader,
   PhoneContact,
   PlatformServices,
