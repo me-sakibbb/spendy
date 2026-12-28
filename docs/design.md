@@ -77,7 +77,8 @@ Rules:
 - **Loading reveal (`SpendyLoader`):**
   - **Splash (`variant="splash"`):** Logo appears centered, performs a Peacock Fan + Clasp Snap
     choreography (emerald clasp retracts, cards fan out from inside the pocket slot and fold back as
-    the clasp snaps shut), then glides left as the `Spendy` wordmark springs into view optically
-    aligned (no tagline), settling into a calm card breathe while loading continues.
+    the clasp snaps shut), then glides left as the `Spendy` wordmark springs into view, followed by
+    the stacked tagline _"What can I still spend today?"_ rising beneath `Spendy`, settling into a
+    calm card breathe while loading continues.
   - **In-app (`variant="inline"`):** Compact wallet mark (`32px`) with the calm card breathe and
     optional label, exported as `LoadingView` in `@spendy/app`.

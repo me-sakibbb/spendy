@@ -19,7 +19,7 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
   const reduceMotion = useReduceMotion()
   const iconSize = size ?? (variant === 'inline' ? 32 : 78)
   const scale = iconSize / 512
-  const centerShift = Math.round((iconSize / 78) * 59)
+  const centerShift = Math.round((iconSize / 78) * 106)
 
   const logoX = React.useRef(
     new Animated.Value(reduceMotion || variant === 'inline' ? 0 : centerShift),
@@ -29,6 +29,8 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
   ).current
   const textX = React.useRef(new Animated.Value(reduceMotion ? 0 : -18)).current
   const textOpacity = React.useRef(new Animated.Value(reduceMotion ? 1 : 0)).current
+  const taglineY = React.useRef(new Animated.Value(reduceMotion ? 0 : 8)).current
+  const taglineOpacity = React.useRef(new Animated.Value(reduceMotion ? 1 : 0)).current
   const claspX = React.useRef(new Animated.Value(0)).current
   const whiteY = React.useRef(new Animated.Value(0)).current
   const whiteRot = React.useRef(new Animated.Value(0)).current
@@ -190,6 +192,21 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
           useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ]),
+      Animated.delay(260),
+      Animated.parallel([
+        Animated.timing(taglineOpacity, {
+          toValue: 1,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+        Animated.timing(taglineY, {
+          toValue: 0,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]),
     ])
 
     let idleLoop: Animated.CompositeAnimation | null = null
@@ -254,6 +271,8 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
     mintY,
     reduceMotion,
     scale,
+    taglineOpacity,
+    taglineY,
     textOpacity,
     textX,
     variant,
@@ -389,23 +408,37 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
       <Animated.View style={{ opacity: logoOpacity, transform: [{ translateX: logoX }] }}>
         {walletMark}
       </Animated.View>
-      <Animated.View
-        style={{
-          paddingTop: Math.round(iconSize * 0.1),
-          opacity: textOpacity,
-          transform: [{ translateX: textX }],
-        }}
-      >
-        <Text
-          className="text-foreground font-semibold tracking-tight"
+      <View style={{ paddingTop: Math.round(iconSize * 0.04) }}>
+        <Animated.View
           style={{
-            fontSize: Math.round(iconSize * 0.385),
-            lineHeight: Math.round(iconSize * 0.42),
+            opacity: textOpacity,
+            transform: [{ translateX: textX }],
           }}
         >
-          Spendy
-        </Text>
-      </Animated.View>
+          <Text
+            className="text-foreground font-semibold tracking-tight"
+            style={{
+              fontSize: Math.round(iconSize * 0.385),
+              lineHeight: Math.round(iconSize * 0.42),
+            }}
+          >
+            Spendy
+          </Text>
+        </Animated.View>
+        <Animated.View
+          style={{
+            opacity: taglineOpacity,
+            transform: [{ translateY: taglineY }],
+          }}
+        >
+          <Text
+            className="text-link font-semibold"
+            style={{ fontSize: Math.round(iconSize * 0.167), marginTop: 2 }}
+          >
+            What can I still spend today?
+          </Text>
+        </Animated.View>
+      </View>
     </View>
   )
 }

@@ -83,9 +83,10 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
   }
 
   const iconSize = size ?? 78
-  const centerShift = Math.round((iconSize / 78) * 59)
+  const centerShift = Math.round((iconSize / 78) * 106)
   const wordmarkSize = Math.round(iconSize * 0.385)
-  const wordmarkTop = Math.round(iconSize * 0.1)
+  const wordmarkTop = Math.round(iconSize * 0.04)
+  const taglineSize = Math.round(iconSize * 0.167)
 
   return (
     <div
@@ -103,6 +104,12 @@ export function SpendyLoader({ variant = 'splash', size, label, className }: Spe
           style={{ fontSize: wordmarkSize, lineHeight: 1.08 }}
         >
           Spendy
+        </span>
+        <span
+          className="spendy-tagline text-link block whitespace-nowrap font-sans font-semibold"
+          style={{ fontSize: taglineSize, marginTop: 3 }}
+        >
+          What can I still spend today?
         </span>
       </div>
     </div>
