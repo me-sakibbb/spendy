@@ -1,12 +1,20 @@
-import { Button, Text } from '@spendy/ui'
-import { ActivityIndicator, View } from 'react-native'
+import { Button, SpendyLoader, Text } from '@spendy/ui'
+import { View } from 'react-native'
 
 /** Shown while the session and profile load. */
 export function SplashView() {
   return (
-    <View className="bg-background flex-1 items-center justify-center gap-4">
-      <Text className="text-2xl font-semibold tracking-tight">Spendy</Text>
-      <ActivityIndicator className="text-primary" />
+    <View className="bg-background flex-1 items-center justify-center">
+      <SpendyLoader variant="splash" />
+    </View>
+  )
+}
+
+/** Shown for in-screen or section loading states. */
+export function LoadingView({ label }: { label?: string }) {
+  return (
+    <View className="flex-1 items-center justify-center py-8">
+      <SpendyLoader variant="inline" label={label} />
     </View>
   )
 }

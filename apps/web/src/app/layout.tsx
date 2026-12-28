@@ -1,5 +1,6 @@
 import './globals.css'
 
+import { SpendyLoader } from '@spendy/ui'
 import type { Metadata, Viewport } from 'next'
 import { Manrope } from 'next/font/google'
 import { Suspense } from 'react'
@@ -32,7 +33,13 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       <body className="bg-background">
         {/* The app reads the current time (Dhaka month, TanStack Query) while rendering, so it
             renders per request behind this boundary instead of during the prerender. */}
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="bg-background flex min-h-screen flex-1 items-center justify-center">
+              <SpendyLoader variant="splash" />
+            </div>
+          }
+        >
           <Providers>{children}</Providers>
         </Suspense>
       </body>

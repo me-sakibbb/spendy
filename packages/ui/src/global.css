@@ -64,3 +64,158 @@
     --expense: 7 100% 74%; /* #FF8A7A */
   }
 }
+
+/* SpendyLoader (#5 Peacock Fan + Clasp Snap -> Slide Left + Wordmark Reveal) */
+.spendy-loader-splash .spendy-logo-mover {
+  will-change: transform, opacity;
+  animation: spendyMover 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.spendy-loader-splash .spendy-wordmark {
+  will-change: transform, opacity;
+  animation: spendyWordmark 2.1s cubic-bezier(0.34, 1.25, 0.64, 1) forwards;
+}
+
+.spendy-loader-splash .spendy-clasp-group {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: spendyClasp 1.85s cubic-bezier(0.34, 1.25, 0.64, 1) forwards;
+}
+
+.spendy-loader-splash .spendy-card-white {
+  transform-box: fill-box;
+  transform-origin: 140px 210px;
+  animation:
+    spendyWhiteIntro 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    spendyWhiteIdle 2.6s ease-in-out 2.3s infinite;
+}
+
+.spendy-loader-splash .spendy-card-mint {
+  transform-box: fill-box;
+  transform-origin: 160px 220px;
+  animation:
+    spendyMintIntro 1.85s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    spendyMintIdle 2.6s ease-in-out 2.3s infinite;
+}
+
+.spendy-loader-inline .spendy-card-white {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: spendyWhiteIdle 2.2s ease-in-out infinite;
+}
+
+.spendy-loader-inline .spendy-card-mint {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: spendyMintIdle 2.2s ease-in-out infinite;
+}
+
+@keyframes spendyMover {
+  0% {
+    transform: translateX(var(--spendy-center-shift, 59px)) scale(0.86);
+    opacity: 0;
+  }
+  14%,
+  62% {
+    transform: translateX(var(--spendy-center-shift, 59px)) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes spendyWordmark {
+  0%,
+  64% {
+    transform: translateX(-22px) scale(0.94);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes spendyClasp {
+  0%,
+  12% {
+    transform: translateX(0);
+  }
+  26%,
+  52% {
+    transform: translateX(22px);
+  }
+  66% {
+    transform: translateX(-4px);
+  }
+  76%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes spendyWhiteIntro {
+  0%,
+  14% {
+    transform: translate(16px, 24px) rotate(10deg);
+  }
+  38%,
+  50% {
+    transform: translate(-14px, -22px) rotate(-13deg);
+  }
+  72%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+}
+
+@keyframes spendyMintIntro {
+  0%,
+  16% {
+    transform: translate(8px, 18px) rotate(4deg);
+  }
+  42%,
+  50% {
+    transform: translate(14px, -12px) rotate(10deg);
+  }
+  72%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+}
+
+@keyframes spendyWhiteIdle {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(-2.5deg);
+  }
+}
+
+@keyframes spendyMintIdle {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  55% {
+    transform: translateY(-7px) rotate(1.5deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spendy-loader-splash .spendy-logo-mover,
+  .spendy-loader-splash .spendy-wordmark,
+  .spendy-loader-splash .spendy-clasp-group,
+  .spendy-loader-splash .spendy-card-white,
+  .spendy-loader-splash .spendy-card-mint,
+  .spendy-loader-inline .spendy-card-white,
+  .spendy-loader-inline .spendy-card-mint {
+    animation: none;
+    transform: none;
+    opacity: 1;
+  }
+}

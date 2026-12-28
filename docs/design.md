@@ -67,3 +67,17 @@ Rules:
 - 60fps everywhere: Reanimated for animations on Android; avoid layout-thrashing animations on web.
 - Press feedback within one frame (opacity/scale), haptics on add/confirm (Android).
 - Numbers animate (count up/down) when safe-to-spend changes; no decorative motion.
+
+## Brand icon & loading motion
+
+- **App icon (chosen 2026-12-28):** Frameless Midnight Mint wallet (`#0B0F0E`, `#232C29` hairline)
+  with fanned crisp white (`#FFFFFF`, `#CBE0D5` hairline) and mint (`#3DDC97`) cards peeking out,
+  finished with an emerald (`#0E7A4F`) clasp and white dot. Adaptive Android icon background uses
+  `#F4F7F5`.
+- **Loading reveal (`SpendyLoader`):**
+  - **Splash (`variant="splash"`):** Logo appears centered, performs a Peacock Fan + Clasp Snap
+    choreography (emerald clasp retracts, cards fan out from inside the pocket slot and fold back as
+    the clasp snaps shut), then glides left as the `Spendy` wordmark springs into view optically
+    aligned (no tagline), settling into a calm card breathe while loading continues.
+  - **In-app (`variant="inline"`):** Compact wallet mark (`32px`) with the calm card breathe and
+    optional label, exported as `LoadingView` in `@spendy/app`.
