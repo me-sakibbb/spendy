@@ -1,9 +1,11 @@
 import {
-  allocateContactRepayment,
+  allocateCrossCurrencyContactRepayment,
   applyAmountKey,
+  BASE_CURRENCY,
   baseRate,
   canHaveTransactionFee,
   computeNextDueDate,
+  convertLoanAmount,
   dayKey,
   ENTRY_KIND_LABELS,
   ENTRY_KINDS,
@@ -109,6 +111,7 @@ type SpecialSubmitInput = {
   occurredAt: string
   note: string
   rateToBase: string | null
+  loanRateToBase?: string | null
   closeLoan?: boolean
 }
 
@@ -298,6 +301,11 @@ export function useTransactionEditor(
   )
   const selectedRepayContact =
     matchingLoanContacts.find((g) => g.key === selectedRepayGroupKey) ?? null
+  const isCrossCurrencyLoan = Boolean(
+    (subType === 'repay_loan' || subType === 'loan_repaid') &&
+    selectedRepayContact &&
+    selectedRepayContact.asset !== asset,
+  )
 
   const matchingDisburseReceivables = useMemo(
     () =>
@@ -341,7 +349,60 @@ export function useTransactionEditor(
     liveRate,
     initialRate: existing && existing.asset === asset ? existing.rateToBase : null,
   })
+  const loanFx = useFxRateOverride({
+    asset: isCrossCurrencyLoan && asset === BASE_CURRENCY ? 'USD' : BASE_CURRENCY,
+    liveRate: rates.data?.usdBdt ?? null,
+    initialRate: selectedRepayContact?.rateToBase ?? null,
+  })
+  const activeLoanFx = isCrossCurrencyLoan ? (asset === BASE_CURRENCY ? loanFx : fx) : null
   const parsedAmountMinor = parseAmount(amount, accountScale)
+  const displayLoanContacts = useMemo(
+    () =>
+      matchingLoanContacts.map((group) => {
+        const isDifferent = group.asset !== asset
+        const converted = isDifferent
+          ? convertLoanAmount(
+              group.totalRemaining,
+              group.asset,
+              asset,
+              group.rateToBase ?? rates.data?.usdBdt,
+            )
+          : group.totalRemaining
+        return {
+          ...group,
+          displayAmountLabel:
+            converted !== null
+              ? formatMoney(converted, asset, accountScale)
+              : group.totalRemainingLabel,
+          displaySubtitle: isDifferent
+            ? `${group.totalRemainingLabel} · ${group.subtitle}`
+            : group.subtitle,
+        }
+      }),
+    [matchingLoanContacts, asset, accountScale, rates.data?.usdBdt],
+  )
+  const crossCurrencyLoanCredit =
+    isCrossCurrencyLoan && selectedRepayContact && parsedAmountMinor && parsedAmountMinor > 0n
+      ? convertLoanAmount(
+          parsedAmountMinor,
+          asset,
+          selectedRepayContact.asset,
+          activeLoanFx?.effectiveRate,
+        )
+      : null
+  const crossCurrencyLoanCreditLabel =
+    isCrossCurrencyLoan && selectedRepayContact && crossCurrencyLoanCredit !== null
+      ? formatMoney(crossCurrencyLoanCredit, selectedRepayContact.asset, selectedRepayContact.scale)
+      : null
+  const selectedRepayRemainingInAccountAsset =
+    selectedRepayContact && selectedRepayContact.asset !== asset
+      ? (convertLoanAmount(
+          selectedRepayContact.totalRemaining,
+          selectedRepayContact.asset,
+          asset,
+          activeLoanFx?.effectiveRate,
+        ) ?? 0n)
+      : (selectedRepayContact?.totalRemaining ?? 0n)
 
   const eligibleAccountIds = useMemo(
     () => new Set(accountOptions.map((a) => a.id)),
@@ -781,10 +842,17 @@ export function useTransactionEditor(
       if (input.subType === 'repay_loan' || input.subType === 'loan_repaid') {
         const group = matchingLoanContacts.find((g) => g.key === selectedRepayGroupKey)
         if (!group) throw new UserError('Pick a person with an open loan')
-        if (group.asset !== input.asset) {
-          throw new UserError(`Pick a ${group.asset} account for this ${group.asset} loan`)
-        }
-        const plan = allocateContactRepayment(group.loans, input.amount)
+        const isCross = group.asset !== input.asset
+        const effectiveRate = isCross
+          ? (input.loanRateToBase ?? input.rateToBase)
+          : input.rateToBase
+        const plan = allocateCrossCurrencyContactRepayment(
+          group.loans,
+          input.amount,
+          input.asset,
+          group.asset,
+          effectiveRate,
+        )
         if (plan.length === 0) throw new UserError('No open loans to apply this payment to.')
         const defaultNote =
           input.subType === 'repay_loan'
@@ -801,7 +869,8 @@ export function useTransactionEditor(
               id: repId,
               loanId: leg.loanId,
               accountId: input.accountId,
-              amount: leg.amount,
+              amount: leg.accountAmount,
+              loanAmount: isCross ? leg.loanAmount : null,
               fee: i === 0 && input.subType === 'repay_loan' ? input.fee : 0n,
               feeId:
                 i === 0 && input.subType === 'repay_loan' && input.fee > 0n
@@ -809,7 +878,7 @@ export function useTransactionEditor(
                   : undefined,
               occurredAt: input.occurredAt,
               note: finalNote,
-              rateToBase: input.rateToBase,
+              rateToBase: effectiveRate ?? null,
               source: txSource,
               updatedAt,
               closeLoan: isLastLeg ? input.closeLoan : undefined,
@@ -970,7 +1039,7 @@ export function useTransactionEditor(
       if (res.kind === 'repay') {
         const evalRes = evaluateCloseLoanPrompt(
           res.lastLoan.remaining,
-          res.lastLeg.amount,
+          res.lastLeg.loanAmount,
           res.lastLoan.direction,
         )
         if (!input.closeLoan && evalRes.shouldAlertForgiven) {
@@ -990,6 +1059,7 @@ export function useTransactionEditor(
                 shortfallLabel,
                 occurredAt: input.occurredAt,
                 note: input.note || null,
+                rateToBase: input.loanRateToBase ?? input.rateToBase,
                 source: options?.smsImport ? 'sms' : 'manual',
               }),
           })
@@ -1098,14 +1168,8 @@ export function useTransactionEditor(
       setSpecialError('Pick a person with an open loan')
       return
     }
-    if (
-      (subType === 'repay_loan' || subType === 'loan_repaid') &&
-      selectedRepayContact &&
-      selectedRepayContact.asset !== asset
-    ) {
-      setSpecialError(
-        `Pick a ${selectedRepayContact.asset} account for this ${selectedRepayContact.asset} loan`,
-      )
+    if (isCrossCurrencyLoan && (!activeLoanFx?.validateDraft() || !activeLoanFx.effectiveRate)) {
+      setSpecialError('Enter a valid USD/BDT exchange rate for this cross-currency loan')
       return
     }
     if (subType === 'disburse' && !selectedReceivable) {
@@ -1126,10 +1190,17 @@ export function useTransactionEditor(
       occurredAt: values.occurredAt.toISOString(),
       note: values.note.trim(),
       rateToBase: fx.rateForSubmit,
+      loanRateToBase: activeLoanFx?.effectiveRate ?? null,
     }
 
     if ((subType === 'repay_loan' || subType === 'loan_repaid') && selectedRepayContact) {
-      const plan = allocateContactRepayment(selectedRepayContact.loans, minor)
+      const plan = allocateCrossCurrencyContactRepayment(
+        selectedRepayContact.loans,
+        minor,
+        asset,
+        selectedRepayContact.asset,
+        activeLoanFx?.effectiveRate,
+      )
       const lastLeg = plan[plan.length - 1]
       const lastLoan = lastLeg
         ? selectedRepayContact.loans.find((l) => l.id === lastLeg.loanId)
@@ -1137,7 +1208,7 @@ export function useTransactionEditor(
       if (lastLeg && lastLoan) {
         const evalRes = evaluateCloseLoanPrompt(
           lastLoan.remaining,
-          lastLeg.amount,
+          lastLeg.loanAmount,
           lastLoan.direction,
         )
         if (evalRes.shouldPromptClose) {
@@ -1296,27 +1367,16 @@ export function useTransactionEditor(
     loanDueAt,
     setLoanDueAt,
     matchingLoans,
-    matchingLoanContacts,
+    matchingLoanContacts: displayLoanContacts,
     selectedRepayGroupKey,
     selectedRepayContact,
+    selectedRepayRemainingInAccountAsset,
+    isCrossCurrencyLoan,
+    loanFx: asset === BASE_CURRENCY && isCrossCurrencyLoan ? loanFx : null,
+    crossCurrencyLoanCreditLabel,
     setSelectedRepayGroupKey: (key: string) => {
       setSelectedRepayGroupKey(key)
       setSpecialError(null)
-      const group = matchingLoanContacts.find((g) => g.key === key)
-      if (group && group.asset !== asset) {
-        const preferredAccountId = group.loans.find((l) => l.accountId)?.accountId
-        const match =
-          (preferredAccountId
-            ? accountOptions.find((a) => a.id === preferredAccountId && a.asset === group.asset)
-            : undefined) ??
-          accountOptions.find((a) => a.asset === group.asset && a.holdings.length === 0) ??
-          accountOptions.find((a) => a.asset === group.asset)
-        if (match) {
-          setAccountManuallyPicked(true)
-          form.setValue('accountId', match.id, { shouldValidate: true })
-          form.setValue('asset', match.asset)
-        }
-      }
     },
     matchingReceivables,
     selectedReceivableId,

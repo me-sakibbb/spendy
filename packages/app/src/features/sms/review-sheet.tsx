@@ -1,5 +1,6 @@
 import {
-  allocateContactRepayment,
+  allocateCrossCurrencyContactRepayment,
+  convertLoanAmount,
   displayAssetCode,
   evaluateCloseLoanPrompt,
   FIAT_CURRENCIES,
@@ -33,10 +34,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 
+import { FxRatePill, useFxRateOverride } from '../../components/fx-rate-pill'
 import type { Contact, SmsImport } from '../../data/ledger'
 import {
   defaultNonPortfolioAccountId,
   resolveAccountSelection,
+  useRates,
   type Account,
 } from '../accounts/hooks'
 import { useAutoCategory, type Categories } from '../categories/hooks'
@@ -200,6 +203,24 @@ export function ReviewSmsSheet({
   const matchingLoans = useMemo(() => openLoans.filter((l) => l.status !== 'settled'), [openLoans])
   const contactLoanGroups = useMemo(() => groupOpenLoansByContact(matchingLoans), [matchingLoans])
   const selectedLoanGroup = contactLoanGroups.find((g) => g.key === loanGroupKey) ?? null
+  const rates = useRates().data
+  const isCrossCurrencyLoan = Boolean(
+    kind === 'loan_repayment' && selectedLoanGroup && selectedLoanGroup.asset !== asset,
+  )
+  const loanFx = useFxRateOverride({
+    asset: isCrossCurrencyLoan ? 'USD' : 'BDT',
+    liveRate: rates?.usdBdt ?? null,
+    initialRate: selectedLoanGroup?.rateToBase ?? null,
+  })
+  const parsedAmountPreview = parseAmount(amountText.trim().replace(/,/g, ''), scale)
+  const crossCurrencyLoanCredit =
+    isCrossCurrencyLoan && selectedLoanGroup && parsedAmountPreview && parsedAmountPreview > 0n
+      ? convertLoanAmount(parsedAmountPreview, asset, selectedLoanGroup.asset, loanFx.effectiveRate)
+      : null
+  const crossCurrencyLoanCreditLabel =
+    isCrossCurrencyLoan && selectedLoanGroup && crossCurrencyLoanCredit !== null
+      ? formatMoney(crossCurrencyLoanCredit, selectedLoanGroup.asset, selectedLoanGroup.scale)
+      : null
   const matchingReceivables = useMemo(
     () => receivables.filter((r) => r.remainingToReceive > 0n && r.asset === asset),
     [receivables, asset],
@@ -275,8 +296,8 @@ export function ReviewSmsSheet({
       setError('Pick a person with an open loan')
       return
     }
-    if (kind === 'loan_repayment' && selectedLoanGroup && selectedLoanGroup.asset !== asset) {
-      setError(`Pick a ${selectedLoanGroup.asset} account for this ${selectedLoanGroup.asset} loan`)
+    if (isCrossCurrencyLoan && (!loanFx.validateDraft() || !loanFx.effectiveRate)) {
+      setError('Enter a valid USD/BDT exchange rate for this cross-currency loan')
       return
     }
     if (kind === 'loan' && (!contactId || !liveContacts.some((c) => c.id === contactId))) {
@@ -319,8 +340,18 @@ export function ReviewSmsSheet({
 
     const loanPlan =
       kind === 'loan_repayment' && selectedLoanGroup
-        ? allocateContactRepayment(selectedLoanGroup.loans, parsedAmount)
+        ? allocateCrossCurrencyContactRepayment(
+            selectedLoanGroup.loans,
+            parsedAmount,
+            asset,
+            selectedLoanGroup.asset,
+            loanFx.effectiveRate,
+          )
         : []
+    if (kind === 'loan_repayment' && loanPlan.length === 0) {
+      setError('Enter a valid amount and exchange rate')
+      return
+    }
 
     const payload: ConfirmSmsInput = {
       item,
@@ -339,8 +370,13 @@ export function ReviewSmsSheet({
       loanId: kind === 'loan_repayment' ? (loanPlan[0]?.loanId ?? null) : null,
       loanAllocations:
         kind === 'loan_repayment'
-          ? loanPlan.map((p) => ({ loanId: p.loanId, amount: p.amount }))
+          ? loanPlan.map((p) => ({
+              loanId: p.loanId,
+              amount: p.accountAmount,
+              loanAmount: isCrossCurrencyLoan ? p.loanAmount : null,
+            }))
           : undefined,
+      rateToBase: isCrossCurrencyLoan ? loanFx.rateForSubmit : null,
       contactId: kind === 'loan' ? contactId : null,
       loanDirection: kind === 'loan' ? loanDirection : null,
       receivableId: kind === 'receivable_receipt' || kind === 'disbursement' ? receivableId : null,
@@ -355,7 +391,7 @@ export function ReviewSmsSheet({
       if (targetLoan) {
         const evalRes = evaluateCloseLoanPrompt(
           targetLoan.remaining,
-          lastLeg.amount,
+          lastLeg.loanAmount,
           targetLoan.direction,
         )
         const shortfallLabel = formatMoney(evalRes.shortfall, targetLoan.asset, targetLoan.scale)
@@ -376,6 +412,7 @@ export function ReviewSmsSheet({
                 shortfallLabel,
                 occurredAt: item.receivedAt,
                 note: title.trim() || null,
+                rateToBase: isCrossCurrencyLoan ? loanFx.rateForSubmit : null,
                 source: 'sms',
               }),
           })
@@ -610,41 +647,51 @@ export function ReviewSmsSheet({
                     <Text className="text-muted-foreground text-sm">No open loans found.</Text>
                   ) : (
                     <View className="gap-2">
-                      {contactLoanGroups.map((group) => (
-                        <SelectableContactRow
-                          key={group.key}
-                          name={group.contactName}
-                          subtitle={`${group.direction === 'lent' ? 'Owes you' : 'You owe'} · ${group.subtitle}`}
-                          amountLabel={group.totalRemainingLabel}
-                          amountTone={group.direction === 'lent' ? 'income' : 'expense'}
-                          badge={group.direction}
-                          selected={loanGroupKey === group.key}
-                          onPress={() => {
-                            setLoanGroupKey(group.key)
-                            setError(null)
-                            if (group.asset !== asset) {
-                              const preferredAccountId = group.loans.find(
-                                (l) => l.accountId,
-                              )?.accountId
-                              const match =
-                                (preferredAccountId
-                                  ? liveAccounts.find(
-                                      (a) => a.id === preferredAccountId && a.asset === group.asset,
-                                    )
-                                  : undefined) ?? liveAccounts.find((a) => a.asset === group.asset)
-                              if (match) {
-                                setAccountId(match.id)
-                                setAccountAsset(match.asset)
-                              }
-                            }
-                          }}
-                        />
-                      ))}
-                      {selectedLoanGroup && selectedLoanGroup.asset !== asset ? (
-                        <Text className="text-destructive text-xs">
-                          Switch to a {displayAssetCode(selectedLoanGroup.asset)} account to record
-                          this repayment.
-                        </Text>
+                      {contactLoanGroups.map((group) => {
+                        const dirLabel = group.direction === 'lent' ? 'Owes you' : 'You owe'
+                        const isDifferent = group.asset !== asset
+                        const converted = isDifferent
+                          ? convertLoanAmount(
+                              group.totalRemaining,
+                              group.asset,
+                              asset,
+                              group.rateToBase ?? rates?.usdBdt,
+                            )
+                          : group.totalRemaining
+                        const displayAmountLabel =
+                          converted !== null
+                            ? formatMoney(converted, asset, scale)
+                            : group.totalRemainingLabel
+                        const displaySubtitle = isDifferent
+                          ? `${dirLabel} · ${group.totalRemainingLabel} · ${group.subtitle}`
+                          : `${dirLabel} · ${group.subtitle}`
+                        return (
+                          <SelectableContactRow
+                            key={group.key}
+                            name={group.contactName}
+                            subtitle={displaySubtitle}
+                            amountLabel={displayAmountLabel}
+                            amountTone={group.direction === 'lent' ? 'income' : 'expense'}
+                            badge={group.direction}
+                            selected={loanGroupKey === group.key}
+                            onPress={() => {
+                              setLoanGroupKey(group.key)
+                              setError(null)
+                            }}
+                          />
+                        )
+                      })}
+                      {isCrossCurrencyLoan && selectedLoanGroup ? (
+                        <View className="gap-2 pt-1">
+                          <FxRatePill fx={loanFx} />
+                          {crossCurrencyLoanCreditLabel ? (
+                            <Text className="text-muted-foreground text-center text-xs">
+                              Credits {crossCurrencyLoanCreditLabel} toward{' '}
+                              {selectedLoanGroup.contactName}’s{' '}
+                              {displayAssetCode(selectedLoanGroup.asset)} loan
+                            </Text>
+                          ) : null}
+                        </View>
                       ) : selectedLoanGroup && selectedLoanGroup.openCount > 1 ? (
                         <Text className="text-muted-foreground text-xs">
                           Applies oldest-first across {selectedLoanGroup.openCount} open loans

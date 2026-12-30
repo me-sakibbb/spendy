@@ -339,8 +339,9 @@ export type ConfirmSmsInput = {
   title: string
   categoryId: string | null
   loanId?: string | null
-  loanAllocations?: { loanId: string; amount: bigint }[]
+  loanAllocations?: { loanId: string; amount: bigint; loanAmount?: bigint | null }[]
   closeLoan?: boolean
+  rateToBase?: string | null
   contactId?: string | null
   loanDirection?: LoanDirection | null
   receivableId?: string | null
@@ -444,7 +445,7 @@ export function useConfirmSmsImport() {
           input.loanAllocations && input.loanAllocations.length > 0
             ? input.loanAllocations
             : input.loanId
-              ? [{ loanId: input.loanId, amount: input.amount }]
+              ? [{ loanId: input.loanId, amount: input.amount, loanAmount: null }]
               : []
         if (legs.length === 0) {
           throw new Error('Pick an open loan')
@@ -460,11 +461,12 @@ export function useConfirmSmsImport() {
               loanId: leg.loanId,
               accountId: input.accountId,
               amount: leg.amount,
+              loanAmount: leg.loanAmount ?? null,
               fee: i === 0 ? input.fee : 0n,
               feeId: i === 0 && input.fee > 0n ? uuidv7(randomBytes(10)) : undefined,
               occurredAt: input.occurredAt,
               note,
-              rateToBase: null,
+              rateToBase: input.rateToBase ?? null,
               source: 'sms',
               updatedAt: nowIso,
               closeLoan: isLastLeg ? input.closeLoan : undefined,

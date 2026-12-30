@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   allocateContactRepayment,
+  allocateCrossCurrencyContactRepayment,
   contactFormSchema,
+  convertLoanAmount,
   evaluateCloseLoanPrompt,
   groupLoanReminders,
   loanDueState,
@@ -10,6 +12,7 @@ import {
   loanNetWorthTotals,
   normalizePhone,
   repaymentFormSchema,
+  resolveLoanFxRate,
   summarizeContactBalances,
   summarizeLoan,
 } from './loans'
@@ -464,5 +467,75 @@ describe('loanNetWorthTotals with custom rateToBase', () => {
       payablesBase: 600_000n,
       missingRates: [],
     })
+  })
+})
+
+describe('cross-currency loan helpers', () => {
+  it('converts between BDT and USD minor units', () => {
+    // 9177 BDT at 133 BDT/USD = $69.00
+    expect(convertLoanAmount(917_700n, 'BDT', 'USD', '133')).toBe(6_900n)
+    // $69.00 at 133 BDT/USD = 9177 BDT
+    expect(convertLoanAmount(6_900n, 'USD', 'BDT', '133')).toBe(917_700n)
+    // Same currency returns unchanged even without rate
+    expect(convertLoanAmount(50_000n, 'BDT', 'BDT', null)).toBe(50_000n)
+    // Missing or invalid rate returns null
+    expect(convertLoanAmount(50_000n, 'BDT', 'USD', null)).toBeNull()
+    expect(convertLoanAmount(50_000n, 'BDT', 'USD', '0')).toBeNull()
+  })
+
+  it('resolves saved loan FX rate with fallback to live rate', () => {
+    expect(
+      resolveLoanFxRate(
+        [
+          { asset: 'USD', rateToBase: null },
+          { asset: 'USD', rateToBase: '133' },
+        ],
+        '122',
+      ),
+    ).toBe('133')
+    expect(resolveLoanFxRate([{ asset: 'USD', rateToBase: null }], '122')).toBe('122')
+    expect(resolveLoanFxRate([{ asset: 'BDT', rateToBase: '999' }], '122')).toBe('122')
+  })
+
+  it('allocates cross-currency repayments FIFO and conserves total account amount', () => {
+    // Same-currency delegation
+    expect(
+      allocateCrossCurrencyContactRepayment(
+        [{ id: 'l1', remaining: 5_000n, openedAt: '2026-01-01T00:00:00Z' }],
+        5_000n,
+        'USD',
+        'USD',
+        null,
+      ),
+    ).toEqual([{ loanId: 'l1', accountAmount: 5_000n, loanAmount: 5_000n, settles: true }])
+
+    // Single loan: 9177 BDT at 133 -> $69.00
+    expect(
+      allocateCrossCurrencyContactRepayment(
+        [{ id: 'l1', remaining: 6_900n, openedAt: '2026-01-01T00:00:00Z' }],
+        917_700n,
+        'BDT',
+        'USD',
+        '133',
+      ),
+    ).toEqual([{ loanId: 'l1', accountAmount: 917_700n, loanAmount: 6_900n, settles: true }])
+
+    // Multi-loan FIFO: $50 + $50 = $100 at 122.45 = 12,245 BDT (conserves exact BDT total)
+    const multi = allocateCrossCurrencyContactRepayment(
+      [
+        { id: 'l1', remaining: 3_000n, openedAt: '2026-01-01T00:00:00Z' },
+        { id: 'l2', remaining: 5_000n, openedAt: '2026-01-02T00:00:00Z' },
+      ],
+      857_150n, // 8571.50 BDT / 122.45 = $70.00
+      'BDT',
+      'USD',
+      '122.45',
+    )
+    expect(multi).toHaveLength(2)
+    expect(multi[0]!.loanAmount).toBe(3_000n)
+    expect(multi[0]!.settles).toBe(true)
+    expect(multi[1]!.loanAmount).toBe(4_000n)
+    expect(multi[1]!.settles).toBe(false)
+    expect(multi[0]!.accountAmount + multi[1]!.accountAmount).toBe(857_150n)
   })
 })

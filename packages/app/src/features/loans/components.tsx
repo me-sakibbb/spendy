@@ -292,18 +292,29 @@ export function RepaymentSheet({
             <FormInput
               control={editor.form.control}
               name="amount"
-              label={`Amount (${loan.asset})`}
+              label={`Amount (${editor.accountAsset})`}
               placeholder="0"
               keyboardType="decimal-pad"
               autoFocus={!prefillAmount}
             />
-            <FxRatePill fx={editor.fx} amountMinor={editor.parsedAmount} scale={loan.scale} />
+            <FxRatePill
+              fx={editor.fx}
+              amountMinor={editor.isCrossCurrency ? undefined : editor.parsedAmount}
+              scale={editor.isCrossCurrency ? undefined : editor.accountScale}
+            />
+            {editor.loanCreditLabel ? (
+              <Text className="text-muted-foreground text-center text-xs">
+                Credits {editor.loanCreditLabel} toward {loan.asset} loan
+              </Text>
+            ) : null}
             {editor.presets.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
                 {editor.presets.map((preset) => (
                   <Chip
                     key={preset.label}
-                    label={preset.label === 'Full' ? `Full (${loan.remainingLabel})` : preset.label}
+                    label={
+                      preset.label === 'Full' ? `Full (${editor.fullPresetLabel})` : preset.label
+                    }
                     onPress={() => {
                       haptics.tap()
                       editor.form.setValue('amount', preset.input, { shouldValidate: true })
@@ -320,7 +331,7 @@ export function RepaymentSheet({
           >
             {editor.accounts.length === 0 ? (
               <Text className="text-destructive text-sm">
-                No active {loan.asset} account available.
+                No active BDT or USD account available.
               </Text>
             ) : (
               <Controller
@@ -344,7 +355,7 @@ export function RepaymentSheet({
             <FormInput
               control={editor.form.control}
               name="fee"
-              label={`Transaction fee (${loan.asset})`}
+              label={`Transaction fee (${editor.accountAsset})`}
               hint="Deducted from this account under Fees & Charges."
               placeholder="0"
               keyboardType="decimal-pad"
@@ -499,25 +510,28 @@ export function ContactRepaymentSheet({
             <FormInput
               control={editor.form.control}
               name="amount"
-              label={`Amount (${editor.asset})`}
+              label={`Amount (${editor.accountAsset})`}
               placeholder="0"
               keyboardType="decimal-pad"
               autoFocus
             />
             <FxRatePill
               fx={editor.fx}
-              amountMinor={editor.parsedAmount}
-              scale={editor.bucketLoans[0]?.scale ?? 2}
+              amountMinor={editor.isCrossCurrency ? undefined : editor.parsedAmount}
+              scale={editor.isCrossCurrency ? undefined : editor.accountScale}
             />
+            {editor.loanCreditLabel ? (
+              <Text className="text-muted-foreground text-center text-xs">
+                Credits {editor.loanCreditLabel} toward {editor.asset} loan
+              </Text>
+            ) : null}
             {editor.presets.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
                 {editor.presets.map((preset) => (
                   <Chip
                     key={preset.label}
                     label={
-                      preset.label === 'Full'
-                        ? `Full (${editor.totalRemainingLabel})`
-                        : preset.label
+                      preset.label === 'Full' ? `Full (${editor.fullPresetLabel})` : preset.label
                     }
                     onPress={() => {
                       haptics.tap()
@@ -582,7 +596,7 @@ export function ContactRepaymentSheet({
           >
             {editor.accounts.length === 0 ? (
               <Text className="text-destructive text-sm">
-                No active {editor.asset} account available.
+                No active BDT or USD account available.
               </Text>
             ) : (
               <Controller
@@ -606,7 +620,7 @@ export function ContactRepaymentSheet({
             <FormInput
               control={editor.form.control}
               name="fee"
-              label={`Transaction fee (${editor.asset})`}
+              label={`Transaction fee (${editor.accountAsset})`}
               hint="Deducted from this account under Fees & Charges."
               placeholder="0"
               keyboardType="decimal-pad"

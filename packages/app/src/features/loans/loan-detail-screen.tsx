@@ -223,6 +223,7 @@ export function LoanDetailScreen() {
                   title={rep.note || rep.accountName}
                   subtitle={[
                     rep.note ? rep.accountName : null,
+                    rep.loanAmountLabel ? `${rep.loanAmountLabel} credited` : null,
                     rep.feeLabel ? `Fee ${rep.feeLabel}` : null,
                     rep.dateLabel,
                   ]

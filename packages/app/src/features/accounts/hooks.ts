@@ -490,9 +490,15 @@ export function useNetWorth() {
     const loanItems = (loans.data ?? []).map((loan) => {
       const summary = summarizeLoan(
         loan.principal,
-        loan.repayments.map((r) => r.amount),
+        loan.repayments.map((r) => r.loanAmount),
+        loan.writeOffs.map((w) => w.loanAmount),
       )
-      return { direction: loan.direction, asset: loan.asset, remaining: summary.remaining }
+      return {
+        direction: loan.direction,
+        asset: loan.asset,
+        remaining: summary.remaining,
+        rateToBase: loan.rateToBase,
+      }
     })
     const loanTotals = loanNetWorthTotals(loanItems, rates.data)
     const recItems = (receivables.data ?? []).map((rec) => {

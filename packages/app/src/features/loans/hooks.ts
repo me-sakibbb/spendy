@@ -7,6 +7,7 @@ import {
   formatRate,
   loanDueState,
   loanNetWorthTotals,
+  resolveLoanFxRate,
   summarizeLoan,
   uuidv7,
   type LoanDirection,
@@ -40,6 +41,8 @@ export function useLoansQuery() {
 export type RepaymentView = LoanRepayment & {
   accountName: string
   amountLabel: string
+  /** Formatted credit in the loan's currency when repayment used a different currency, else null. */
+  loanAmountLabel: string | null
   feeLabel: string | null
   dateLabel: string
 }
@@ -132,8 +135,8 @@ export function useLoans() {
       const scale = accountScale(loan.asset, accounts)
       const summary = summarizeLoan(
         loan.principal,
-        loan.repayments.map((r) => r.amount),
-        loan.writeOffs.map((w) => w.amount),
+        loan.repayments.map((r) => r.loanAmount),
+        loan.writeOffs.map((w) => w.loanAmount),
       )
       const due = loanDueState(loan.dueAt, summary.status, today)
       const singleValuation =
@@ -184,19 +187,27 @@ export function useLoans() {
           loan.asset !== BASE_CURRENCY && loan.rateToBase
             ? `1 ${loan.asset} = ৳${formatRate(loan.rateToBase, 2)}`
             : null,
-        repaymentViews: loan.repayments.map((r) => ({
-          ...r,
-          accountName: accountById.get(r.accountId)?.name ?? 'Deleted account',
-          amountLabel: formatMoney(r.amount, r.asset, scale),
-          feeLabel: r.fee > 0n ? formatMoney(r.fee, r.asset, scale) : null,
-          dateLabel: formatDayHeading(dayKey(r.occurredAt)),
-        })),
-        writeOffViews: loan.writeOffs.map((w) => ({
-          ...w,
-          amountLabel: formatMoney(w.amount, w.asset, scale),
-          dateLabel: formatDayHeading(dayKey(w.occurredAt)),
-          kindLabel: w.kind === 'loan_writeoff_expense' ? 'Loan Expense' : 'Loan Income',
-        })),
+        repaymentViews: loan.repayments.map((r) => {
+          const rScale = accountScale(r.asset, accounts)
+          return {
+            ...r,
+            accountName: accountById.get(r.accountId)?.name ?? 'Deleted account',
+            amountLabel: formatMoney(r.amount, r.asset, rScale),
+            loanAmountLabel:
+              r.asset !== loan.asset ? formatMoney(r.loanAmount, loan.asset, scale) : null,
+            feeLabel: r.fee > 0n ? formatMoney(r.fee, r.asset, rScale) : null,
+            dateLabel: formatDayHeading(dayKey(r.occurredAt)),
+          }
+        }),
+        writeOffViews: loan.writeOffs.map((w) => {
+          const wScale = accountScale(w.asset, accounts)
+          return {
+            ...w,
+            amountLabel: formatMoney(w.amount, w.asset, wScale),
+            dateLabel: formatDayHeading(dayKey(w.occurredAt)),
+            kindLabel: w.kind === 'loan_writeoff_expense' ? 'Loan Expense' : 'Loan Income',
+          }
+        }),
       }
     })
 
@@ -379,6 +390,7 @@ export type ContactLoanGroup = {
   openCount: number
   totalRemaining: bigint
   totalRemainingLabel: string
+  rateToBase: string | null
   subtitle: string
 }
 
@@ -420,6 +432,7 @@ export function groupOpenLoansByContact(loans: readonly LoanView[]): ContactLoan
       openCount,
       totalRemaining,
       totalRemainingLabel: formatMoney(totalRemaining, first.asset, first.scale),
+      rateToBase: resolveLoanFxRate(list, null),
       subtitle,
     })
   }

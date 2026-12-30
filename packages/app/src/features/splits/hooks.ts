@@ -54,7 +54,8 @@ export function useSplitExpense(id: string | undefined) {
     const participantLoans = split.loans.map((loan) => {
       const summary = summarizeLoan(
         loan.principal,
-        loan.repayments.map((r) => r.amount),
+        loan.repayments.map((r) => r.loanAmount),
+        loan.writeOffs.map((w) => w.loanAmount),
       )
       friendsTotal += loan.principal
       collectedTotal += summary.repaid

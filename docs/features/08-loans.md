@@ -51,11 +51,7 @@ Spec:
 - Due dates with push reminders
 - Loan status: open, partially paid, settled
 
-As built: partial, full and overpayments (25% / 50% / Full quick-fill chips) in the loan's currency
-via `RepaymentSheet`, with a single `Record payment` button on `LoanDetailScreen`, plus edit and
-soft-delete + Undo per repayment. On `ContactDetailScreen` (reached from By person mode), a single
-`Record payment` button opens `ContactRepaymentSheet` to apply a partial or full payment oldest-first
-(FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed).
+As built: partial, full and overpayments (25% / 50% / Full quick-fill chips) in either the loan's currency or cross-currency (`BDT ↔ USD`, defaulting to the loan's saved FX rate or live rate, editable via `FxRatePill`) via `RepaymentSheet`, with a single `Record payment` button on `LoanDetailScreen`, plus edit and soft-delete + Undo per repayment. On `ContactDetailScreen` (reached from By person mode), a single `Record payment` button opens `ContactRepaymentSheet` to apply a partial or full payment oldest-first (FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed, and any BDT/USD account selectable). Loan pickers in `ReviewSmsSheet` and Quick Add display all open loans converted into the active/detected account currency without switching accounts.
 Status (`open`, `partial`, `settled`) and progress ring are derived from repayments; overpayments
 mark `settled` with 0 remaining and show an overpaid badge. Due dates show in-app `overdue`,
 `due today` and `due soon` badges; `loan_reminder_log` is ready in SQL.
@@ -76,15 +72,16 @@ Missing: push notification delivery and scheduled reminder job (deferred to push
 
 ## Code
 
-| Where                                                        | What                                              |
-| ------------------------------------------------------------ | ------------------------------------------------- |
-| `supabase/migrations/20261122100000_loans_contacts.sql`      | Tables, RLS, triggers, `loan_id`, RPCs            |
-| `supabase/migrations/20261225001339_loan_close_writeoff.sql` | Loan write-off kinds, categories, RPCs            |
-| `packages/core/src/loans.ts`, `loans.test.ts`                | Derived status, due state, net worth math, Zod    |
-| `packages/app/src/features/contacts/`                        | Contacts directory, detail, editor & phone import |
-| `packages/app/src/features/loans/`                           | Money Loans panel, add/edit loan, detail & repay  |
-| `packages/app/src/features/accounts/`                        | `Accounts \| Loans` switch & Net Worth breakdown  |
-| `apps/mobile/src/lib/contacts.ts`                            | Android `expo-contacts` address-book reader       |
+| Where                                                                   | What                                                          |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `supabase/migrations/20261122100000_loans_contacts.sql`                 | Tables, RLS, triggers, `loan_id`, RPCs                        |
+| `supabase/migrations/20261225001339_loan_close_writeoff.sql`            | Loan write-off kinds, categories, RPCs                        |
+| `supabase/migrations/20261229061315_cross_currency_loan_repayments.sql` | `transactions.loan_amount`, cross-currency `upsert_repayment` |
+| `packages/core/src/loans.ts`, `loans.test.ts`                           | Derived status, due state, net worth math, Zod                |
+| `packages/app/src/features/contacts/`                                   | Contacts directory, detail, editor & phone import             |
+| `packages/app/src/features/loans/`                                      | Money Loans panel, add/edit loan, detail & repay              |
+| `packages/app/src/features/accounts/`                                   | `Accounts \| Loans` switch & Net Worth breakdown              |
+| `apps/mobile/src/lib/contacts.ts`                                       | Android `expo-contacts` address-book reader                   |
 
 Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/contacts`,
 `/contacts/[id]`.
@@ -106,6 +103,7 @@ Routes: `/money?view=loans`, `/loans/new`, `/loans/[id]`, `/loans/[id]/edit`, `/
 - 2026-12-24: `ContactDetailScreen` (`/contacts/[id]`, reached from By person mode) includes a `Record payment` button for open loans that opens `ContactRepaymentSheet`, applying partial or full payments oldest-first (FIFO) across open loans in one direction and currency (with direction/currency toggles when mixed, and any outgoing transaction fee applied once to the first leg).
 - 2026-12-25: Near-complete repayments (within 10% of remaining balance: 90%–99.9%) trigger close/forgive handling across `RepaymentSheet`, `ContactRepaymentSheet`, and `ReviewSmsSheet`: on a `lent` loan, saving prompts whether to close the loan and record the shortfall as **Loan Expense** (`loan_writeoff_expense`) or keep it open; on a `borrowed` loan, saving proceeds immediately and shows a toast alert with a `"Mark as Loan Income"` action (`loan_writeoff_income`). Write-off rows count in spending/income totals and budget alerts without altering any account balance.
 - 2026-12-24: Migrated `apps/mobile/src/lib/contacts.ts` to the Expo SDK 58 `expo-contacts` class-based API (`Contact.getAllDetails`, `getPermissionsAsync`, `requestPermissionsAsync`) since legacy `getContactsAsync` on the root import throws at runtime. Replaced all horizontal contact chip lists (splits, receivables, disbursements, SMS review) with the shared searchable vertical `ContactPickerSheet` drawer (single & multiple modes, inline `+ New`, and direct Android phone-contact selection with save-on-pick).
+- 2026-12-29: Added cross-currency (`BDT ↔ USD`) loan repayments everywhere (`ReviewSmsSheet`, Quick Add, `RepaymentSheet`, `ContactRepaymentSheet`) via `transactions.loan_amount` (unsigned minor units in `loans.asset`). Repayments always debit/credit the chosen/detected account in its own currency (`transactions.amount`), credit the loan by the FX-converted `loan_amount` (using the loan's saved `rate_to_base` or live FX rate, editable via `FxRatePill`), and loan pickers in `ReviewSmsSheet` and Quick Add display open loans converted into the active/detected account currency without switching accounts.
 
 ## Open questions
 

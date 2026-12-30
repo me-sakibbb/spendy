@@ -176,7 +176,7 @@ export function TransactionForm({
 
   const quickFillRemaining =
     editor.subType === 'repay_loan' || editor.subType === 'loan_repaid'
-      ? (editor.selectedRepayContact?.totalRemaining ?? 0n)
+      ? editor.selectedRepayRemainingInAccountAsset
       : editor.subType === 'disburse'
         ? (editor.selectedDisburseItem?.remainingAmount ??
           editor.selectedReceivable?.remainingToDisburse ??
@@ -399,20 +399,25 @@ export function TransactionForm({
                           <SelectableContactRow
                             key={group.key}
                             name={group.contactName}
-                            subtitle={group.subtitle}
-                            amountLabel={group.totalRemainingLabel}
+                            subtitle={group.displaySubtitle}
+                            amountLabel={group.displayAmountLabel}
                             amountTone={group.direction === 'lent' ? 'income' : 'expense'}
                             badge={group.direction}
                             selected={editor.selectedRepayGroupKey === group.key}
                             onPress={() => editor.setSelectedRepayGroupKey(group.key)}
                           />
                         ))}
-                        {editor.selectedRepayContact &&
-                        editor.selectedRepayContact.asset !== editor.asset ? (
-                          <Text className="text-destructive text-xs">
-                            Switch to a {displayAssetCode(editor.selectedRepayContact.asset)}{' '}
-                            account to record this repayment.
-                          </Text>
+                        {editor.isCrossCurrencyLoan && editor.selectedRepayContact ? (
+                          <View className="gap-2 pt-1">
+                            {editor.loanFx ? <FxRatePill fx={editor.loanFx} /> : null}
+                            {editor.crossCurrencyLoanCreditLabel ? (
+                              <Text className="text-muted-foreground text-center text-xs">
+                                Credits {editor.crossCurrencyLoanCreditLabel} toward{' '}
+                                {editor.selectedRepayContact.contactName}’s{' '}
+                                {displayAssetCode(editor.selectedRepayContact.asset)} loan
+                              </Text>
+                            ) : null}
+                          </View>
                         ) : editor.selectedRepayContact &&
                           editor.selectedRepayContact.openCount > 1 ? (
                           <Text className="text-muted-foreground text-xs">

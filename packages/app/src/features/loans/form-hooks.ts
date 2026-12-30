@@ -1,17 +1,20 @@
 import {
-  allocateContactRepayment,
+  allocateCrossCurrencyContactRepayment,
   BASE_CURRENCY,
   canHaveTransactionFee,
+  convertLoanAmount,
   dayKey,
   evaluateCloseLoanPrompt,
   FIAT_CURRENCIES,
   formatDayHeading,
   formatMoney,
   formatTime,
+  impliedRate,
   loanFormSchema,
   parseAmount,
   parseOptionalFee,
   repaymentFormSchema,
+  resolveLoanFxRate,
   toTypedAmount,
   uuidv7,
   type LoanCurrency,
@@ -290,32 +293,40 @@ export function useRepaymentEditor({
     shortfallLabel: string
   } | null>(null)
 
-  // Repayments must match the loan's asset (decision 2026-11-22).
+  // Repayments can use any active BDT or USD account (cross-currency converts via FX rate).
   const matchingAccounts = useMemo(
-    () => (accountsQuery.data ?? []).filter((a) => !a.archived && a.asset === loan.asset),
-    [accountsQuery.data, loan.asset],
+    () => (accountsQuery.data ?? []).filter((a) => !a.archived && LOAN_ASSETS.has(a.asset)),
+    [accountsQuery.data],
   )
 
   const defaultAccountId =
     repayment?.accountId ??
     matchingAccounts.find((a) => a.id === loan.accountId)?.id ??
+    matchingAccounts.find((a) => a.asset === loan.asset)?.id ??
     matchingAccounts[0]?.id ??
     ''
+
+  const initialAccountScale =
+    matchingAccounts.find((a) => a.id === defaultAccountId)?.scale ?? loan.scale
 
   const form = useZodForm(repaymentFormSchema, {
     accountId: defaultAccountId,
     amount: repayment
-      ? toInputAmount(repayment.amount, loan.scale)
+      ? toInputAmount(repayment.amount, initialAccountScale)
       : prefillAmount && prefillAmount > 0n
         ? toInputAmount(prefillAmount, loan.scale)
         : '',
-    fee: repayment && repayment.fee > 0n ? toInputAmount(repayment.fee, loan.scale) : '0',
+    fee: repayment && repayment.fee > 0n ? toInputAmount(repayment.fee, initialAccountScale) : '0',
     occurredAt: repayment ? new Date(repayment.occurredAt) : new Date(),
     note: repayment?.note ?? '',
   })
 
   const selectedAccountId = form.watch('accountId')
   const selectedAccount = matchingAccounts.find((a) => a.id === selectedAccountId) ?? null
+  const accountAsset = selectedAccount?.asset ?? loan.asset
+  const accountScale = selectedAccount?.scale ?? loan.scale
+  const isCrossCurrency = accountAsset !== loan.asset
+  const needsFx = isCrossCurrency || loan.asset !== BASE_CURRENCY
   const canHaveFee = canHaveTransactionFee(selectedAccount?.type, loan.direction === 'borrowed')
 
   useEffect(() => {
@@ -326,17 +337,48 @@ export function useRepaymentEditor({
     form.clearErrors('fee')
   }, [canHaveFee, form])
 
-  const presets = useMemo<RepaymentQuickPreset[]>(
-    () => (repayment ? [] : buildRepaymentPresets(loan.remaining, loan.scale)),
-    [loan.remaining, loan.scale, repayment],
-  )
+  const initialFxRate = useMemo(() => {
+    if (repayment) {
+      if (repayment.asset === 'BDT' && loan.asset === 'USD') {
+        return (
+          impliedRate(repayment.loanAmount, loan.scale, repayment.amount, accountScale) ??
+          loan.rateToBase
+        )
+      }
+      if (repayment.asset === 'USD') return repayment.rateToBase
+    }
+    return loan.rateToBase
+  }, [repayment, loan.asset, loan.scale, loan.rateToBase, accountScale])
 
   const fx = useFxRateOverride({
-    asset: loan.asset,
-    liveRate: loan.asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
-    initialRate: repayment && loan.asset !== BASE_CURRENCY ? repayment.rateToBase : null,
+    asset: needsFx ? 'USD' : BASE_CURRENCY,
+    liveRate: needsFx ? (ratesQuery.data?.usdBdt ?? null) : null,
+    initialRate: initialFxRate,
   })
-  const parsedAmount = parseAmount(form.watch('amount') || '', loan.scale)
+  const parsedAmount = parseAmount(form.watch('amount') || '', accountScale)
+  const loanCreditAmount =
+    parsedAmount !== null
+      ? isCrossCurrency
+        ? convertLoanAmount(parsedAmount, accountAsset, loan.asset, fx.effectiveRate)
+        : parsedAmount
+      : null
+  const loanCreditLabel =
+    isCrossCurrency && loanCreditAmount && loanCreditAmount > 0n
+      ? formatMoney(loanCreditAmount, loan.asset, loan.scale)
+      : null
+
+  const convertedRemaining = isCrossCurrency
+    ? convertLoanAmount(loan.remaining, loan.asset, accountAsset, fx.effectiveRate)
+    : loan.remaining
+  const fullPresetLabel = formatMoney(
+    convertedRemaining ?? loan.remaining,
+    accountAsset,
+    accountScale,
+  )
+  const presets = useMemo<RepaymentQuickPreset[]>(
+    () => (repayment ? [] : buildRepaymentPresets(convertedRemaining ?? 0n, accountScale)),
+    [convertedRemaining, accountScale, repayment],
+  )
 
   const mutation = useMutation({
     mutationFn: async ({
@@ -346,15 +388,21 @@ export function useRepaymentEditor({
       values: RepaymentFormValues
       closeLoan: boolean
     }) => {
-      const amount = parseAmount(values.amount, loan.scale)
+      const amount = parseAmount(values.amount, accountScale)
       if (amount === null || amount <= 0n) throw new UserError('Enter a valid amount.')
-      const fee = canHaveFee ? parseOptionalFee(values.fee, loan.scale) : 0n
-      if (fee === null) throw new UserError(`Use at most ${loan.scale} decimal places for fee.`)
+      const fee = canHaveFee ? parseOptionalFee(values.fee, accountScale) : 0n
+      if (fee === null) throw new UserError(`Use at most ${accountScale} decimal places for fee.`)
 
       const id = repayment?.id ?? uuidv7(randomBytes(10))
       const feeId = uuidv7(randomBytes(10))
-      const rateToBase =
-        loan.asset === BASE_CURRENCY ? null : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
+      const rateToBase = needsFx ? (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null) : null
+      const effectiveFx = fx.effectiveRate ?? ratesQuery.data?.usdBdt ?? null
+      const loanAmount = isCrossCurrency
+        ? convertLoanAmount(amount, accountAsset, loan.asset, effectiveFx)
+        : null
+      if (isCrossCurrency && (!loanAmount || loanAmount <= 0n)) {
+        throw new UserError('Enter a valid USD/BDT exchange rate.')
+      }
       const occurredAt = values.occurredAt.toISOString()
 
       await ledger.saveRepayment({
@@ -362,6 +410,7 @@ export function useRepaymentEditor({
         loanId: loan.id,
         accountId: values.accountId,
         amount,
+        loanAmount,
         fee,
         feeId,
         occurredAt,
@@ -374,7 +423,7 @@ export function useRepaymentEditor({
       })
 
       return {
-        amount,
+        loanAmount: loanAmount ?? amount,
         closeLoan,
         accountId: values.accountId,
         occurredAt,
@@ -387,7 +436,7 @@ export function useRepaymentEditor({
       setServerError(null)
       await invalidate()
       if (!repayment && !res.closeLoan) {
-        const evalRes = evaluateCloseLoanPrompt(loan.remaining, res.amount, loan.direction)
+        const evalRes = evaluateCloseLoanPrompt(loan.remaining, res.loanAmount, loan.direction)
         if (evalRes.shouldAlertForgiven) {
           const shortfallLabel = formatMoney(evalRes.shortfall, loan.asset, loan.scale)
           toast.show({
@@ -413,10 +462,20 @@ export function useRepaymentEditor({
 
   const submit = form.handleSubmit((values) => {
     if (!fx.validateDraft()) return
+    if (isCrossCurrency && !fx.effectiveRate) {
+      setServerError('Enter a valid USD/BDT exchange rate.')
+      return
+    }
     if (!repayment) {
-      const amount = parseAmount(values.amount, loan.scale)
-      if (amount !== null && amount > 0n) {
-        const evalRes = evaluateCloseLoanPrompt(loan.remaining, amount, loan.direction)
+      const amount = parseAmount(values.amount, accountScale)
+      const credit =
+        amount !== null && amount > 0n
+          ? isCrossCurrency
+            ? convertLoanAmount(amount, accountAsset, loan.asset, fx.effectiveRate)
+            : amount
+          : null
+      if (credit !== null && credit > 0n) {
+        const evalRes = evaluateCloseLoanPrompt(loan.remaining, credit, loan.direction)
         if (evalRes.shouldPromptClose) {
           setPendingClose({
             values,
@@ -434,9 +493,14 @@ export function useRepaymentEditor({
   return {
     form,
     accounts: matchingAccounts,
+    accountAsset,
+    accountScale,
+    isCrossCurrency,
+    loanCreditLabel,
+    fullPresetLabel,
     canHaveFee,
     presets,
-    currencySymbol: loan.asset === 'USD' ? '$' : '৳',
+    currencySymbol: accountAsset === 'USD' ? '$' : '৳',
     parsedAmount,
     fx,
     dateDisplay: `${formatDayHeading(dayKey(occurredAt))}, ${formatTime(occurredAt)}`,
@@ -459,18 +523,22 @@ export function useRepaymentEditor({
     resetFor: (target?: LoanRepayment | null, prefill?: bigint | null) => {
       setServerError(null)
       setPendingClose(null)
+      const targetAccountId =
+        target?.accountId ??
+        matchingAccounts.find((a) => a.id === loan.accountId)?.id ??
+        matchingAccounts.find((a) => a.asset === loan.asset)?.id ??
+        matchingAccounts[0]?.id ??
+        ''
+      const targetScale =
+        matchingAccounts.find((a) => a.id === targetAccountId)?.scale ?? loan.scale
       form.reset({
-        accountId:
-          target?.accountId ??
-          matchingAccounts.find((a) => a.id === loan.accountId)?.id ??
-          matchingAccounts[0]?.id ??
-          '',
+        accountId: targetAccountId,
         amount: target
-          ? toInputAmount(target.amount, loan.scale)
+          ? toInputAmount(target.amount, targetScale)
           : prefill && prefill > 0n
             ? toInputAmount(prefill, loan.scale)
             : '',
-        fee: target && target.fee > 0n ? toInputAmount(target.fee, loan.scale) : '0',
+        fee: target && target.fee > 0n ? toInputAmount(target.fee, targetScale) : '0',
         occurredAt: target ? new Date(target.occurredAt) : new Date(),
         note: target?.note ?? '',
       })
@@ -555,12 +623,17 @@ export function useContactRepaymentEditor({
   const totalRemainingLabel = formatMoney(totalRemaining, asset, scale)
 
   const matchingAccounts = useMemo(
-    () => (accountsQuery.data ?? []).filter((a) => !a.archived && a.asset === asset),
-    [accountsQuery.data, asset],
+    () => (accountsQuery.data ?? []).filter((a) => !a.archived && LOAN_ASSETS.has(a.asset)),
+    [accountsQuery.data],
+  )
+  const sameAssetAccounts = useMemo(
+    () => matchingAccounts.filter((a) => a.asset === asset),
+    [matchingAccounts, asset],
   )
 
   const form = useZodForm(repaymentFormSchema, {
-    accountId: pickDefaultAccountId(bucketLoans, matchingAccounts),
+    accountId:
+      pickDefaultAccountId(bucketLoans, sameAssetAccounts) || (matchingAccounts[0]?.id ?? ''),
     amount: '',
     fee: '0',
     occurredAt: new Date(),
@@ -569,6 +642,10 @@ export function useContactRepaymentEditor({
 
   const selectedAccountId = form.watch('accountId')
   const selectedAccount = matchingAccounts.find((a) => a.id === selectedAccountId) ?? null
+  const accountAsset = selectedAccount?.asset ?? asset
+  const accountScale = selectedAccount?.scale ?? scale
+  const isCrossCurrency = accountAsset !== asset
+  const needsFx = isCrossCurrency || asset !== BASE_CURRENCY
   const canHaveFee = canHaveTransactionFee(selectedAccount?.type, direction === 'borrowed')
 
   useEffect(() => {
@@ -579,33 +656,57 @@ export function useContactRepaymentEditor({
     form.clearErrors('fee')
   }, [canHaveFee, form])
 
-  const presets = useMemo(
-    () => buildRepaymentPresets(totalRemaining, scale),
-    [totalRemaining, scale],
-  )
-
   const fx = useFxRateOverride({
-    asset,
-    liveRate: asset === BASE_CURRENCY ? null : (ratesQuery.data?.usdBdt ?? null),
+    asset: needsFx ? 'USD' : BASE_CURRENCY,
+    liveRate: needsFx ? (ratesQuery.data?.usdBdt ?? null) : null,
+    initialRate: resolveLoanFxRate(bucketLoans, null),
   })
-  const parsedAmount = parseAmount(form.watch('amount') || '', scale)
+  const parsedAmount = parseAmount(form.watch('amount') || '', accountScale)
+  const convertedRemaining = isCrossCurrency
+    ? convertLoanAmount(totalRemaining, asset, accountAsset, fx.effectiveRate)
+    : totalRemaining
+  const fullPresetLabel = formatMoney(
+    convertedRemaining ?? totalRemaining,
+    accountAsset,
+    accountScale,
+  )
+  const presets = useMemo(
+    () => buildRepaymentPresets(convertedRemaining ?? 0n, accountScale),
+    [convertedRemaining, accountScale],
+  )
+  const loanCreditAmount =
+    parsedAmount !== null
+      ? isCrossCurrency
+        ? convertLoanAmount(parsedAmount, accountAsset, asset, fx.effectiveRate)
+        : parsedAmount
+      : null
+  const loanCreditLabel =
+    isCrossCurrency && loanCreditAmount && loanCreditAmount > 0n
+      ? formatMoney(loanCreditAmount, asset, scale)
+      : null
 
   const allocationViews = useMemo<ContactAllocationView[]>(() => {
     if (!parsedAmount || parsedAmount <= 0n || bucketLoans.length === 0) return []
     const byId = new Map(bucketLoans.map((l) => [l.id, l]))
-    return allocateContactRepayment(bucketLoans, parsedAmount).map((alloc) => {
+    return allocateCrossCurrencyContactRepayment(
+      bucketLoans,
+      parsedAmount,
+      accountAsset,
+      asset,
+      fx.effectiveRate,
+    ).map((alloc) => {
       const target = byId.get(alloc.loanId)
       return {
         loanId: alloc.loanId,
         loanLabel: target ? target.note || target.openedLabel : 'Loan',
-        amountLabel: formatMoney(alloc.amount, asset, scale),
+        amountLabel: formatMoney(alloc.loanAmount, asset, scale),
         settles: alloc.settles,
       }
     })
-  }, [bucketLoans, parsedAmount, asset, scale])
+  }, [bucketLoans, parsedAmount, accountAsset, asset, fx.effectiveRate, scale])
 
   const overpayAmount =
-    parsedAmount && parsedAmount > totalRemaining ? parsedAmount - totalRemaining : 0n
+    loanCreditAmount && loanCreditAmount > totalRemaining ? loanCreditAmount - totalRemaining : 0n
   const overpayLabel = overpayAmount > 0n ? formatMoney(overpayAmount, asset, scale) : null
   const settlesAll =
     allocationViews.length > 0 &&
@@ -616,17 +717,17 @@ export function useContactRepaymentEditor({
     const nextLoans = openLoans.filter(
       (l) => l.direction === nextDirection && l.remaining > 0n && l.asset === nextAsset,
     )
-    const nextAccounts = (accountsQuery.data ?? []).filter(
-      (a) => !a.archived && a.asset === nextAsset,
-    )
+    const nextSameAssetAccounts = matchingAccounts.filter((a) => a.asset === nextAsset)
     setDirectionState(nextDirection)
     setAssetState(nextAsset)
     setServerError(null)
     form.setValue('amount', '', { shouldValidate: false })
     form.setValue('fee', '0', { shouldValidate: false })
-    form.setValue('accountId', pickDefaultAccountId(nextLoans, nextAccounts), {
-      shouldValidate: false,
-    })
+    form.setValue(
+      'accountId',
+      pickDefaultAccountId(nextLoans, nextSameAssetAccounts) || (matchingAccounts[0]?.id ?? ''),
+      { shouldValidate: false },
+    )
     form.clearErrors()
   }
 
@@ -648,12 +749,20 @@ export function useContactRepaymentEditor({
       values: RepaymentFormValues
       closeLoan: boolean
     }) => {
-      const amount = parseAmount(values.amount, scale)
+      const amount = parseAmount(values.amount, accountScale)
       if (amount === null || amount <= 0n) throw new UserError('Enter a valid amount.')
-      const fee = canHaveFee ? parseOptionalFee(values.fee, scale) : 0n
-      if (fee === null) throw new UserError(`Use at most ${scale} decimal places for fee.`)
+      const fee = canHaveFee ? parseOptionalFee(values.fee, accountScale) : 0n
+      if (fee === null) throw new UserError(`Use at most ${accountScale} decimal places for fee.`)
 
-      const plan = allocateContactRepayment(bucketLoans, amount)
+      const rateToBase = needsFx ? (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null) : null
+      const effectiveFx = fx.effectiveRate ?? ratesQuery.data?.usdBdt ?? null
+      const plan = allocateCrossCurrencyContactRepayment(
+        bucketLoans,
+        amount,
+        accountAsset,
+        asset,
+        effectiveFx,
+      )
       if (plan.length === 0) throw new UserError('No open loans to apply this payment to.')
 
       const acct = matchingAccounts.find((a) => a.id === values.accountId)
@@ -661,8 +770,6 @@ export function useContactRepaymentEditor({
         throw new UserError('Insufficient balance.')
       }
 
-      const rateToBase =
-        asset === BASE_CURRENCY ? null : (fx.rateForSubmit ?? ratesQuery.data?.usdBdt ?? null)
       const occurredAt = values.occurredAt.toISOString()
       const updatedAt = new Date().toISOString()
       const savedIds: string[] = []
@@ -676,7 +783,8 @@ export function useContactRepaymentEditor({
             id: repId,
             loanId: leg.loanId,
             accountId: values.accountId,
-            amount: leg.amount,
+            amount: leg.accountAmount,
+            loanAmount: isCrossCurrency ? leg.loanAmount : null,
             fee: i === 0 ? fee : 0n,
             feeId: i === 0 ? uuidv7(randomBytes(10)) : undefined,
             occurredAt,
@@ -707,7 +815,7 @@ export function useContactRepaymentEditor({
       const lastLeg = plan[plan.length - 1]!
       const lastLoan = bucketLoans.find((l) => l.id === lastLeg.loanId)
       const evalRes = lastLoan
-        ? evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.amount, direction)
+        ? evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.loanAmount, direction)
         : null
 
       return {
@@ -761,13 +869,23 @@ export function useContactRepaymentEditor({
 
   const submit = form.handleSubmit((values) => {
     if (!fx.validateDraft()) return
-    const amount = parseAmount(values.amount, scale)
+    if (isCrossCurrency && !fx.effectiveRate) {
+      setServerError('Enter a valid USD/BDT exchange rate.')
+      return
+    }
+    const amount = parseAmount(values.amount, accountScale)
     if (amount !== null && amount > 0n) {
-      const plan = allocateContactRepayment(bucketLoans, amount)
+      const plan = allocateCrossCurrencyContactRepayment(
+        bucketLoans,
+        amount,
+        accountAsset,
+        asset,
+        fx.effectiveRate,
+      )
       const lastLeg = plan[plan.length - 1]
       const lastLoan = lastLeg ? bucketLoans.find((l) => l.id === lastLeg.loanId) : undefined
       if (lastLeg && lastLoan) {
-        const evalRes = evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.amount, direction)
+        const evalRes = evaluateCloseLoanPrompt(lastLoan.remaining, lastLeg.loanAmount, direction)
         if (evalRes.shouldPromptClose) {
           setPendingClose({
             values,
@@ -789,6 +907,11 @@ export function useContactRepaymentEditor({
     hasBorrowed,
     setDirection,
     asset,
+    accountAsset,
+    accountScale,
+    isCrossCurrency,
+    loanCreditLabel,
+    fullPresetLabel,
     availableAssets,
     setAsset,
     bucketLoans,
@@ -825,15 +948,14 @@ export function useContactRepaymentEditor({
       const nextLoans = openLoans.filter(
         (l) => l.direction === nextDirection && l.remaining > 0n && l.asset === nextAsset,
       )
-      const nextAccounts = (accountsQuery.data ?? []).filter(
-        (a) => !a.archived && a.asset === nextAsset,
-      )
+      const nextSameAssetAccounts = matchingAccounts.filter((a) => a.asset === nextAsset)
       setDirectionState(nextDirection)
       setAssetState(nextAsset)
       setServerError(null)
       setPendingClose(null)
       form.reset({
-        accountId: pickDefaultAccountId(nextLoans, nextAccounts),
+        accountId:
+          pickDefaultAccountId(nextLoans, nextSameAssetAccounts) || (matchingAccounts[0]?.id ?? ''),
         amount: '',
         fee: '0',
         occurredAt: new Date(),

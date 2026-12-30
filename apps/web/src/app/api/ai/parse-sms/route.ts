@@ -303,8 +303,8 @@ export async function POST(request: Request) {
       .map((l) => {
         const summary = summarizeLoan(
           l.principal,
-          l.repayments.map((r) => r.amount),
-          l.writeOffs.map((w) => w.amount),
+          l.repayments.map((r) => r.loanAmount),
+          l.writeOffs.map((w) => w.loanAmount),
         )
         return {
           id: l.id,

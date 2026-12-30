@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { BASE_CURRENCY, FIAT_CURRENCIES } from './constants'
+import { convertMinor, convertMinorInverse } from './money'
 import { dayKey, type DayKey } from './month'
 import { toBase, type Rates } from './net-worth'
 import { amountInputSchema } from './profile'
@@ -156,6 +157,123 @@ export function allocateContactRepayment(
     left -= applied
   }
   return allocations
+}
+
+export type CrossCurrencyRepaymentAllocation = {
+  loanId: string
+  /** Amount in the account's currency (unsigned minor units). */
+  accountAmount: bigint
+  /** Amount credited toward the loan in the loan's currency (unsigned minor units). */
+  loanAmount: bigint
+  settles: boolean
+}
+
+function loanAssetScale(asset: string): number {
+  return asset === 'USD' ? FIAT_CURRENCIES.USD.scale : FIAT_CURRENCIES.BDT.scale
+}
+
+/**
+ * Converts a minor-unit amount between BDT and USD using `usdBdtRate` (BDT per 1 USD).
+ * Returns `amount` unchanged when `fromAsset === toAsset`, or `null` if the rate is missing/invalid.
+ */
+export function convertLoanAmount(
+  amount: bigint,
+  fromAsset: string,
+  toAsset: string,
+  usdBdtRate: string | null | undefined,
+): bigint | null {
+  if (fromAsset === toAsset) return amount
+  if (!usdBdtRate) return null
+  const fromScale = loanAssetScale(fromAsset)
+  const toScale = loanAssetScale(toAsset)
+  try {
+    if (fromAsset === 'USD' && toAsset === 'BDT') {
+      return convertMinor(amount, fromScale, usdBdtRate, toScale)
+    }
+    if (fromAsset === 'BDT' && toAsset === 'USD') {
+      return convertMinorInverse(amount, fromScale, usdBdtRate, toScale)
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+/**
+ * Returns the first saved `rateToBase` among a set of loans (for USD loans), falling back to `liveUsdBdt`.
+ */
+export function resolveLoanFxRate(
+  loans: readonly { asset: string; rateToBase?: string | null }[],
+  liveUsdBdt: string | null | undefined,
+): string | null {
+  for (const loan of loans) {
+    if (loan.asset !== BASE_CURRENCY && loan.rateToBase) {
+      return loan.rateToBase
+    }
+  }
+  return liveUsdBdt ?? null
+}
+
+/**
+ * Allocates an account-currency repayment oldest-first (FIFO) across open loans in `loanAsset`.
+ * When `accountAsset !== loanAsset`, converts `accountAmount` to `loanAsset` via `usdBdtRate`,
+ * allocates in `loanAsset`, and splits `accountAmount` proportionally across legs so the sum of
+ * `accountAmount` across legs equals the input `accountAmount` with zero rounding drift.
+ */
+export function allocateCrossCurrencyContactRepayment(
+  loans: readonly OpenLoanSlot[],
+  accountAmount: bigint,
+  accountAsset: string,
+  loanAsset: string,
+  usdBdtRate: string | null | undefined,
+): CrossCurrencyRepaymentAllocation[] {
+  if (accountAmount <= 0n) return []
+  if (accountAsset === loanAsset) {
+    return allocateContactRepayment(loans, accountAmount).map((leg) => ({
+      loanId: leg.loanId,
+      accountAmount: leg.amount,
+      loanAmount: leg.amount,
+      settles: leg.settles,
+    }))
+  }
+
+  const totalLoanCredit = convertLoanAmount(accountAmount, accountAsset, loanAsset, usdBdtRate)
+  if (totalLoanCredit === null || totalLoanCredit <= 0n) return []
+
+  const plan = allocateContactRepayment(loans, totalLoanCredit)
+  if (plan.length === 0) return []
+  if (plan.length === 1) {
+    const leg = plan[0]!
+    return [
+      {
+        loanId: leg.loanId,
+        accountAmount,
+        loanAmount: leg.amount,
+        settles: leg.settles,
+      },
+    ]
+  }
+
+  const result: CrossCurrencyRepaymentAllocation[] = []
+  let allocatedAccount = 0n
+  for (let i = 0; i < plan.length; i += 1) {
+    const leg = plan[i]!
+    const isLast = i === plan.length - 1
+    let legAccountAmount = isLast
+      ? accountAmount - allocatedAccount
+      : (accountAmount * leg.amount) / totalLoanCredit
+    const maxAllowed = accountAmount - allocatedAccount
+    if (legAccountAmount > maxAllowed) legAccountAmount = maxAllowed
+    if (legAccountAmount < 0n) legAccountAmount = 0n
+    allocatedAccount += legAccountAmount
+    result.push({
+      loanId: leg.loanId,
+      accountAmount: legAccountAmount,
+      loanAmount: leg.amount,
+      settles: leg.settles,
+    })
+  }
+  return result
 }
 
 /**
