@@ -61,6 +61,13 @@ function withAnalyticsLedger(ledger: LedgerRepository, analytics?: Analytics): L
         source: drafts[0]?.source ?? 'manual',
       })
     },
+    async saveBudgetItems(month, drafts, updatedAt) {
+      await ledger.saveBudgetItems(month, drafts, updatedAt)
+      analytics.capture('budget_items_saved', {
+        count: drafts.length,
+        source: drafts[0]?.source ?? 'manual',
+      })
+    },
     async saveLoan(draft) {
       const ok = await ledger.saveLoan(draft)
       if (ok) {

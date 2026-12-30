@@ -268,6 +268,41 @@ export type BudgetDraft = {
   source: BudgetSource
 }
 
+export type BudgetItemSource = 'manual' | 'recurring' | 'suggestion'
+
+/** A persisted planned transaction (expense or income) backing a month's category budget (F18). */
+export type BudgetItem = {
+  id: string
+  month: Month
+  kind: EntryKind
+  categoryId: string
+  /** Unsigned BDT poisha. */
+  amountBase: bigint
+  note: string | null
+  source: BudgetItemSource
+  recurringRuleId: string | null
+  occurrenceCount: number | null
+  updatedAt: string
+}
+
+export type BudgetItemDraft = {
+  id: string
+  kind: EntryKind
+  categoryId: string
+  /** Unsigned BDT poisha. */
+  amountBase: bigint
+  note: string | null
+  source: BudgetItemSource
+  recurringRuleId?: string | null
+  occurrenceCount?: number | null
+}
+
+/** Live planned items for a month plus every recurring rule id already synced (incl. tombstones). */
+export type BudgetItemsResult = {
+  items: BudgetItem[]
+  syncedRecurringRuleIds: string[]
+}
+
 /** A month-end carry-over choice (F21). `amountBase` is the signed leftover the server computed. */
 export type RolloverDecision = {
   fromMonth: Month
@@ -304,8 +339,10 @@ export type LoanRepayment = {
   loanId: string
   accountId: string
   asset: string
-  /** Unsigned minor units of `asset`. */
+  /** Unsigned minor units of `asset` (the account's currency). */
   amount: bigint
+  /** Unsigned minor units in the loan's currency (equals `amount` when same currency). */
+  loanAmount: bigint
   /** Unsigned minor units of `asset` for the linked fee leg (repay_out only); 0n when none. */
   fee: bigint
   /** Unsigned BDT poisha at repayment time. */
@@ -325,6 +362,8 @@ export type LoanWriteOff = {
   kind: 'loan_writeoff_expense' | 'loan_writeoff_income'
   /** Unsigned minor units of `asset`. */
   amount: bigint
+  /** Unsigned minor units in the loan's currency (equals `amount` when same currency). */
+  loanAmount: bigint
   /** Unsigned BDT poisha at write-off time. */
   baseAmount: bigint
   occurredAt: string
@@ -383,9 +422,11 @@ export type RepaymentDraft = {
   id: string
   loanId: string
   accountId: string
-  /** Unsigned minor units of the loan's asset. */
+  /** Unsigned minor units of the account's asset. */
   amount: bigint
-  /** Unsigned minor units of the loan's asset; 0 for no fee (non-cash repay_out only). */
+  /** Optional unsigned minor units in the loan's asset when account currency differs from loan currency. */
+  loanAmount?: bigint | null
+  /** Unsigned minor units of the account's asset; 0 for no fee (non-cash repay_out only). */
   fee?: bigint
   /** Fee leg id, used only when the fee leg is first written. */
   feeId?: string
@@ -471,6 +512,12 @@ export type LedgerRepository = {
   saveBudgets(month: Month, drafts: BudgetDraft[], updatedAt: string): Promise<void>
   /** False when it was already removed or has a newer edit. */
   deleteBudget(id: string, updatedAt: string): Promise<boolean>
+  /** A month's live planned budget items plus synced recurring rule tombstones (F18). */
+  listBudgetItems(month: Month): Promise<BudgetItemsResult>
+  /** Upserts planned budget items for one month; idempotent for recurring auto-sync. */
+  saveBudgetItems(month: Month, drafts: BudgetItemDraft[], updatedAt: string): Promise<void>
+  /** Soft-deletes one planned budget item. */
+  deleteBudgetItem(id: string, updatedAt: string): Promise<boolean>
   /** Spending (expenses + fees) per month and category, months `from` through `to`. */
   listSpending(from: Month, to: Month): Promise<CategorySpending[]>
   /** Spending (fees folded in) and income per month and category, `from` through `to` (F23-F26). */

@@ -339,6 +339,73 @@ export type Database = {
           },
         ]
       }
+      budget_items: {
+        Row: {
+          amount_base: number
+          category_id: string
+          created_at: string
+          deleted_at: string | null
+          id: string
+          kind: string
+          month: string
+          note: string | null
+          occurrence_count: number | null
+          recurring_rule_id: string | null
+          server_seq: number
+          source: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_base: number
+          category_id: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          kind?: string
+          month: string
+          note?: string | null
+          occurrence_count?: number | null
+          recurring_rule_id?: string | null
+          server_seq: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          amount_base?: number
+          category_id?: string
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          kind?: string
+          month?: string
+          note?: string | null
+          occurrence_count?: number | null
+          recurring_rule_id?: string | null
+          server_seq?: number
+          source?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_items_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "budget_items_recurring_rule_id_fkey"
+            columns: ["recurring_rule_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_rules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       budgets: {
         Row: {
           amount_base: number
@@ -1904,6 +1971,7 @@ export type Database = {
           group_id: string | null
           id: string
           kind: string
+          loan_amount: number | null
           loan_id: string | null
           merchant: string | null
           note: string | null
@@ -1931,6 +1999,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           kind: string
+          loan_amount?: number | null
           loan_id?: string | null
           merchant?: string | null
           note?: string | null
@@ -1957,6 +2026,7 @@ export type Database = {
           group_id?: string | null
           id?: string
           kind?: string
+          loan_amount?: number | null
           loan_id?: string | null
           merchant?: string | null
           note?: string | null
@@ -2213,6 +2283,10 @@ export type Database = {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
       }
+      delete_budget_item: {
+        Args: { p_id: string; p_updated_at: string }
+        Returns: boolean
+      }
       delete_contact: {
         Args: { p_id: string; p_updated_at: string }
         Returns: boolean
@@ -2329,6 +2403,10 @@ export type Database = {
           id: string
           kind: string
         }[]
+      }
+      recalc_category_budget: {
+        Args: { p_category_id: string; p_month: string; p_user_id: string }
+        Returns: undefined
       }
       recompute_crypto_cost_basis: {
         Args: { p_account_id: string; p_asset: string }
@@ -2486,6 +2564,10 @@ export type Database = {
         Args: { p_color: string; p_icon: string; p_id: string; p_name: string }
         Returns: undefined
       }
+      upsert_budget_items: {
+        Args: { p_items: Json; p_month: string; p_updated_at: string }
+        Returns: undefined
+      }
       upsert_budgets: {
         Args: { p_items: Json; p_month: string; p_updated_at: string }
         Returns: undefined
@@ -2568,6 +2650,7 @@ export type Database = {
           p_fee_amount?: string
           p_fee_id?: string
           p_id: string
+          p_loan_amount?: string
           p_loan_id: string
           p_note: string
           p_occurred_at: string

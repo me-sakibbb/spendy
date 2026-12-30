@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
   computeNextDueDate,
+  computePrevDueDate,
   describeRecurringSchedule,
   normalizedMonthlyMinor,
   recurringDueState,
+  recurringOccurrencesInMonth,
   type RecurringSchedule,
 } from './recurring'
 
@@ -158,5 +160,147 @@ describe('describeRecurringSchedule', () => {
         byMonthday: null,
       }),
     ).toBe('Every Mon, Wed, Fri')
+  })
+})
+
+describe('computePrevDueDate & recurringOccurrencesInMonth', () => {
+  it('reverses weekly and monthly schedules', () => {
+    const monWedFri: RecurringSchedule = {
+      freq: 'weekly',
+      intervalUnit: 'week',
+      intervalCount: 1,
+      byWeekday: [1, 3, 5],
+      byMonthday: null,
+    }
+    expect(computePrevDueDate('2026-11-30', monWedFri)).toBe('2026-11-27')
+    expect(computePrevDueDate('2026-11-27', monWedFri)).toBe('2026-11-25')
+    expect(computePrevDueDate('2026-03-31', monthly(31))).toBe('2026-02-28')
+    expect(computePrevDueDate('2026-01-15', monthly(15))).toBe('2025-12-15')
+  })
+
+  it('counts weekly 4x and 5x months accurately', () => {
+    // Nov 2026: Mondays are 2, 9, 16, 23, 30 (5 Mondays). Sundays are 1, 8, 15, 22, 29 (5).
+    // Tuesdays are 3, 10, 17, 24 (4 Tuesdays).
+    const weeklyMon: RecurringSchedule = {
+      freq: 'weekly',
+      intervalUnit: 'week',
+      intervalCount: 1,
+      byWeekday: [1],
+      byMonthday: null,
+    }
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          ...weeklyMon,
+          nextDueDate: '2026-11-02',
+          lastDueDate: null,
+          pausedAt: null,
+          endsAt: null,
+          remainingOccurrences: null,
+        },
+        '2026-11',
+      ),
+    ).toBe(5)
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          ...weeklyMon,
+          byWeekday: [2],
+          nextDueDate: '2026-11-03',
+          lastDueDate: null,
+          pausedAt: null,
+          endsAt: null,
+          remainingOccurrences: null,
+        },
+        '2026-11',
+      ),
+    ).toBe(4)
+  })
+
+  it('includes already-posted occurrences in the current month', () => {
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          freq: 'weekly',
+          intervalUnit: 'week',
+          intervalCount: 1,
+          byWeekday: [1],
+          byMonthday: null,
+          nextDueDate: '2026-11-16',
+          lastDueDate: '2026-11-09',
+          pausedAt: null,
+          endsAt: null,
+          remainingOccurrences: null,
+        },
+        '2026-11',
+      ),
+    ).toBe(5)
+  })
+
+  it('respects paused, endsAt, remainingOccurrences, and yearly schedules', () => {
+    const base = {
+      ...monthly(1),
+      nextDueDate: '2026-11-01' as const,
+      lastDueDate: null,
+      pausedAt: null,
+      endsAt: null,
+      remainingOccurrences: null,
+    }
+    expect(
+      recurringOccurrencesInMonth({ ...base, pausedAt: '2026-10-01T00:00:00Z' }, '2026-11'),
+    ).toBe(0)
+    expect(recurringOccurrencesInMonth({ ...base, remainingOccurrences: 0 }, '2026-11')).toBe(0)
+    expect(recurringOccurrencesInMonth({ ...base, endsAt: '2026-10-31' }, '2026-11')).toBe(0)
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          freq: 'daily',
+          intervalUnit: 'day',
+          intervalCount: 1,
+          byWeekday: null,
+          byMonthday: null,
+          nextDueDate: '2026-11-01',
+          lastDueDate: null,
+          pausedAt: null,
+          endsAt: '2026-11-10',
+          remainingOccurrences: 5,
+        },
+        '2026-11',
+      ),
+    ).toBe(5)
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          freq: 'yearly',
+          intervalUnit: 'year',
+          intervalCount: 1,
+          byWeekday: null,
+          byMonthday: null,
+          nextDueDate: '2026-12-15',
+          lastDueDate: null,
+          pausedAt: null,
+          endsAt: null,
+          remainingOccurrences: null,
+        },
+        '2026-11',
+      ),
+    ).toBe(0)
+    expect(
+      recurringOccurrencesInMonth(
+        {
+          freq: 'yearly',
+          intervalUnit: 'year',
+          intervalCount: 1,
+          byWeekday: null,
+          byMonthday: null,
+          nextDueDate: '2026-12-15',
+          lastDueDate: null,
+          pausedAt: null,
+          endsAt: null,
+          remainingOccurrences: null,
+        },
+        '2026-12',
+      ),
+    ).toBe(1)
   })
 })

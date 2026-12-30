@@ -56,6 +56,8 @@ export const queryKeys = {
   budgetsAll: (userId: string | undefined) => ['budgets', userId] as const,
   budgets: (userId: string | undefined, month: Month) =>
     ['budgets', userId, 'month', month] as const,
+  budgetItems: (userId: string | undefined, month: Month) =>
+    ['budgets', userId, 'items', month] as const,
   spending: (userId: string | undefined, from: Month, to: Month) =>
     ['budgets', userId, 'spending', from, to] as const,
   daySpending: (userId: string | undefined, day: DayKey) =>

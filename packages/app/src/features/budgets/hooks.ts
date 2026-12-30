@@ -1,4 +1,5 @@
 import {
+  BASE_CURRENCY,
   budgetLimit,
   budgetProgress,
   daysInMonth,
@@ -12,27 +13,34 @@ import {
   indexSpending,
   monthlyLimit,
   monthPace,
+  recurringOccurrencesInMonth,
   rolloverLeftover,
   shiftMonth,
   spentFor,
   suggestBudgets,
   SUGGESTION_MAX_MONTHS,
+  toBase,
   uuidv7,
   type BudgetCategoryRef,
   type BudgetKey,
   type BudgetLevel,
   type BudgetProgress,
   type BudgetSuggestion,
+  type CategoryTotal,
   type DayKey,
+  type EntryKind,
   type Month,
   type SpendingIndex,
 } from '@spendy/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type {
   Budget,
   BudgetDraft,
+  BudgetItem,
+  BudgetItemDraft,
+  BudgetItemSource,
   Category,
   RolloverChoice,
   RolloverDecision,
@@ -41,10 +49,12 @@ import { useAppRouter, useSearchParam } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
+import { useAccounts, useRates } from '../accounts/hooks'
 import { errorMessage } from '../auth/errors'
 import { useSession } from '../auth/session'
 import { useCategories, type Categories } from '../categories/hooks'
 import { useSelectedMonth, useToday, type Today } from '../month/hooks'
+import { useRecurringRules } from '../recurring'
 import { useToast } from '../toast/toast'
 
 // Budgets use base amounts (system-design 3); the formatters live in core so reports share them.
@@ -116,6 +126,30 @@ export function useRolloverDecisions(fromMonth: Month, enabled: boolean) {
   })
 }
 
+/** A month's live planned budget items plus synced recurring rule tombstones (F18). */
+export function useBudgetItems(month: Month) {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.budgetItems(userId, month),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listBudgetItems(month),
+  })
+}
+
+/** Actual expense/income totals for a single month (used for income received-vs-planned). */
+function useBudgetMonthTotals(month: Month) {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.monthTotals(userId, month, month),
+    enabled: Boolean(userId),
+    queryFn: () => ledger.listMonthTotals(month, month),
+  })
+}
+
 /** Category refs for the core budget math: every expense category, archived included. */
 export function expenseCategoryRefs(categories: Categories | undefined): BudgetCategoryRef[] {
   return (categories?.all ?? [])
@@ -181,6 +215,58 @@ export function useDeleteBudget() {
   return { remove: remove.mutateAsync, isPending: remove.isPending }
 }
 
+/** Upserts planned budget items for one month (manual, recurring auto-sync, or suggestion). */
+export function useSaveBudgetItems() {
+  const ledger = useLedger()
+  const invalidate = useInvalidateBudgets()
+
+  return useMutation({
+    mutationFn: ({ month, drafts }: { month: Month; drafts: BudgetItemDraft[] }) =>
+      ledger.saveBudgetItems(month, drafts, new Date().toISOString()),
+    onSettled: invalidate,
+  })
+}
+
+/** Removes a planned budget item with an Undo toast; Undo restores the exact row. */
+export function useDeleteBudgetItem() {
+  const ledger = useLedger()
+  const invalidate = useInvalidateBudgets()
+  const save = useSaveBudgetItems()
+  const toast = useToast()
+
+  const remove = useMutation({
+    mutationFn: (item: BudgetItem) => ledger.deleteBudgetItem(item.id, new Date().toISOString()),
+    onSuccess: (_deleted, item) =>
+      toast.show({
+        message: 'Planned item removed',
+        actionLabel: 'Undo',
+        onAction: () =>
+          save.mutate(
+            {
+              month: item.month,
+              drafts: [
+                {
+                  id: item.id,
+                  kind: item.kind,
+                  categoryId: item.categoryId,
+                  amountBase: item.amountBase,
+                  note: item.note,
+                  source: item.source,
+                  recurringRuleId: item.recurringRuleId,
+                  occurrenceCount: item.occurrenceCount,
+                },
+              ],
+            },
+            { onError: (error) => toast.show({ message: errorMessage(error) }) },
+          ),
+      }),
+    onError: (error) => toast.show({ message: errorMessage(error) }),
+    onSettled: invalidate,
+  })
+
+  return { remove: remove.mutateAsync, isPending: remove.isPending }
+}
+
 // ---------------------------------------------------------------------------
 // Budgets screen view model
 // ---------------------------------------------------------------------------
@@ -205,6 +291,35 @@ export type BudgetRowView = {
   rolloverLabel: string | null
   /** Set on a parent whose subcategory budgets add up to more than it (4.5). */
   overflowLabel: string | null
+  items: BudgetItem[]
+  itemCount: number
+}
+
+export type IncomeBudgetRowView = {
+  categoryId: string
+  name: string
+  icon: string
+  color: string
+  subtitle: string | null
+  received: bigint
+  planned: bigint
+  percent: number
+  /** "৳10,000 expected", "Plan met", or "৳2,000 above plan". */
+  statusLabel: string
+  /** "৳40,000 of ৳50,000". */
+  usageShortLabel: string
+  items: BudgetItem[]
+  itemCount: number
+}
+
+export type PlannedItemView = {
+  item: BudgetItem
+  categoryName: string
+  icon: string
+  color: string
+  amountLabel: string
+  /** "Recurring · 4×" or "Suggested" or null. */
+  badgeLabel: string | null
 }
 
 export type RolloverItem = {
@@ -237,7 +352,7 @@ function toRow(
   budget: Budget,
   index: SpendingIndex,
   category: Category | undefined,
-  extra: Pick<BudgetRowView, 'subtitle' | 'overflowLabel'>,
+  extra: Pick<BudgetRowView, 'subtitle' | 'overflowLabel' | 'items'>,
 ): BudgetRowView {
   const progress = budgetProgress(budgetLimit(budget), spentFor(index, budget.categoryId))
   return {
@@ -260,12 +375,20 @@ function toRow(
     usageShortLabel: `${formatBdtWhole(progress.spent)} of ${formatBdtWhole(progress.limit)}`,
     rolloverLabel:
       budget.rolloverBase !== 0n ? `${formatSignedBdt(budget.rolloverBase)} carried over` : null,
-    ...extra,
+    subtitle: extra.subtitle,
+    overflowLabel: extra.overflowLabel,
+    items: extra.items,
+    itemCount: extra.items.length,
   }
 }
 
 /** Category budget rows in category order: parents, then their budgeted subcategories. */
-function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categories) {
+function categoryRows(
+  budgets: Budget[],
+  index: SpendingIndex,
+  categories: Categories,
+  itemsByCategory: ReadonlyMap<string, BudgetItem[]>,
+) {
   const byCategory = new Map(budgets.flatMap((b) => (b.categoryId ? [[b.categoryId, b]] : [])))
   const rows: BudgetRowView[] = []
   const expense = categories.all.filter((c) => c.kind === 'expense')
@@ -288,6 +411,7 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
             overflow > 0n
               ? `Subcategory budgets are ${formatBdt(overflow)} more than this budget`
               : null,
+          items: itemsByCategory.get(parent.id) ?? [],
         }),
       )
     }
@@ -296,6 +420,7 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
         toRow(child.budget, index, child.category, {
           subtitle: `in ${parent.name}`,
           overflowLabel: null,
+          items: itemsByCategory.get(child.category.id) ?? [],
         }),
       )
     }
@@ -304,19 +429,128 @@ function categoryRows(budgets: Budget[], index: SpendingIndex, categories: Categ
   const shown = new Set(rows.map((r) => r.budget.id))
   for (const budget of budgets) {
     if (budget.categoryId && !shown.has(budget.id)) {
-      rows.push(toRow(budget, index, undefined, { subtitle: null, overflowLabel: null }))
+      rows.push(
+        toRow(budget, index, undefined, {
+          subtitle: null,
+          overflowLabel: null,
+          items: itemsByCategory.get(budget.categoryId) ?? [],
+        }),
+      )
     }
   }
   return rows
 }
 
 /** The overall row and category rows of a month's budgets, with budget vs actual (F25). */
-export function budgetRowsFor(budgets: Budget[], index: SpendingIndex, categories: Categories) {
+export function budgetRowsFor(
+  budgets: Budget[],
+  index: SpendingIndex,
+  categories: Categories,
+  itemsByCategory: ReadonlyMap<string, BudgetItem[]> = new Map(),
+) {
   const overallBudget = budgets.find((b) => b.categoryId === null)
   const overall = overallBudget
-    ? toRow(overallBudget, index, undefined, { subtitle: null, overflowLabel: null })
+    ? toRow(overallBudget, index, undefined, {
+        subtitle: null,
+        overflowLabel: null,
+        items: [],
+      })
     : null
-  return { overall, rows: categoryRows(budgets, index, categories) }
+  return { overall, rows: categoryRows(budgets, index, categories, itemsByCategory) }
+}
+
+/** Grouped planned income rows with actual received vs planned progress. */
+function incomeRowsFor(
+  items: readonly BudgetItem[],
+  monthTotals: readonly CategoryTotal[],
+  categories: Categories,
+): IncomeBudgetRowView[] {
+  const incomeItemsByCategory = new Map<string, BudgetItem[]>()
+  for (const item of items) {
+    if (item.kind !== 'income') continue
+    const list = incomeItemsByCategory.get(item.categoryId)
+    if (list) list.push(item)
+    else incomeItemsByCategory.set(item.categoryId, [item])
+  }
+  if (incomeItemsByCategory.size === 0) return []
+
+  const incomeTotals = new Map<string, bigint>()
+  for (const row of monthTotals) {
+    if (row.kind !== 'income') continue
+    incomeTotals.set(row.categoryId, (incomeTotals.get(row.categoryId) ?? 0n) + row.totalBase)
+  }
+
+  const incomeCats = categories.all.filter((c) => c.kind === 'income')
+  const rows: IncomeBudgetRowView[] = []
+
+  const pushRow = (cat: Category | undefined, categoryId: string, subtitle: string | null) => {
+    const catItems = incomeItemsByCategory.get(categoryId)
+    if (!catItems || catItems.length === 0) return
+    const planned = catItems.reduce((sum, i) => sum + i.amountBase, 0n)
+    // Parent income category includes direct + subcategory receipts.
+    const childIds = incomeCats.filter((c) => c.parentId === categoryId).map((c) => c.id)
+    const received =
+      (incomeTotals.get(categoryId) ?? 0n) +
+      childIds.reduce((sum, cid) => sum + (incomeTotals.get(cid) ?? 0n), 0n)
+    const progress = budgetProgress(planned, received)
+    const diff = received - planned
+    const statusLabel =
+      diff > 0n
+        ? `${formatBdtWhole(diff)} above plan`
+        : diff === 0n
+          ? 'Plan met'
+          : `${formatBdtWhole(-diff)} expected`
+    rows.push({
+      categoryId,
+      name: categoryName(cat),
+      icon: cat?.icon ?? 'circle-ellipsis',
+      color: cat?.color ?? '',
+      subtitle,
+      received,
+      planned,
+      percent: progress.percent,
+      statusLabel,
+      usageShortLabel: `${formatBdtWhole(received)} of ${formatBdtWhole(planned)}`,
+      items: catItems,
+      itemCount: catItems.length,
+    })
+  }
+
+  for (const parent of incomeCats.filter((c) => !c.parentId)) {
+    pushRow(parent, parent.id, null)
+    for (const child of incomeCats.filter((c) => c.parentId === parent.id)) {
+      pushRow(child, child.id, `in ${parent.name}`)
+    }
+  }
+  const shown = new Set(rows.map((r) => r.categoryId))
+  for (const categoryId of incomeItemsByCategory.keys()) {
+    if (!shown.has(categoryId)) pushRow(undefined, categoryId, null)
+  }
+  return rows
+}
+
+function badgeLabelFor(item: BudgetItem): string | null {
+  if (item.source === 'recurring') {
+    return item.occurrenceCount && item.occurrenceCount > 1
+      ? `Recurring · ${item.occurrenceCount}×`
+      : 'Recurring'
+  }
+  if (item.source === 'suggestion') return 'Suggested'
+  return null
+}
+
+function plannedItemsFor(items: readonly BudgetItem[], categories: Categories): PlannedItemView[] {
+  return items.map((item) => {
+    const category = categories.byId.get(item.categoryId)
+    return {
+      item,
+      categoryName: categoryName(category),
+      icon: category?.icon ?? 'circle-ellipsis',
+      color: category?.color ?? '',
+      amountLabel: `${item.kind === 'income' ? '+' : ''}${formatBdtWhole(item.amountBase)}`,
+      badgeLabel: badgeLabelFor(item),
+    }
+  })
 }
 
 /**
@@ -365,6 +599,12 @@ export function rolloverItems({
 // Budgets view: month hero, unbudgeted spending, starter suggestions
 // ---------------------------------------------------------------------------
 
+export type PlanSummaryView = {
+  plannedIncome: bigint
+  plannedSpending: bigint
+  projectedSavings: bigint
+}
+
 export type BudgetHeroView = {
   /** "November budget". */
   title: string
@@ -382,6 +622,8 @@ export type BudgetHeroView = {
   pace: { tone: PaceTone; label: string } | null
   stats: { label: string; value: string }[]
   rolloverLabel: string | null
+  /** Present when at least one planned income item exists for the month. */
+  planSummary: PlanSummaryView | null
 }
 
 function budgetHeroFor({
@@ -390,12 +632,14 @@ function budgetHeroFor({
   refs,
   month,
   today,
+  plannedIncome,
 }: {
   budgets: Budget[]
   index: SpendingIndex
   refs: BudgetCategoryRef[]
   month: Month
   today: Today
+  plannedIncome: bigint
 }): BudgetHeroView | null {
   const limit = monthlyLimit(budgets, refs)
   if (limit === null) return null
@@ -437,6 +681,14 @@ function budgetHeroFor({
     rolloverLabel:
       overall && overall.rolloverBase !== 0n
         ? `${formatSignedBdt(overall.rolloverBase)} carried over`
+        : null,
+    planSummary:
+      plannedIncome > 0n
+        ? {
+            plannedIncome,
+            plannedSpending: limit,
+            projectedSavings: plannedIncome - limit,
+          }
         : null,
   }
 }
@@ -556,18 +808,89 @@ export function useBudgetsScreen() {
   const categories = useCategories()
   const budgets = useBudgets(month)
   const prevBudgets = useBudgets(prevMonth)
+  const budgetItems = useBudgetItems(month)
+  const prevBudgetItems = useBudgetItems(prevMonth)
   const spending = useSpending(shiftMonth(month, -SUGGESTION_MAX_MONTHS), month)
+  const monthTotals = useBudgetMonthTotals(month)
+  const recurringRules = useRecurringRules()
+  const accounts = useAccounts()
+  const rates = useRates()
   const offerRollover = isCurrent && (prevBudgets.data?.length ?? 0) > 0
   const decisions = useRolloverDecisions(prevMonth, offerRollover)
   const save = useSaveBudgets()
+  const saveItems = useSaveBudgetItems()
   const ledger = useLedger()
   const invalidate = useInvalidateBudgets()
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(() => new Set())
   const [showSuggestions, setShowSuggestions] = useState(false)
+  const syncedRecurringRef = useRef<string | null>(null)
+
+  // Auto-add active recurring rules (expenses & incomes) into current/future months once per rule.
+  useEffect(() => {
+    if (month < today.month) return
+    const itemsData = budgetItems.data
+    const rules = recurringRules.data?.items
+    const cats = categories.data
+    const accts = accounts.data
+    if (!itemsData || !rules || !cats || !accts) return
+
+    const synced = new Set(itemsData.syncedRecurringRuleIds)
+    const missing = rules.filter((r) => !synced.has(r.id))
+    if (missing.length === 0) return
+
+    const needsRates = missing.some((r) => r.asset !== BASE_CURRENCY)
+    if (needsRates && !rates.data) return
+
+    const drafts: BudgetItemDraft[] = []
+    for (const rule of missing) {
+      const cat = cats.byId.get(rule.categoryId)
+      if (!cat || cat.archived || cat.kind !== rule.kind) continue
+      const occurrences = recurringOccurrencesInMonth(rule, month)
+      if (occurrences <= 0) continue
+
+      const acct = accts.find((a) => a.id === rule.accountId)
+      const scale = acct?.scale ?? 2
+      const unitBase =
+        rule.asset === BASE_CURRENCY
+          ? rule.amount
+          : (toBase(rule.amount, rule.asset, scale, rates.data!) ?? 0n)
+      const totalBase = unitBase * BigInt(occurrences)
+      if (totalBase <= 0n) continue
+
+      drafts.push({
+        id: uuidv7(randomBytes(10)),
+        kind: rule.kind,
+        categoryId: rule.categoryId,
+        amountBase: totalBase,
+        note: rule.note,
+        source: 'recurring',
+        recurringRuleId: rule.id,
+        occurrenceCount: occurrences,
+      })
+    }
+
+    if (drafts.length === 0) return
+    const signature = `${month}|${drafts.map((d) => d.recurringRuleId).join(',')}`
+    if (syncedRecurringRef.current === signature) return
+    syncedRecurringRef.current = signature
+
+    saveItems.mutate({ month, drafts })
+  }, [
+    month,
+    today.month,
+    budgetItems.data,
+    recurringRules.data,
+    categories.data,
+    accounts.data,
+    rates.data,
+    randomBytes,
+    saveItems,
+  ])
 
   const view = useMemo(() => {
     const cats = categories.data
-    if (!cats || !budgets.data || !spending.data) return null
+    if (!cats || !budgets.data || !spending.data || !budgetItems.data) return null
+    const items = budgetItems.data.items
     const refs = expenseCategoryRefs(cats)
     const index = indexSpending(
       spending.data.filter((r) => r.month === month),
@@ -577,8 +900,29 @@ export function useBudgetsScreen() {
       spending.data.filter((r) => r.month === prevMonth),
       refs,
     )
-    const { rows } = budgetRowsFor(budgets.data, index, cats)
-    const hero = budgetHeroFor({ budgets: budgets.data, index, refs, month, today })
+
+    const itemsByCategory = new Map<string, BudgetItem[]>()
+    let plannedIncome = 0n
+    for (const item of items) {
+      if (item.kind === 'income') plannedIncome += item.amountBase
+      else {
+        const list = itemsByCategory.get(item.categoryId)
+        if (list) list.push(item)
+        else itemsByCategory.set(item.categoryId, [item])
+      }
+    }
+
+    const { rows } = budgetRowsFor(budgets.data, index, cats, itemsByCategory)
+    const incomeRows = incomeRowsFor(items, monthTotals.data ?? [], cats)
+    const plannedItems = plannedItemsFor(items, cats)
+    const hero = budgetHeroFor({
+      budgets: budgets.data,
+      index,
+      refs,
+      month,
+      today,
+      plannedIncome,
+    })
 
     const budgeted = new Set(budgets.data.map((b) => keyId(b.categoryId)))
     const suggestions: SuggestionView[] = suggestBudgets({
@@ -597,12 +941,14 @@ export function useBudgetsScreen() {
       }
     })
 
-    // Last month's budgets that can still be set (their category is live).
-    const copyable = (prevBudgets.data ?? []).filter(
-      (b) =>
-        b.categoryId === null ||
-        (cats.byId.get(b.categoryId) && !cats.byId.get(b.categoryId)?.archived),
-    )
+    // Last month's non-recurring planned items (expense & income) whose category is still live.
+    const copyableItems = (prevBudgetItems.data?.items ?? []).filter((item) => {
+      if (item.source === 'recurring') return false
+      const cat = cats.byId.get(item.categoryId)
+      return Boolean(cat && !cat.archived && cat.kind === item.kind)
+    })
+    const prevOverall = (prevBudgets.data ?? []).find((b) => b.categoryId === null) ?? null
+    const copyCount = copyableItems.length + (prevOverall ? 1 : 0)
 
     const rollover =
       offerRollover && decisions.data
@@ -630,6 +976,9 @@ export function useBudgetsScreen() {
     return {
       hero,
       rows,
+      incomeRows,
+      plannedItems,
+      plannedIncome,
       unbudgeted,
       /** While no category budget is set: suggestions for categories not listed as unbudgeted. */
       starterSuggestions:
@@ -638,8 +987,10 @@ export function useBudgetsScreen() {
               .filter((s) => s.categoryId !== null && !unbudgetedIds.has(s.categoryId))
               .slice(0, STARTER_SUGGESTIONS)
           : [],
-      isEmpty: budgets.data.length === 0,
-      copyable,
+      isEmpty: budgets.data.length === 0 && items.length === 0,
+      copyCount,
+      copyableItems,
+      prevOverall,
       suggestions,
       /** Suggestions for keys without a budget this month that weren't ignored. */
       openSuggestions,
@@ -649,7 +1000,10 @@ export function useBudgetsScreen() {
     categories.data,
     budgets.data,
     prevBudgets.data,
+    budgetItems.data,
+    prevBudgetItems.data,
     spending.data,
+    monthTotals.data,
     decisions.data,
     month,
     prevMonth,
@@ -669,14 +1023,20 @@ export function useBudgetsScreen() {
     source,
   })
 
-  const saveDrafts = (drafts: BudgetDraft[], message: string) =>
-    save.mutate(
-      { month, drafts },
-      {
-        onSuccess: () => toast.show({ message }),
-        onError: (error) => toast.show({ message: errorMessage(error) }),
-      },
-    )
+  const itemDraft = (
+    kind: EntryKind,
+    categoryId: string,
+    amountBase: bigint,
+    note: string | null,
+    source: BudgetItemSource,
+  ): BudgetItemDraft => ({
+    id: uuidv7(randomBytes(10)),
+    kind,
+    categoryId,
+    amountBase,
+    note,
+    source,
+  })
 
   const decide = useMutation({
     mutationFn: (choices: RolloverChoice[]) =>
@@ -691,33 +1051,105 @@ export function useBudgetsScreen() {
     prevMonthLabel: formatMonthLabel(prevMonth),
     isCurrent,
     view,
-    isPending: categories.isPending || budgets.isPending || spending.isPending,
-    isError: categories.isError || budgets.isError || spending.isError,
-    refetch: () => void Promise.all([categories.refetch(), budgets.refetch(), spending.refetch()]),
-    isSaving: save.isPending,
+    isPending:
+      categories.isPending || budgets.isPending || budgetItems.isPending || spending.isPending,
+    isError: categories.isError || budgets.isError || budgetItems.isError || spending.isError,
+    refetch: () =>
+      void Promise.all([
+        categories.refetch(),
+        budgets.refetch(),
+        budgetItems.refetch(),
+        spending.refetch(),
+        monthTotals.refetch(),
+      ]),
+    isSaving: save.isPending || saveItems.isPending,
 
     copyLastMonth: () => {
-      const items = view?.copyable ?? []
-      if (items.length === 0) return
-      saveDrafts(
-        items.map((b) => draft(b.categoryId, b.amountBase, 'manual')),
-        `Copied ${items.length} ${items.length === 1 ? 'budget' : 'budgets'} from ${formatMonthLabel(prevMonth)}`,
-      )
+      if (!view || view.copyCount === 0) return
+      const tasks: Promise<void>[] = []
+      if (view.copyableItems.length > 0) {
+        tasks.push(
+          saveItems.mutateAsync({
+            month,
+            drafts: view.copyableItems.map((i) =>
+              itemDraft(i.kind, i.categoryId, i.amountBase, i.note, 'manual'),
+            ),
+          }),
+        )
+      }
+      if (view.prevOverall) {
+        tasks.push(
+          save.mutateAsync({
+            month,
+            drafts: [draft(null, view.prevOverall.amountBase, 'manual')],
+          }),
+        )
+      }
+      void Promise.all(tasks)
+        .then(() =>
+          toast.show({
+            message: `Copied ${view.copyCount} ${view.copyCount === 1 ? 'item' : 'items'} from ${formatMonthLabel(prevMonth)}`,
+          }),
+        )
+        .catch((error) => toast.show({ message: errorMessage(error) }))
     },
 
     suggestionsOpen: showSuggestions,
     openSuggestions: () => setShowSuggestions(true),
     closeSuggestions: () => setShowSuggestions(false),
-    acceptSuggestion: (s: BudgetSuggestion) =>
-      saveDrafts([draft(s.categoryId, s.amountBase, 'suggestion')], 'Budget set'),
+    acceptSuggestion: (s: BudgetSuggestion) => {
+      if (s.categoryId === null) {
+        save.mutate(
+          { month, drafts: [draft(null, s.amountBase, 'suggestion')] },
+          {
+            onSuccess: () => toast.show({ message: 'Overall budget set' }),
+            onError: (error) => toast.show({ message: errorMessage(error) }),
+          },
+        )
+      } else {
+        saveItems.mutate(
+          {
+            month,
+            drafts: [
+              itemDraft('expense', s.categoryId, s.amountBase, 'Suggested budget', 'suggestion'),
+            ],
+          },
+          {
+            onSuccess: () => toast.show({ message: 'Budget set' }),
+            onError: (error) => toast.show({ message: errorMessage(error) }),
+          },
+        )
+      }
+    },
     acceptAllSuggestions: () => {
       const items = view?.openSuggestions ?? []
       if (items.length === 0) return
-      saveDrafts(
-        items.map((s) => draft(s.categoryId, s.amountBase, 'suggestion')),
-        `${items.length} ${items.length === 1 ? 'budget' : 'budgets'} set`,
-      )
+      const overall = items.find((s) => s.categoryId === null)
+      const catSuggestions = items.filter((s) => s.categoryId !== null)
+      const tasks: Promise<void>[] = []
+      if (overall) {
+        tasks.push(
+          save.mutateAsync({ month, drafts: [draft(null, overall.amountBase, 'suggestion')] }),
+        )
+      }
+      if (catSuggestions.length > 0) {
+        tasks.push(
+          saveItems.mutateAsync({
+            month,
+            drafts: catSuggestions.map((s) =>
+              itemDraft('expense', s.categoryId!, s.amountBase, 'Suggested budget', 'suggestion'),
+            ),
+          }),
+        )
+      }
       setShowSuggestions(false)
+      void Promise.all(tasks)
+        .then(() =>
+          toast.show({
+            message: `${items.length} ${items.length === 1 ? 'budget' : 'budgets'} set`,
+          }),
+        )
+        .catch((error) => toast.show({ message: errorMessage(error) }))
     },
     ignoreSuggestion: (key: BudgetKey) => setIgnored((current) => new Set(current).add(keyId(key))),
 

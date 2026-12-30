@@ -13,11 +13,19 @@ Spec:
 - Budget per category plus an overall monthly budget
 - Created manually or from suggestions (F22)
 
-As built: Budgets tab (`/budgets`) with month hero, category ring tiles, unbudgeted spending and
-starters. Each month has its own budgets; an empty month offers Copy last month, Use suggestions
-or Start blank. Budgets at any level: a parent's actual includes its subcategories; the UI warns
-when children add up to more than the parent. Amounts in BDT. Writes via `upsert_budgets` and
-`delete_budget` (soft delete, undo re-sets it).
+As built: Budgets tab (`/budgets`) with month hero (spending progress + plan summary of planned
+income, planned spending, and projected savings when income items exist), expense category ring
+tiles, planned income ring tiles (`received` vs `planned`), planned items list, unbudgeted
+spending, and starters. Category budgets are built by logging planned transactions (`budget_items`,
+supporting both expenses and incomes) in a multi-category builder; live expense items are grouped
+by category and synced into `budgets` via `sync_budget_from_items`, while the overall monthly cap
+(`category_id = null`) remains an optional manual cap via `upsert_budgets`. Active expense and
+income recurring rules (F10) auto-populate into current and future months by actual occurrence
+count and can be edited or removed per month without altering the rule. Each month has its own
+budgets; an empty month offers Log planned transactions, Copy last month, Use suggestions, or
+Set overall cap. Budgets at any level: a parent's actual includes its subcategories; the UI warns
+when children add up to more than the parent. Amounts in BDT. Writes via `upsert_budget_items`,
+`delete_budget_item`, `upsert_budgets`, and `delete_budget` (soft delete, undo re-sets it).
 
 ### F19. Daily safe-to-spend `MVP` · Done
 
@@ -71,23 +79,24 @@ ignore, or accept all.
 
 ## Data
 
-- [4.5 Budgets](../system-design.md#45-budgets): `budgets`, `rollover_decisions`,
+- [4.5 Budgets](../system-design.md#45-budgets): `budgets`, `budget_items`, `rollover_decisions`,
   `budget_alert_log`. [4.8 Aggregates](../system-design.md#48-aggregates-for-fast-reads):
   `daily_totals`, `monthly_totals`.
-- RPCs: `upsert_budgets`, `delete_budget`, `decide_rollovers`, `budget_spent`; helpers
-  `dhaka_day`, `dhaka_month`, `bump_totals`, `apply_transaction_totals`, `check_budget`.
+- RPCs: `upsert_budget_items`, `delete_budget_item`, `upsert_budgets`, `delete_budget`,
+  `decide_rollovers`, `budget_spent`; helpers `dhaka_day`, `dhaka_month`, `bump_totals`,
+  `apply_transaction_totals`, `check_budget`, `check_budget_item`, `sync_budget_from_items`.
 - Jobs not built: alert drain, daily summary, month-end prompts
   ([8](../system-design.md#8-background-jobs-pg_cron--edge-functions)).
 
 ## Code
 
-| Where                                       | What                                        |
-| ------------------------------------------- | ------------------------------------------- |
-| `packages/core/src/budgets.ts`              | Safe-to-spend, pace, rollover, suggestions  |
-| `packages/app/src/features/budgets/`        | Budgets view, sheets, hooks                 |
-| `packages/app/src/features/home/`           | Home hero (safe-to-spend), month tile, etc. |
-| `packages/app/src/features/month/hooks.tsx` | `useSelectedMonth()` shared across tabs     |
-| `supabase/migrations/*_budgets.sql`         | Budgets, aggregates, alerts queue           |
+| Where                                                     | What                                             |
+| --------------------------------------------------------- | ------------------------------------------------ |
+| `packages/core/src/budgets.ts`                            | Safe-to-spend, pace, rollover, suggestions       |
+| `packages/app/src/features/budgets/`                      | Budgets view, sheets, hooks                      |
+| `packages/app/src/features/home/`                         | Home hero (safe-to-spend), month tile, etc.      |
+| `packages/app/src/features/month/hooks.tsx`               | `useSelectedMonth()` shared across tabs          |
+| `supabase/migrations/*_budgets.sql`, `*_budget_items.sql` | Budgets, planned items, aggregates, alerts queue |
 
 Routes: `/` (Home), `/budgets` (tab; `?view=reports` is section 7).
 
@@ -101,6 +110,7 @@ Routes: `/` (Home), `/budgets` (tab; `?view=reports` is section 7).
 - 2026-11-03: Budget alerts are queued in SQL now; push delivery and daily summary later.
 - 2026-11-03: Budgets and safe-to-spend are shown in BDT (base amounts).
 - 2026-11-04: Budgets view: month hero, category ring tiles, unbudgeted spending, starters.
+- 2026-12-30: Category budgets are built from persisted planned transactions (`budget_items` for both expenses and incomes) grouped by category, with active recurring rules (F10) auto-added per month by actual occurrence count; optional manual overall cap stays on `budgets`.
 - 2026-11-22: Home hero simplified to show only today's amount spent and a progress bar of today's remaining allowance (tapping opens Budgets); Home layout ordered Hero → Quick log → Reminders → Recent activity → Needs attention → Overview → Last 7 days, with dashed "Coming soon" placeholders removed.
 
 ## Open questions

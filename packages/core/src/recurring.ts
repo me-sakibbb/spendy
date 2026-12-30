@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { dayKey, shiftDay, type DayKey } from './month'
+import { daysInMonth, dayKey, shiftDay, type DayKey, type Month } from './month'
 import { ENTRY_KINDS } from './transactions'
 
 export const RECURRING_FREQS = ['daily', 'weekly', 'monthly', 'yearly', 'custom'] as const
@@ -290,6 +290,112 @@ export function normalizedMonthlyMinor(amount: bigint, schedule: RecurringSchedu
     case 'year':
       return amount / (12n * interval)
   }
+}
+
+/**
+ * Computes the previous Dhaka calendar due date before `currentDay` (inverse of `computeNextDueDate`).
+ */
+export function computePrevDueDate(currentDay: DayKey, schedule: RecurringSchedule): DayKey {
+  const unit = resolveIntervalUnit(schedule)
+  const interval = Math.max(1, Math.min(365, Math.trunc(schedule.intervalCount || 1)))
+
+  if (unit === 'day') {
+    return shiftDay(currentDay, -interval)
+  }
+
+  if (unit === 'week') {
+    const validDays = (schedule.byWeekday ?? [])
+      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      .sort((a, b) => a - b)
+
+    if (validDays.length > 0) {
+      const currDow = weekdayOfDay(currentDay)
+      for (let i = validDays.length - 1; i >= 0; i--) {
+        if (validDays[i]! < currDow) {
+          return shiftDay(currentDay, validDays[i]! - currDow)
+        }
+      }
+      const lastDow = validDays[validDays.length - 1]!
+      return shiftDay(currentDay, -currDow - interval * 7 + lastDow)
+    }
+    return shiftDay(currentDay, -interval * 7)
+  }
+
+  const { year, month, day } = parseDay(currentDay)
+
+  if (unit === 'month') {
+    const totalMonths = year * 12 + (month - 1) - interval
+    const targetYear = Math.floor(totalMonths / 12)
+    const targetMonth = (((totalMonths % 12) + 12) % 12) + 1
+    const last = lastDayOfMonth(targetYear, targetMonth)
+    const targetDay = schedule.byMonthday === -1 ? last : Math.min(schedule.byMonthday ?? day, last)
+    return formatDayKey(targetYear, targetMonth, targetDay)
+  }
+
+  // yearly
+  const targetYear = year - interval
+  const last = lastDayOfMonth(targetYear, month)
+  return formatDayKey(targetYear, month, Math.min(day, last))
+}
+
+export type RecurringOccurrenceRule = RecurringSchedule & {
+  nextDueDate: DayKey
+  lastDueDate: DayKey | null
+  pausedAt: string | null
+  endsAt: DayKey | null
+  remainingOccurrences: number | null
+}
+
+/**
+ * Counts how many times a recurring rule occurs in `month` (Dhaka calendar).
+ * Includes occurrences already posted in `month` (bounded by `lastDueDate`) and upcoming
+ * occurrences up to `endsAt` / `remainingOccurrences`. Returns 0 when paused or ended.
+ */
+export function recurringOccurrencesInMonth(rule: RecurringOccurrenceRule, month: Month): number {
+  if (rule.pausedAt !== null) return 0
+  if (rule.remainingOccurrences !== null && rule.remainingOccurrences <= 0) return 0
+
+  const monthStart = `${month}-01` as DayKey
+  const monthEnd = `${month}-${String(daysInMonth(month)).padStart(2, '0')}` as DayKey
+
+  if (rule.endsAt !== null && rule.endsAt < monthStart) return 0
+
+  const seen = new Set<DayKey>()
+
+  // 1. Already-posted occurrences in this month (stepping backward from nextDueDate).
+  if (rule.lastDueDate !== null && rule.lastDueDate >= monthStart) {
+    let cursor = rule.nextDueDate
+    for (let i = 0; i < 64; i++) {
+      const prev = computePrevDueDate(cursor, rule)
+      if (prev === cursor || prev < monthStart) break
+      if (
+        prev <= monthEnd &&
+        prev <= rule.lastDueDate &&
+        (rule.endsAt === null || prev <= rule.endsAt)
+      ) {
+        seen.add(prev)
+      }
+      cursor = prev
+    }
+  }
+
+  // 2. Upcoming occurrences from nextDueDate forward.
+  let cursor = rule.nextDueDate
+  let used = 0
+  for (let i = 0; i < 500; i++) {
+    if (cursor > monthEnd) break
+    if (rule.endsAt !== null && cursor > rule.endsAt) break
+    if (rule.remainingOccurrences !== null && used >= rule.remainingOccurrences) break
+    if (cursor >= monthStart) {
+      seen.add(cursor)
+    }
+    used++
+    const next = computeNextDueDate(cursor, rule)
+    if (next === cursor) break
+    cursor = next
+  }
+
+  return seen.size
 }
 
 const DAY_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/

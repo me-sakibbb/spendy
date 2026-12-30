@@ -31,6 +31,8 @@ import type { SpendyClient } from '@spendy/supabase'
 
 import {
   TRANSACTION_PAGE_SIZE,
+  type BudgetItem,
+  type BudgetItemSource,
   type BudgetSource,
   type Category,
   type Connector,
@@ -711,6 +713,64 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       return data
     },
 
+    async listBudgetItems(month) {
+      const { data, error } = await supabase
+        .from('budget_items')
+        .select(
+          'id, month, kind, category_id, amount_base::text, note, source, recurring_rule_id, occurrence_count, updated_at, deleted_at',
+        )
+        .eq('month', monthDate(month))
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+      if (error) throw error
+      const items: BudgetItem[] = []
+      const syncedSet = new Set<string>()
+      for (const row of data) {
+        if (row.recurring_rule_id) syncedSet.add(row.recurring_rule_id)
+        if (row.deleted_at !== null) continue
+        items.push({
+          id: row.id,
+          month: monthOfDate(row.month),
+          kind: row.kind as BudgetItem['kind'],
+          categoryId: row.category_id,
+          amountBase: BigInt(row.amount_base),
+          note: row.note,
+          source: row.source as BudgetItemSource,
+          recurringRuleId: row.recurring_rule_id,
+          occurrenceCount: row.occurrence_count,
+          updatedAt: row.updated_at,
+        })
+      }
+      return { items, syncedRecurringRuleIds: [...syncedSet] }
+    },
+
+    async saveBudgetItems(month, drafts, updatedAt) {
+      const { error } = await supabase.rpc('upsert_budget_items', {
+        p_month: monthDate(month),
+        p_items: drafts.map((d) => ({
+          id: d.id,
+          kind: d.kind,
+          category_id: d.categoryId,
+          amount: d.amountBase.toString(),
+          note: d.note,
+          source: d.source,
+          recurring_rule_id: d.recurringRuleId ?? null,
+          occurrence_count: d.occurrenceCount ?? null,
+        })),
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+    },
+
+    async deleteBudgetItem(id, updatedAt) {
+      const { data, error } = await supabase.rpc('delete_budget_item', {
+        p_id: id,
+        p_updated_at: updatedAt,
+      })
+      if (error) throw error
+      return data
+    },
+
     async listSpending(from, to) {
       // Expense and fee rows of one category are summed into one spending figure.
       const totals = new Map<string, CategorySpending>()
@@ -862,7 +922,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         supabase
           .from('transactions')
           .select(
-            'id, kind, loan_id, group_id, account_id, asset, amount::text, base_amount::text, rate_to_base::text, occurred_at, note, updated_at',
+            'id, kind, loan_id, group_id, account_id, asset, amount::text, loan_amount::text, base_amount::text, rate_to_base::text, occurred_at, note, updated_at',
           )
           .in('kind', [
             'loan_out',
@@ -899,13 +959,15 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         if (!row.loan_id) continue
         if (row.kind === 'loan_writeoff_expense' || row.kind === 'loan_writeoff_income') {
           const rawAmt = BigInt(row.amount)
+          const unsignedAmt = rawAmt < 0n ? -rawAmt : rawAmt
           const rawBase = BigInt(row.base_amount)
           const wo: LoanWriteOff = {
             id: row.id,
             loanId: row.loan_id,
             asset: row.asset,
             kind: row.kind,
-            amount: rawAmt < 0n ? -rawAmt : rawAmt,
+            amount: unsignedAmt,
+            loanAmount: row.loan_amount ? BigInt(row.loan_amount) : unsignedAmt,
             baseAmount: rawBase < 0n ? -rawBase : rawBase,
             occurredAt: row.occurred_at,
             note: row.note,
@@ -918,13 +980,15 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         }
         if (row.kind !== 'repay_in' && row.kind !== 'repay_out') continue
         const rawAmt = BigInt(row.amount)
+        const unsignedAmt = rawAmt < 0n ? -rawAmt : rawAmt
         const rawBase = BigInt(row.base_amount)
         const item: LoanRepayment = {
           id: row.id,
           loanId: row.loan_id,
           accountId: row.account_id,
           asset: row.asset,
-          amount: rawAmt < 0n ? -rawAmt : rawAmt,
+          amount: unsignedAmt,
+          loanAmount: row.loan_amount ? BigInt(row.loan_amount) : unsignedAmt,
           fee: row.group_id ? (feeByGroup.get(row.group_id) ?? 0n) : 0n,
           baseAmount: rawBase < 0n ? -rawBase : rawBase,
           rateToBase: row.rate_to_base,
@@ -1015,6 +1079,7 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
         p_fee_id: draft.feeId,
         p_close_loan: draft.closeLoan ?? false,
         p_writeoff_id: draft.writeOffId,
+        p_loan_amount: draft.loanAmount != null ? draft.loanAmount.toString() : undefined,
       })
       if (error) throw error
       return data

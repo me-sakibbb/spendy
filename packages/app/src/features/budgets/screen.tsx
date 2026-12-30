@@ -9,16 +9,31 @@ import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { SectionHeader } from '../home/components'
 import { RecurringPanel } from '../recurring'
 import { ReportsView, useReportsScreen } from '../reports'
-import { BudgetSheet, RolloverCard, SetupCard, SuggestionsSheet } from './components'
+import {
+  BudgetItemSheet,
+  CategoryBudgetSheet,
+  OverallBudgetSheet,
+  RolloverCard,
+  SetupCard,
+  SuggestionsSheet,
+} from './components'
 import {
   BUDGETS_TAB_VIEWS,
+  formatBdtWhole,
   useBudgetsScreen,
   useBudgetsTab,
   type BudgetsTabView,
   type UnbudgetedItem,
 } from './hooks'
-import { BudgetGrid, BudgetHero, StarterSuggestions, UnbudgetedList } from './overview'
-import { useBudgetSheet } from './sheet-hooks'
+import {
+  BudgetGrid,
+  BudgetHero,
+  IncomeBudgetGrid,
+  PlannedItemsList,
+  StarterSuggestions,
+  UnbudgetedList,
+} from './overview'
+import { useBudgetItemSheet, useCategoryBreakdownSheet, useOverallBudgetSheet } from './sheet-hooks'
 
 type Tab = ReturnType<typeof useBudgetsTab>
 
@@ -45,14 +60,21 @@ function TabHeader({
   )
 }
 
-/** Budget vs actual for the month (F18-F22, F25): hero, category tiles and what's not covered. */
+/** Budget vs actual for the month (F18-F22, F25): hero, category tiles and planned items. */
 function BudgetsPanel({ tab }: { tab: Tab }) {
   const screen = useBudgetsScreen()
   const { view } = screen
-  const sheet = useBudgetSheet(screen.month, view?.suggestions ?? [])
-  // Opens the sheet on the category, pre-filled with its suggestion when there is one.
+  const overallSheet = useOverallBudgetSheet(screen.month, view?.suggestions ?? [])
+  const itemSheet = useBudgetItemSheet(screen.month, view?.suggestions ?? [])
+  const categorySheet = useCategoryBreakdownSheet(view?.rows ?? [], view?.incomeRows ?? [])
+
+  // Opens the planned-item builder on the category, pre-filled with its suggestion when available.
   const setBudgetFor = (item: UnbudgetedItem) =>
-    sheet.startEdit(item.categoryId, item.suggestedAmount ?? undefined)
+    itemSheet.startAdd({
+      kind: 'expense',
+      categoryId: item.categoryId,
+      amountBase: item.suggestedAmount ?? undefined,
+    })
 
   return (
     <Screen className="gap-6">
@@ -82,12 +104,13 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
           <SetupCard
             monthLabel={screen.monthLabel}
             prevMonthLabel={screen.prevMonthLabel}
-            copyCount={view.copyable.length}
+            copyCount={view.copyCount}
             suggestionCount={view.openSuggestions.length}
             disabled={screen.isSaving}
+            onLogPlanned={() => itemSheet.startAdd()}
             onCopy={screen.copyLastMonth}
             onSuggestions={screen.openSuggestions}
-            onBlank={() => sheet.startEdit(null)}
+            onSetOverall={() => overallSheet.startEdit()}
           />
           <UnbudgetedList items={view.unbudgeted} onSet={setBudgetFor} />
         </>
@@ -106,25 +129,35 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
           {view.hero ? (
             <BudgetHero
               view={view.hero}
-              onEdit={() => sheet.startEdit(null)}
-              onSetOverall={() => sheet.startEdit(null)}
+              onEdit={() => overallSheet.startEdit()}
+              onSetOverall={() => overallSheet.startEdit()}
             />
           ) : (
             <View className="bg-card border-border flex-row items-center gap-3 rounded-lg border px-4 py-3">
               <View className="flex-1 gap-0.5">
-                <Text className="font-medium">No overall budget</Text>
+                <Text className="font-medium">
+                  {view.plannedIncome > 0n
+                    ? `Planned income: +${formatBdtWhole(view.plannedIncome)}`
+                    : 'No spending budget yet'}
+                </Text>
                 <Text className="text-muted-foreground text-sm">
-                  Safe-to-spend needs an overall or category budget.
+                  {view.plannedIncome > 0n
+                    ? 'Log planned expenses or set an overall cap for daily safe-to-spend.'
+                    : 'Safe-to-spend needs an overall cap or planned expenses.'}
                 </Text>
               </View>
-              <Button size="sm" variant="secondary" onPress={() => sheet.startEdit(null)}>
-                <Text>Set</Text>
+              <Button size="sm" variant="secondary" onPress={() => overallSheet.startEdit()}>
+                <Text>Set cap</Text>
               </Button>
             </View>
           )}
 
           <View className="gap-1">
-            <SectionHeader title="Categories" actionLabel="Add" onAction={sheet.startAdd} />
+            <SectionHeader
+              title="Expense budgets"
+              actionLabel="Add"
+              onAction={() => itemSheet.startAdd({ kind: 'expense' })}
+            />
             {view.rows.length === 0 ? (
               <View className="border-border items-center gap-2 rounded-lg border border-dashed px-4 py-6">
                 <View className="bg-secondary h-11 w-11 items-center justify-center rounded-full">
@@ -132,24 +165,59 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
                 </View>
                 <Text className="text-center font-medium">No category budgets yet</Text>
                 <Text className="text-muted-foreground text-center text-sm">
-                  Give your biggest categories a limit to see where the money goes.
+                  Log planned expenses to automatically build your category limits.
                 </Text>
-                <Button size="sm" className="mt-1" onPress={sheet.startAdd}>
+                <Button
+                  size="sm"
+                  className="mt-1"
+                  onPress={() => itemSheet.startAdd({ kind: 'expense' })}
+                >
                   <Icon name="plus" size={16} className="text-primary-foreground" />
-                  <Text className="ml-1">Add category budget</Text>
+                  <Text className="ml-1">Log planned expense</Text>
                 </Button>
               </View>
             ) : (
-              <BudgetGrid rows={view.rows} onEdit={(row) => sheet.startEdit(row.key)} />
+              <BudgetGrid
+                rows={view.rows}
+                onEdit={(row) => {
+                  if (row.key) categorySheet.openExpense(row.key)
+                }}
+              />
             )}
           </View>
+
+          {view.incomeRows.length > 0 ? (
+            <View className="gap-1">
+              <SectionHeader
+                title="Planned income"
+                actionLabel="Add"
+                onAction={() => itemSheet.startAdd({ kind: 'income' })}
+              />
+              <IncomeBudgetGrid
+                rows={view.incomeRows}
+                onSelect={(row) => categorySheet.openIncome(row.categoryId)}
+              />
+            </View>
+          ) : null}
+
+          <PlannedItemsList
+            items={view.plannedItems}
+            onEdit={(item) => itemSheet.startEdit(item)}
+            onAdd={() => itemSheet.startAdd()}
+          />
 
           <StarterSuggestions
             items={view.starterSuggestions}
             total={view.openSuggestions.length}
             disabled={screen.isSaving}
             onAccept={screen.acceptSuggestion}
-            onEdit={(item) => sheet.startEdit(item.categoryId, item.amountBase)}
+            onEdit={(item) =>
+              itemSheet.startAdd({
+                kind: 'expense',
+                categoryId: item.categoryId,
+                amountBase: item.amountBase,
+              })
+            }
             onSeeAll={screen.openSuggestions}
           />
 
@@ -165,12 +233,32 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
         onAccept={(item) => screen.acceptSuggestion(item)}
         onEdit={(item) => {
           screen.closeSuggestions()
-          sheet.startEdit(item.categoryId, item.amountBase)
+          if (item.categoryId === null) {
+            overallSheet.startEdit(item.amountBase)
+          } else {
+            itemSheet.startAdd({
+              kind: 'expense',
+              categoryId: item.categoryId,
+              amountBase: item.amountBase,
+            })
+          }
         }}
         onIgnore={(item) => screen.ignoreSuggestion(item.categoryId)}
         onAcceptAll={screen.acceptAllSuggestions}
       />
-      <BudgetSheet sheet={sheet} />
+      <OverallBudgetSheet sheet={overallSheet} />
+      <CategoryBudgetSheet
+        sheet={categorySheet}
+        onAddItem={(kind, categoryId) => {
+          categorySheet.close()
+          itemSheet.startAdd({ kind, categoryId })
+        }}
+        onEditItem={(item) => {
+          categorySheet.close()
+          itemSheet.startEdit(item)
+        }}
+      />
+      <BudgetItemSheet sheet={itemSheet} />
     </Screen>
   )
 }
