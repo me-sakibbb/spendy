@@ -17,15 +17,19 @@ As built: Budgets tab (`/budgets`) with month hero (spending progress + plan sum
 income, planned spending, and projected savings when income items exist), expense category ring
 tiles, planned income ring tiles (`received` vs `planned`), planned items list, unbudgeted
 spending, and starters. Category budgets are built by logging planned transactions (`budget_items`,
-supporting both expenses and incomes) in a multi-category builder; live expense items are grouped
-by category and synced into `budgets` via `sync_budget_from_items`, while the overall monthly cap
-(`category_id = null`) remains an optional manual cap via `upsert_budgets`. Active expense and
-income recurring rules (F10) auto-populate into current and future months by actual occurrence
-count and can be edited or removed per month without altering the rule. Each month has its own
-budgets; an empty month offers Log planned transactions, Copy last month, Use suggestions, or
-Set overall cap. Budgets at any level: a parent's actual includes its subcategories; the UI warns
-when children add up to more than the parent. Amounts in BDT. Writes via `upsert_budget_items`,
-`delete_budget_item`, `upsert_budgets`, and `delete_budget` (soft delete, undo re-sets it).
+supporting both expenses and incomes) via the full-screen `/budgets/add` form (Expense/Income
+toggle, amount, optional title, category); live expense items are grouped by category and synced
+into `budgets` via `sync_budget_from_items`, while the overall monthly cap (`category_id = null`)
+remains an optional manual cap via `upsert_budgets` on the hero. Active expense and income
+recurring rules (F10) auto-populate into current and future months by actual occurrence count only
+once a month has a budget (at least one non-recurring item or an overall cap) and can be edited or
+removed per month without altering the rule. Each month has its own budgets (including future months
+in the Budgets view, while Activity and Reports stay capped at the current month); an empty month
+offers Create from scratch (opening `/budgets/expense` with a `+` button), Copy from last month,
+or Suggested budget. Budgets at any level: a parent's actual includes its subcategories; the UI
+warns when children add up to more than the parent. Amounts in BDT. Writes via
+`upsert_budget_items`, `delete_budget_item`, `upsert_budgets`, and `delete_budget` (soft delete,
+undo re-sets it).
 
 ### F19. Daily safe-to-spend `MVP` · Done
 
@@ -111,7 +115,9 @@ Routes: `/` (Home), `/budgets` (tab; `?view=reports` is section 7).
 - 2026-11-03: Budgets and safe-to-spend are shown in BDT (base amounts).
 - 2026-11-04: Budgets view: month hero, category ring tiles, unbudgeted spending, starters.
 - 2026-12-30: Category budgets are built from persisted planned transactions (`budget_items` for both expenses and incomes) grouped by category, with active recurring rules (F10) auto-added per month by actual occurrence count; optional manual overall cap stays on `budgets`.
+- 2026-12-30: Users can navigate to future months in the Budgets view (`allowFutureMonth`), with budget suggestions anchored to `today.month` so future months still use complete historical spending; Activity and Reports remain capped at the current month.
 - 2026-11-22: Home hero simplified to show only today's amount spent and a progress bar of today's remaining allowance (tapping opens Budgets); Home layout ordered Hero → Quick log → Reminders → Recent activity → Needs attention → Overview → Last 7 days, with dashed "Coming soon" placeholders removed.
+- 2027-01-01: Recurring items are part of a budget, not a budget on their own—months without a non-recurring planned item or overall cap stay empty and prompt with Create from scratch (`/budgets/expense`), Copy from last month, or Suggested budget; once created, active recurring rules auto-populate for current/future months. Planned budget items are added/edited via the full-screen `/budgets/add` form (Expense/Income, amount, optional title, category).
 
 ## Open questions
 

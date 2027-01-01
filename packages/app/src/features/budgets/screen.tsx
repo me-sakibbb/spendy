@@ -1,8 +1,10 @@
+import type { EntryKind } from '@spendy/core'
 import { Button, Icon, Screen, SegmentedControl, Text } from '@spendy/ui'
 import type { ReactNode } from 'react'
 import { View } from 'react-native'
 
 import { AppTopBar } from '../../components/app-top-bar'
+import type { BudgetItem } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
@@ -10,7 +12,6 @@ import { SectionHeader } from '../home/components'
 import { RecurringPanel } from '../recurring'
 import { ReportsView, useReportsScreen } from '../reports'
 import {
-  BudgetItemSheet,
   CategoryBudgetSheet,
   OverallBudgetSheet,
   RolloverCard,
@@ -29,11 +30,10 @@ import {
   BudgetGrid,
   BudgetHero,
   IncomeBudgetGrid,
-  PlannedItemsList,
   StarterSuggestions,
   UnbudgetedList,
 } from './overview'
-import { useBudgetItemSheet, useCategoryBreakdownSheet, useOverallBudgetSheet } from './sheet-hooks'
+import { useCategoryBreakdownSheet, useOverallBudgetSheet } from './sheet-hooks'
 
 type Tab = ReturnType<typeof useBudgetsTab>
 
@@ -42,14 +42,21 @@ function TabHeader({
   tab,
   action,
   showMonth = true,
+  allowFutureMonth,
 }: {
   tab: Tab
   action?: ReactNode
   showMonth?: boolean
+  allowFutureMonth?: boolean
 }) {
   return (
     <View className="gap-4">
-      <AppTopBar title="Budgets" showMonth={showMonth} action={action} />
+      <AppTopBar
+        title="Budgets"
+        showMonth={showMonth}
+        allowFutureMonth={allowFutureMonth}
+        action={action}
+      />
       <SegmentedControl<BudgetsTabView>
         label="Budgets, reports or recurring"
         options={BUDGETS_TAB_VIEWS}
@@ -60,17 +67,24 @@ function TabHeader({
   )
 }
 
+export type AddBudgetItemPreset = {
+  kind?: EntryKind
+  categoryId?: string
+  amountBase?: bigint
+}
+
 /** Budget vs actual for the month (F18-F22, F25): hero, category tiles and planned items. */
 function BudgetsPanel({ tab }: { tab: Tab }) {
+  const router = useAppRouter()
   const screen = useBudgetsScreen()
   const { view } = screen
   const overallSheet = useOverallBudgetSheet(screen.month, view?.suggestions ?? [])
-  const itemSheet = useBudgetItemSheet(screen.month, view?.suggestions ?? [])
   const categorySheet = useCategoryBreakdownSheet(view?.rows ?? [], view?.incomeRows ?? [])
 
-  // Opens the planned-item builder on the category, pre-filled with its suggestion when available.
+  const openAddItem = (preset?: AddBudgetItemPreset) => router.push(ROUTES.budgetsItemNew(preset))
+  const openEditItem = (item: BudgetItem) => router.push(ROUTES.budgetsItemNew({ itemId: item.id }))
   const setBudgetFor = (item: UnbudgetedItem) =>
-    itemSheet.startAdd({
+    openAddItem({
       kind: 'expense',
       categoryId: item.categoryId,
       amountBase: item.suggestedAmount ?? undefined,
@@ -80,6 +94,7 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
     <Screen className="gap-6">
       <TabHeader
         tab={tab}
+        allowFutureMonth
         action={
           view && !view.isEmpty && view.openSuggestions.length > 0 ? (
             <Button
@@ -107,10 +122,9 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
             copyCount={view.copyCount}
             suggestionCount={view.openSuggestions.length}
             disabled={screen.isSaving}
-            onLogPlanned={() => itemSheet.startAdd()}
+            onCreateFromScratch={() => router.push(ROUTES.budgetsExpense)}
             onCopy={screen.copyLastMonth}
             onSuggestions={screen.openSuggestions}
-            onSetOverall={() => overallSheet.startEdit()}
           />
           <UnbudgetedList items={view.unbudgeted} onSet={setBudgetFor} />
         </>
@@ -155,30 +169,28 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
           <View className="gap-1">
             <SectionHeader
               title="Expense budgets"
-              actionLabel="Add"
-              onAction={() => itemSheet.startAdd({ kind: 'expense' })}
+              actionLabel="View"
+              onAction={() => router.push(ROUTES.budgetsExpense)}
             />
-            {view.rows.length === 0 ? (
+            {view.rows.length === 0 && view.unbudgeted.length === 0 ? (
               <View className="border-border items-center gap-2 rounded-lg border border-dashed px-4 py-6">
                 <View className="bg-secondary h-11 w-11 items-center justify-center rounded-full">
                   <Icon name="target" size={20} className="text-muted-foreground" />
                 </View>
                 <Text className="text-center font-medium">No category budgets yet</Text>
                 <Text className="text-muted-foreground text-center text-sm">
-                  Log planned expenses to automatically build your category limits.
+                  Add planned expenses to automatically build your category limits.
                 </Text>
-                <Button
-                  size="sm"
-                  className="mt-1"
-                  onPress={() => itemSheet.startAdd({ kind: 'expense' })}
-                >
+                <Button size="sm" className="mt-1" onPress={() => openAddItem({ kind: 'expense' })}>
                   <Icon name="plus" size={16} className="text-primary-foreground" />
-                  <Text className="ml-1">Log planned expense</Text>
+                  <Text className="ml-1">Add planned expense</Text>
                 </Button>
               </View>
             ) : (
               <BudgetGrid
                 rows={view.rows}
+                unbudgeted={view.unbudgeted}
+                onSetUnbudgeted={setBudgetFor}
                 onEdit={(row) => {
                   if (row.key) categorySheet.openExpense(row.key)
                 }}
@@ -191,7 +203,7 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
               <SectionHeader
                 title="Planned income"
                 actionLabel="Add"
-                onAction={() => itemSheet.startAdd({ kind: 'income' })}
+                onAction={() => openAddItem({ kind: 'income' })}
               />
               <IncomeBudgetGrid
                 rows={view.incomeRows}
@@ -200,28 +212,20 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
             </View>
           ) : null}
 
-          <PlannedItemsList
-            items={view.plannedItems}
-            onEdit={(item) => itemSheet.startEdit(item)}
-            onAdd={() => itemSheet.startAdd()}
-          />
-
           <StarterSuggestions
             items={view.starterSuggestions}
             total={view.openSuggestions.length}
             disabled={screen.isSaving}
             onAccept={screen.acceptSuggestion}
             onEdit={(item) =>
-              itemSheet.startAdd({
+              openAddItem({
                 kind: 'expense',
-                categoryId: item.categoryId,
+                categoryId: item.categoryId ?? undefined,
                 amountBase: item.amountBase,
               })
             }
             onSeeAll={screen.openSuggestions}
           />
-
-          <UnbudgetedList items={view.unbudgeted} onSet={setBudgetFor} />
         </>
       )}
 
@@ -236,7 +240,7 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
           if (item.categoryId === null) {
             overallSheet.startEdit(item.amountBase)
           } else {
-            itemSheet.startAdd({
+            openAddItem({
               kind: 'expense',
               categoryId: item.categoryId,
               amountBase: item.amountBase,
@@ -251,14 +255,13 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
         sheet={categorySheet}
         onAddItem={(kind, categoryId) => {
           categorySheet.close()
-          itemSheet.startAdd({ kind, categoryId })
+          openAddItem({ kind, categoryId })
         }}
         onEditItem={(item) => {
           categorySheet.close()
-          itemSheet.startEdit(item)
+          openEditItem(item)
         }}
       />
-      <BudgetItemSheet sheet={itemSheet} />
     </Screen>
   )
 }

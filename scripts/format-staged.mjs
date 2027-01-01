@@ -13,9 +13,9 @@ if (files.length === 0) {
 }
 
 const prettier = spawnSync(
-  process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
-  ['exec', 'prettier', '--write', '--ignore-unknown', ...files],
-  { stdio: 'inherit', shell: process.platform === 'win32' },
+  process.execPath,
+  ['node_modules/prettier/bin/prettier.cjs', '--write', '--ignore-unknown', ...files],
+  { stdio: 'inherit' },
 )
 if (prettier.status !== 0) {
   process.exit(prettier.status ?? 1)

@@ -186,7 +186,7 @@ function BudgetTile({ row, onPress }: { row: BudgetRowView; onPress: () => void 
       role="button"
       aria-label={`${row.name} budget: ${row.usageShortLabel}, ${row.remainingShortLabel}. View items`}
       onPress={onPress}
-      containerClassName="flex-1"
+      containerClassName="min-w-0 flex-1"
       className="grow"
     >
       <View
@@ -256,24 +256,94 @@ function BudgetTile({ row, onPress }: { row: BudgetRowView; onPress: () => void 
   )
 }
 
+function UnbudgetedTile({ item, onSet }: { item: UnbudgetedItem; onSet: () => void }) {
+  return (
+    <View className="min-w-0 flex-1">
+      <View className="border-destructive/40 bg-card/60 grow justify-between gap-3 rounded-lg border border-dashed p-3.5">
+        <View className="gap-3">
+          <View className="flex-row items-start justify-between gap-2">
+            <ProgressRing percent={100} className="text-destructive" size={52} thickness={5}>
+              <Icon name={item.icon} size={18} className="text-destructive" />
+            </ProgressRing>
+            <Text className="text-destructive text-[11px] font-medium">Unbudgeted</Text>
+          </View>
+          <View className="gap-0.5">
+            <Text className="text-[15px] font-semibold" numberOfLines={1}>
+              {item.name}
+            </Text>
+            <Text
+              className="text-destructive text-[13px] font-medium tabular-nums"
+              numberOfLines={1}
+            >
+              {item.spentLabel}
+            </Text>
+            {item.suggestionLabel ? (
+              <Text className="text-muted-foreground text-xs tabular-nums" numberOfLines={1}>
+                {item.suggestionLabel}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`Set a budget for ${item.name}`}
+          onPress={onSet}
+        >
+          <Icon name="plus" size={14} className="text-foreground" />
+          <Text className="ml-0.5">Budget</Text>
+        </Button>
+      </View>
+    </View>
+  )
+}
+
+type BudgetGridCell =
+  { kind: 'row'; row: BudgetRowView } | { kind: 'unbudgeted'; item: UnbudgetedItem }
+
 /** Category budgets as two-column ring tiles, most of the screen without long rows. */
 export function BudgetGrid({
   rows,
   onEdit,
+  unbudgeted = [],
+  onSetUnbudgeted,
 }: {
   rows: BudgetRowView[]
   onEdit: (row: BudgetRowView) => void
+  unbudgeted?: UnbudgetedItem[]
+  onSetUnbudgeted?: (item: UnbudgetedItem) => void
 }) {
-  const pairs: BudgetRowView[][] = []
-  for (let i = 0; i < rows.length; i += 2) pairs.push(rows.slice(i, i + 2))
+  const cells: BudgetGridCell[] = [
+    ...rows.map((row) => ({ kind: 'row' as const, row })),
+    ...(onSetUnbudgeted ? unbudgeted.map((item) => ({ kind: 'unbudgeted' as const, item })) : []),
+  ]
+  const pairs: BudgetGridCell[][] = []
+  for (let i = 0; i < cells.length; i += 2) pairs.push(cells.slice(i, i + 2))
   return (
     <View className="gap-2.5">
       {pairs.map((pair) => (
-        <View key={pair.map((r) => r.budget.id).join(':')} className="flex-row gap-2.5">
-          {pair.map((row) => (
-            <BudgetTile key={row.budget.id} row={row} onPress={() => onEdit(row)} />
-          ))}
-          {pair.length === 1 ? <View className="flex-1" /> : null}
+        <View
+          key={pair
+            .map((c) => (c.kind === 'row' ? c.row.budget.id : `unbudgeted:${c.item.categoryId}`))
+            .join(':')}
+          className="flex-row gap-2.5"
+        >
+          {pair.map((cell) =>
+            cell.kind === 'row' ? (
+              <BudgetTile
+                key={cell.row.budget.id}
+                row={cell.row}
+                onPress={() => onEdit(cell.row)}
+              />
+            ) : (
+              <UnbudgetedTile
+                key={cell.item.categoryId}
+                item={cell.item}
+                onSet={() => onSetUnbudgeted!(cell.item)}
+              />
+            ),
+          )}
+          {pair.length === 1 ? <View className="min-w-0 flex-1" /> : null}
         </View>
       ))}
     </View>
@@ -288,7 +358,7 @@ function IncomeBudgetTile({ row, onPress }: { row: IncomeBudgetRowView; onPress:
       role="button"
       aria-label={`${row.name} planned income: ${row.usageShortLabel}, ${row.statusLabel}. View items`}
       onPress={onPress}
-      containerClassName="flex-1"
+      containerClassName="min-w-0 flex-1"
       className="grow"
     >
       <View className="bg-card border-border grow gap-3 rounded-lg border p-3.5">
@@ -347,7 +417,7 @@ export function IncomeBudgetGrid({
           {pair.map((row) => (
             <IncomeBudgetTile key={row.categoryId} row={row} onPress={() => onSelect(row)} />
           ))}
-          {pair.length === 1 ? <View className="flex-1" /> : null}
+          {pair.length === 1 ? <View className="min-w-0 flex-1" /> : null}
         </View>
       ))}
     </View>
@@ -361,18 +431,24 @@ export function PlannedItemsList({
   items,
   onEdit,
   onAdd,
+  defaultExpanded = false,
 }: {
   items: PlannedItemView[]
   onEdit: (item: BudgetItem) => void
-  onAdd: () => void
+  onAdd?: () => void
+  defaultExpanded?: boolean
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(defaultExpanded)
   if (items.length === 0) return null
   const visible = expanded ? items : items.slice(0, PLANNED_COLLAPSED_COUNT)
 
   return (
     <View className="gap-1">
-      <SectionHeader title={`Planned items (${items.length})`} actionLabel="Add" onAction={onAdd} />
+      <SectionHeader
+        title={`Planned items (${items.length})`}
+        actionLabel={onAdd ? 'Add' : undefined}
+        onAction={onAdd}
+      />
       <View className="bg-card border-border rounded-lg border px-4 py-1">
         {visible.map((entry, i) => (
           <Pressable

@@ -1,27 +1,12 @@
-import {
-  AccountMark,
-  AmountKeypad,
-  BottomSheet,
-  Button,
-  cn,
-  Icon,
-  Input,
-  SegmentedControl,
-  Text,
-} from '@spendy/ui'
+import { AccountMark, AmountKeypad, BottomSheet, Button, cn, Icon, Text } from '@spendy/ui'
 import type { BudgetLevel, EntryKind } from '@spendy/core'
 import type { ReactNode } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 
 import type { BudgetItem } from '../../data/ledger'
 import { FormError } from '../auth/components'
-import { CategoryChipGroups } from '../categories/components'
 import { formatBdtWhole, type RolloverItem, type SuggestionView } from './hooks'
-import type {
-  BudgetItemSheetModel,
-  CategoryBreakdownSheetModel,
-  OverallBudgetSheetModel,
-} from './sheet-hooks'
+import type { CategoryBreakdownSheetModel, OverallBudgetSheetModel } from './sheet-hooks'
 
 /** Spent share of a limit. Mint fill; red once the limit is reached (red means overspend). */
 export function BudgetBar({
@@ -68,52 +53,51 @@ function PromptCard({
   )
 }
 
-/** Empty month (F18): log planned transactions, copy last month, suggestions, or overall cap. */
+/** Empty month (F18): create from scratch, copy last month, or use suggestions. */
 export function SetupCard({
   monthLabel,
   prevMonthLabel,
   copyCount,
   suggestionCount,
   disabled,
-  onLogPlanned,
+  onCreateFromScratch,
   onCopy,
   onSuggestions,
-  onSetOverall,
 }: {
   monthLabel: string
   prevMonthLabel: string
   copyCount: number
   suggestionCount: number
   disabled: boolean
-  onLogPlanned: () => void
+  onCreateFromScratch: () => void
   onCopy: () => void
   onSuggestions: () => void
-  onSetOverall: () => void
 }) {
   return (
     <PromptCard
-      title={`No budgets for ${monthLabel} yet`}
-      body="Log planned expenses and incomes to build your monthly budget, or start from last month or your spending."
+      title={`No budget for ${monthLabel} yet`}
+      body="Create a monthly budget from scratch, copy last month, or start from suggestions."
     >
       <View className="gap-2.5">
-        <Button onPress={onLogPlanned} disabled={disabled}>
+        <Button onPress={onCreateFromScratch} disabled={disabled}>
           <Icon name="plus" size={16} className="text-primary-foreground" />
-          <Text className="ml-1">Log planned transactions</Text>
+          <Text className="ml-1">Create from scratch</Text>
         </Button>
-        {copyCount > 0 ? (
-          <Button variant="secondary" onPress={onCopy} disabled={disabled}>
-            <Text>
-              Copy {prevMonthLabel} ({copyCount})
-            </Text>
-          </Button>
-        ) : null}
-        {suggestionCount > 0 ? (
-          <Button variant="secondary" onPress={onSuggestions} disabled={disabled}>
-            <Text>Use suggestions ({suggestionCount})</Text>
-          </Button>
-        ) : null}
-        <Button variant="ghost" onPress={onSetOverall} disabled={disabled}>
-          <Text className="text-link font-semibold">Set overall spending cap</Text>
+        <Button variant="secondary" onPress={onCopy} disabled={disabled || copyCount === 0}>
+          <Text>
+            {copyCount > 0
+              ? `Copy from ${prevMonthLabel} (${copyCount})`
+              : `Copy from ${prevMonthLabel}`}
+          </Text>
+        </Button>
+        <Button
+          variant="secondary"
+          onPress={onSuggestions}
+          disabled={disabled || suggestionCount === 0}
+        >
+          <Text>
+            {suggestionCount > 0 ? `Suggested budget (${suggestionCount})` : 'Suggested budget'}
+          </Text>
         </Button>
       </View>
     </PromptCard>
@@ -332,201 +316,6 @@ export function OverallBudgetSheet({ sheet }: { sheet: OverallBudgetSheetModel }
           ) : null}
           <Button className="flex-1" onPress={sheet.submit} loading={sheet.isSaving}>
             <Text>Save</Text>
-          </Button>
-        </View>
-      </View>
-    </BottomSheet>
-  )
-}
-
-const ITEM_KIND_OPTIONS: readonly { value: EntryKind; label: string }[] = [
-  { value: 'expense', label: 'Expense' },
-  { value: 'income', label: 'Income' },
-]
-
-/** Multi-category planned transaction builder & item editor (F18). */
-export function BudgetItemSheet({ sheet }: { sheet: BudgetItemSheetModel }) {
-  return (
-    <BottomSheet open={sheet.open} onClose={sheet.close} label={sheet.title}>
-      <View className="gap-3.5 pb-2">
-        <View className="gap-0.5">
-          <Text role="heading" className="text-lg font-semibold">
-            {sheet.title}
-          </Text>
-          <Text className="text-muted-foreground text-sm">{sheet.subtitle}</Text>
-        </View>
-
-        <SegmentedControl<EntryKind>
-          label="Planned item kind"
-          options={ITEM_KIND_OPTIONS}
-          value={sheet.kind}
-          onChange={sheet.setKind}
-        />
-
-        {sheet.staged.length > 0 ? (
-          <View className="bg-secondary/60 border-border gap-2 rounded-lg border p-2.5">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text className="text-xs font-semibold">
-                Ready to save ({sheet.stagedSummary.count})
-              </Text>
-              <View className="flex-row items-center gap-2">
-                {sheet.stagedSummary.incomeLabel ? (
-                  <Text className="text-primary text-xs font-semibold tabular-nums">
-                    {sheet.stagedSummary.incomeLabel}
-                  </Text>
-                ) : null}
-                {sheet.stagedSummary.expenseLabel ? (
-                  <Text className="text-foreground text-xs font-semibold tabular-nums">
-                    {sheet.stagedSummary.expenseLabel}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerClassName="gap-1.5"
-            >
-              {sheet.staged.map((item) => (
-                <Pressable
-                  key={item.id}
-                  role="button"
-                  aria-label={`Remove ${item.categoryName} ${item.amountLabel}`}
-                  onPress={() => sheet.removeStaged(item.id)}
-                  className="bg-card border-border flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 active:opacity-70"
-                >
-                  <Icon
-                    name={item.icon}
-                    size={12}
-                    color={item.color || undefined}
-                    className={item.color ? undefined : 'text-muted-foreground'}
-                  />
-                  <Text className="text-xs font-medium" numberOfLines={1}>
-                    {item.note ?? item.categoryName}
-                  </Text>
-                  <Text
-                    className={cn(
-                      'text-xs font-semibold tabular-nums',
-                      item.kind === 'income' ? 'text-primary' : 'text-foreground',
-                    )}
-                  >
-                    {item.amountLabel}
-                  </Text>
-                  <Icon name="x" size={12} className="text-muted-foreground" />
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {sheet.pickingCategory ? (
-          sheet.pickGroups.length === 0 ? (
-            <Text className="text-muted-foreground">No categories available.</Text>
-          ) : (
-            <ScrollView
-              className="max-h-72"
-              nestedScrollEnabled
-              keyboardShouldPersistTaps="handled"
-            >
-              <CategoryChipGroups
-                groups={sheet.pickGroups}
-                selectedId={sheet.categoryId}
-                onPick={sheet.pickCategory}
-                isExpanded={sheet.expanded.isExpanded}
-                onToggle={sheet.expanded.toggle}
-              />
-            </ScrollView>
-          )
-        ) : (
-          <>
-            <Pressable
-              role="button"
-              aria-label={`Category ${sheet.categoryName ?? 'Pick category'}. Change`}
-              onPress={sheet.openCategoryPicker}
-              className="bg-secondary flex-row items-center gap-2 self-center rounded-full px-3.5 py-1.5 active:opacity-70"
-            >
-              <Icon
-                name={sheet.categoryIcon}
-                size={15}
-                color={sheet.categoryColor || undefined}
-                className={sheet.categoryColor ? undefined : 'text-foreground'}
-              />
-              <Text className="text-sm font-medium">{sheet.categoryName ?? 'Pick category'}</Text>
-              <Icon name="chevron-down" size={14} className="text-muted-foreground" />
-            </Pressable>
-
-            <Text
-              role="heading"
-              aria-label={`Amount ${sheet.amountLabel}`}
-              className={cn(
-                'text-center text-[40px] font-bold tabular-nums leading-tight',
-                sheet.kind === 'income' ? 'text-primary' : 'text-foreground',
-              )}
-              adjustsFontSizeToFit
-              numberOfLines={1}
-            >
-              {sheet.kind === 'income' ? `+${sheet.amountLabel}` : sheet.amountLabel}
-            </Text>
-
-            <Input
-              value={sheet.note}
-              onChangeText={sheet.setNote}
-              placeholder="Note / title (optional)"
-              maxLength={120}
-              className="h-11 text-sm"
-            />
-
-            {sheet.suggestionLabel ? (
-              <Pressable
-                role="button"
-                onPress={sheet.applySuggestion}
-                className="bg-secondary flex-row items-center justify-center gap-2 self-center rounded-full px-3.5 py-1.5 active:opacity-70"
-              >
-                <Icon name="sparkles" size={15} className="text-foreground" />
-                <Text className="text-xs font-medium tabular-nums">{sheet.suggestionLabel}</Text>
-              </Pressable>
-            ) : null}
-
-            {sheet.isRecurring ? (
-              <Text className="text-muted-foreground text-center text-xs">
-                From a recurring rule — changes only apply to this month.
-              </Text>
-            ) : null}
-
-            {sheet.overflowWarning ? (
-              <Text className="text-muted-foreground text-center text-xs">
-                {sheet.overflowWarning}
-              </Text>
-            ) : null}
-
-            <AmountKeypad onKey={sheet.pressKey} />
-          </>
-        )}
-
-        <FormError message={sheet.error} />
-
-        <View className="flex-row gap-2">
-          {sheet.canRemove ? (
-            <Button variant="secondary" className="flex-1" onPress={sheet.remove}>
-              <Text>Remove</Text>
-            </Button>
-          ) : !sheet.pickingCategory ? (
-            <Button
-              variant="secondary"
-              className="flex-1"
-              onPress={sheet.addAnother}
-              disabled={sheet.isSaving}
-            >
-              <Icon name="plus" size={16} className="text-foreground" />
-              <Text className="ml-1">Add another</Text>
-            </Button>
-          ) : null}
-          <Button className="flex-1" onPress={sheet.submit} loading={sheet.isSaving}>
-            <Text>
-              {!sheet.isEdit && sheet.staged.length > 0
-                ? `Save (${sheet.staged.length + (sheet.categoryId && !sheet.pickingCategory ? 1 : 0)})`
-                : 'Save'}
-            </Text>
           </Button>
         </View>
       </View>

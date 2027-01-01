@@ -798,19 +798,20 @@ export function useBudgetsTab() {
  * vs actual, the empty-month setup, the month-end rollover prompt and suggestions.
  */
 export function useBudgetsScreen() {
-  const { month } = useSelectedMonth()
+  const { month } = useSelectedMonth({ allowFuture: true })
   const today = useToday()
   const { randomBytes } = useServices()
   const toast = useToast()
   const prevMonth = shiftMonth(month, -1)
   const isCurrent = month === today.month
+  const suggestionAnchor = month > today.month ? today.month : month
 
   const categories = useCategories()
   const budgets = useBudgets(month)
   const prevBudgets = useBudgets(prevMonth)
   const budgetItems = useBudgetItems(month)
   const prevBudgetItems = useBudgetItems(prevMonth)
-  const spending = useSpending(shiftMonth(month, -SUGGESTION_MAX_MONTHS), month)
+  const spending = useSpending(shiftMonth(suggestionAnchor, -SUGGESTION_MAX_MONTHS), month)
   const monthTotals = useBudgetMonthTotals(month)
   const recurringRules = useRecurringRules()
   const accounts = useAccounts()
@@ -825,9 +826,14 @@ export function useBudgetsScreen() {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const syncedRecurringRef = useRef<string | null>(null)
 
-  // Auto-add active recurring rules (expenses & incomes) into current/future months once per rule.
+  const hasBudget =
+    (budgetItems.data?.items.some((item) => item.source !== 'recurring') ?? false) ||
+    (budgets.data?.some((b) => b.categoryId === null) ?? false)
+
+  // Auto-add active recurring rules (expenses & incomes) into current/future months once a budget exists.
   useEffect(() => {
     if (month < today.month) return
+    if (!hasBudget) return
     const itemsData = budgetItems.data
     const rules = recurringRules.data?.items
     const cats = categories.data
@@ -878,6 +884,7 @@ export function useBudgetsScreen() {
   }, [
     month,
     today.month,
+    hasBudget,
     budgetItems.data,
     recurringRules.data,
     categories.data,
@@ -926,7 +933,7 @@ export function useBudgetsScreen() {
 
     const budgeted = new Set(budgets.data.map((b) => keyId(b.categoryId)))
     const suggestions: SuggestionView[] = suggestBudgets({
-      month,
+      month: suggestionAnchor,
       history: spending.data,
       categories: refs,
     }).map((s) => {
@@ -987,7 +994,7 @@ export function useBudgetsScreen() {
               .filter((s) => s.categoryId !== null && !unbudgetedIds.has(s.categoryId))
               .slice(0, STARTER_SUGGESTIONS)
           : [],
-      isEmpty: budgets.data.length === 0 && items.length === 0,
+      isEmpty: !hasBudget,
       copyCount,
       copyableItems,
       prevOverall,
@@ -1007,7 +1014,9 @@ export function useBudgetsScreen() {
     decisions.data,
     month,
     prevMonth,
+    suggestionAnchor,
     offerRollover,
+    hasBudget,
     ignored,
     today,
   ])

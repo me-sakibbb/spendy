@@ -19,6 +19,23 @@ export const ROUTES = {
     return `/add?${query.toString()}`
   },
   budgets: '/budgets',
+  budgetsExpense: '/budgets/expense',
+  budgetsItemNew: (params?: {
+    kind?: 'expense' | 'income'
+    categoryId?: string
+    amountBase?: bigint
+    itemId?: string
+  }) => {
+    const query = new URLSearchParams()
+    if (params?.kind) query.set('kind', params.kind)
+    if (params?.categoryId) query.set('categoryId', params.categoryId)
+    if (params?.amountBase !== undefined && params.amountBase > 0n) {
+      query.set('amount', params.amountBase.toString())
+    }
+    if (params?.itemId) query.set('itemId', params.itemId)
+    const qs = query.toString()
+    return qs ? `/budgets/add?${qs}` : '/budgets/add'
+  },
   /** Reports (F23-F26) live in the Budgets tab, behind its Budgets | Reports switch. */
   reports: '/budgets?view=reports',
   money: '/money',

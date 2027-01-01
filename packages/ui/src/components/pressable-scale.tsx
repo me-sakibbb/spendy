@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Animated, Pressable } from 'react-native'
+import { Animated, Pressable, View } from 'react-native'
 
 import { USE_NATIVE_DRIVER } from '../lib/native-driver'
 import { useReduceMotion } from '../lib/reduce-motion'
@@ -32,21 +32,23 @@ function PressableScale({
     }).start()
 
   return (
-    <Animated.View className={containerClassName} style={{ transform: [{ scale }] }}>
-      <Pressable
-        onPressIn={(e) => {
-          if (!reduceMotion) to(pressedScale)
-          onPressIn?.(e)
-        }}
-        onPressOut={(e) => {
-          to(1)
-          onPressOut?.(e)
-        }}
-        {...props}
-      >
-        {children}
-      </Pressable>
-    </Animated.View>
+    <View className={containerClassName}>
+      <Animated.View style={{ flexGrow: 1, transform: [{ scale }] }}>
+        <Pressable
+          onPressIn={(e) => {
+            if (!reduceMotion) to(pressedScale)
+            onPressIn?.(e)
+          }}
+          onPressOut={(e) => {
+            to(1)
+            onPressOut?.(e)
+          }}
+          {...props}
+        >
+          {children}
+        </Pressable>
+      </Animated.View>
+    </View>
   )
 }
 

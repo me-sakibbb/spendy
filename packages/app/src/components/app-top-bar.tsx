@@ -14,10 +14,18 @@ type AppTopBarProps = {
   action?: ReactNode
   /** Adds the shared month switcher under the title (Activity, Budgets, reports). */
   showMonth?: boolean
+  /** Allows navigating past the current month in the month switcher (Budgets). */
+  allowFutureMonth?: boolean
 }
 
 /** Top bar of every tab root: title, screen action and the avatar that opens Settings. */
-export function AppTopBar({ title, subtitle, action, showMonth }: AppTopBarProps) {
+export function AppTopBar({
+  title,
+  subtitle,
+  action,
+  showMonth,
+  allowFutureMonth,
+}: AppTopBarProps) {
   const router = useAppRouter()
   const name = useProfile().data?.display_name
 
@@ -36,13 +44,13 @@ export function AppTopBar({ title, subtitle, action, showMonth }: AppTopBarProps
         </>
       }
     >
-      {showMonth ? <AppMonthSwitcher /> : null}
+      {showMonth ? <AppMonthSwitcher allowFuture={allowFutureMonth} /> : null}
     </TopBar>
   )
 }
 
 /** The shared month switcher (useSelectedMonth), also used under stack screen headers. */
-export function AppMonthSwitcher() {
-  const { label, prev, next, canNext } = useSelectedMonth()
+export function AppMonthSwitcher({ allowFuture }: { allowFuture?: boolean } = {}) {
+  const { label, prev, next, canNext } = useSelectedMonth({ allowFuture })
   return <MonthSwitcher label={label} onPrev={prev} onNext={next} nextDisabled={!canNext} />
 }
