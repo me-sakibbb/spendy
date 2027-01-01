@@ -94,6 +94,6 @@ F33 (holdings per coin + live price), F34 (average-cost P&L) and F36 (conversion
 
 ## Known constraints
 
-- **Webpack, not Turbopack**, for apps/web (`next dev/build --webpack`): Turbopack in Next 16.4 doesn't apply `.web.js` resolution inside node_modules (e.g. react-native-safe-area-context), so the native code path gets bundled. Revisit on Next upgrades.
+- **Turbopack in `dev`, Webpack in `build`** for `apps/web`: Turbopack in Next 16.4 doesn't apply `resolveExtensions` inside `node_modules` (e.g. `react-native-safe-area-context`), so `dev` uses Turbopack with `react-native-safe-area-context` aliased to `apps/web/src/lib/safe-area-context.tsx`, while `build` stays on `--webpack`. Revisit on Next upgrades.
 - NativeWind's Tailwind CLI uses postcss-import, which can't resolve package `exports`, so `apps/mobile/src/global.css` imports the shared tokens by relative path.
 - Next.js reads `jsxImportSource` from the app's own tsconfig only (not `extends`), so `apps/web/tsconfig.json` sets it explicitly.

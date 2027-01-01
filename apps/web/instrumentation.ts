@@ -6,7 +6,7 @@ const token = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
 const host = process.env.NEXT_PUBLIC_POSTHOG_HOST
 
 const exporter =
-  token && host
+  process.env.NODE_ENV === 'production' && token && host
     ? new OTLPLogExporter({
         url: new URL('/i/v1/logs', host).toString(),
         headers: {
@@ -25,7 +25,7 @@ export const loggerProvider = new LoggerProvider({
 export function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
 
-  if ((!token || !host) && process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'production' && (!token || !host)) {
     const variable = !token ? 'NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN' : 'NEXT_PUBLIC_POSTHOG_HOST'
     console.warn(
       `${variable} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${variable} is configured`,

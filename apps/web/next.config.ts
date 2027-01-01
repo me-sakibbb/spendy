@@ -9,6 +9,9 @@ const webExtensions = ['.web.tsx', '.web.ts', '.web.js']
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    optimizePackageImports: ['@spendy/app', '@spendy/ui', '@spendy/core'],
+  },
   transpilePackages: [
     '@spendy/app',
     '@spendy/core',
@@ -23,6 +26,7 @@ const nextConfig: NextConfig = {
     root: path.resolve(__dirname, '../..'),
     resolveAlias: {
       'react-native': 'react-native-web',
+      'react-native-safe-area-context': './src/lib/safe-area-context.tsx',
     },
     resolveExtensions: [...webExtensions, '.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
   },
@@ -42,7 +46,7 @@ const nextConfig: NextConfig = {
 const posthogApiKey = process.env.POSTHOG_API_KEY
 const posthogEnvId = process.env.POSTHOG_ENV_ID
 
-export default posthogApiKey && posthogEnvId
+export default process.env.NODE_ENV === 'production' && posthogApiKey && posthogEnvId
   ? withPostHogConfig(nextConfig, {
       personalApiKey: posthogApiKey,
       envId: posthogEnvId,
