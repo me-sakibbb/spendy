@@ -13,9 +13,8 @@ import { Pressable, View } from 'react-native'
 
 import type { BudgetItem } from '../../data/ledger'
 import { SectionHeader } from '../home/components'
-import { HeroShell, PACE_CLASS, PaceStrip } from '../home/hero'
+import { HeroShell } from '../home/hero'
 import {
-  formatBdt,
   formatBdtWhole,
   type BudgetHeroView,
   type BudgetRowView,
@@ -29,7 +28,7 @@ import {
 // Month hero
 // ---------------------------------------------------------------------------
 
-/** The month's budget at a glance (F18, F19): left to spend, pace, and daily room. */
+/** The month's budget at a glance (F18, F19): spent vs budget, left/over, and daily cap. */
 export function BudgetHero({
   view,
   onEdit,
@@ -39,11 +38,11 @@ export function BudgetHero({
   onEdit: () => void
   onSetOverall: () => void
 }) {
-  const title = view.over ? 'Over budget by' : 'Left to spend'
+  const statusLabel = view.over ? 'Over budget' : 'Left to spend'
   return (
     <PressableScale
       role="button"
-      aria-label={`${view.title}. ${title} ${formatBdt(view.amount)}, ${view.limitLabel}. Edit`}
+      aria-label={`${view.title}. Spent ${formatBdtWhole(view.spent)} of ${formatBdtWhole(view.limit)}. ${statusLabel} ${formatBdtWhole(view.amount)}. Edit`}
       onPress={view.source === 'overall' ? onEdit : onSetOverall}
       pressedScale={0.985}
     >
@@ -62,108 +61,53 @@ export function BudgetHero({
           </View>
         </View>
 
-        <View className="gap-0.5">
-          <Text className="text-hero-muted text-[13px]">{title}</Text>
+        <View className="flex-row flex-wrap items-baseline gap-1.5">
           <AnimatedNumber
-            value={view.amount}
-            format={formatBdt}
+            value={view.spent}
+            format={formatBdtWhole}
             className={cn(
-              'text-[40px] font-bold tabular-nums leading-tight tracking-tight',
+              'text-[36px] font-bold tabular-nums leading-tight tracking-tight',
               view.over ? 'text-destructive' : 'text-hero-foreground',
             )}
             adjustsFontSizeToFit
             numberOfLines={1}
           />
-          <Text className="text-hero-muted text-[13px] tabular-nums">{view.limitLabel}</Text>
+          <Text className="text-hero-muted text-[22px] font-semibold tabular-nums">
+            / {formatBdtWhole(view.limit)}
+          </Text>
         </View>
 
-        <View className="gap-2">
-          {view.elapsedPercent !== null ? (
-            <PaceStrip
-              percent={view.percent}
-              elapsedPercent={view.elapsedPercent}
-              over={view.over}
-            />
-          ) : (
-            <View aria-hidden className="bg-hero-track h-2 overflow-hidden rounded-full">
-              <View
-                className={cn('h-2 rounded-full', view.over ? 'bg-destructive' : 'bg-primary')}
-                style={{ width: `${view.percent}%` }}
-              />
-            </View>
-          )}
-          {view.pace || view.rolloverLabel ? (
-            <View className="flex-row items-center justify-between gap-3">
-              {view.pace ? (
-                <Text className={cn('text-sm font-semibold', PACE_CLASS[view.pace.tone])}>
-                  {view.pace.label}
-                </Text>
-              ) : (
-                <View />
-              )}
-              {view.rolloverLabel ? (
-                <Text className="text-hero-muted text-xs tabular-nums">{view.rolloverLabel}</Text>
-              ) : null}
-            </View>
-          ) : null}
+        <View aria-hidden className="bg-hero-track h-2 overflow-hidden rounded-full">
+          <View
+            className={cn('h-2 rounded-full', view.over ? 'bg-destructive' : 'bg-primary')}
+            style={{ width: `${view.percent}%` }}
+          />
         </View>
 
         <View className="bg-hero-border h-px" />
         <View className="flex-row gap-4">
-          {view.stats.map((stat) => (
-            <View key={stat.label} className="flex-1 gap-0.5">
-              <Text className="text-hero-muted text-[13px]">{stat.label}</Text>
-              <Text
-                className="text-hero-foreground text-[15px] font-semibold tabular-nums"
-                numberOfLines={1}
-              >
-                {stat.value}
-              </Text>
-            </View>
-          ))}
+          <View className="flex-1 gap-0.5">
+            <Text className="text-hero-muted text-[13px]">{statusLabel}</Text>
+            <Text
+              className={cn(
+                'text-[16px] font-semibold tabular-nums',
+                view.over ? 'text-destructive' : 'text-hero-foreground',
+              )}
+              numberOfLines={1}
+            >
+              {formatBdtWhole(view.amount)}
+            </Text>
+          </View>
+          <View className="flex-1 gap-0.5">
+            <Text className="text-hero-muted text-[13px]">Daily cap</Text>
+            <Text
+              className="text-hero-foreground text-[16px] font-semibold tabular-nums"
+              numberOfLines={1}
+            >
+              {formatBdtWhole(view.dailyCap)}/day
+            </Text>
+          </View>
         </View>
-
-        {view.planSummary ? (
-          <>
-            <View className="bg-hero-border h-px" />
-            <View className="flex-row gap-3">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-hero-muted text-[12px]">Planned income</Text>
-                <Text
-                  className="text-primary text-[14px] font-semibold tabular-nums"
-                  numberOfLines={1}
-                >
-                  +{formatBdtWhole(view.planSummary.plannedIncome)}
-                </Text>
-              </View>
-              <View className="flex-1 gap-0.5">
-                <Text className="text-hero-muted text-[12px]">Planned spend</Text>
-                <Text
-                  className="text-hero-foreground text-[14px] font-semibold tabular-nums"
-                  numberOfLines={1}
-                >
-                  {formatBdtWhole(view.planSummary.plannedSpending)}
-                </Text>
-              </View>
-              <View className="flex-1 gap-0.5">
-                <Text className="text-hero-muted text-[12px]">
-                  {view.planSummary.projectedSavings < 0n ? 'Deficit' : 'Projected save'}
-                </Text>
-                <Text
-                  className={cn(
-                    'text-[14px] font-semibold tabular-nums',
-                    view.planSummary.projectedSavings < 0n ? 'text-destructive' : 'text-primary',
-                  )}
-                  numberOfLines={1}
-                >
-                  {view.planSummary.projectedSavings < 0n
-                    ? `-${formatBdtWhole(-view.planSummary.projectedSavings)}`
-                    : formatBdtWhole(view.planSummary.projectedSavings)}
-                </Text>
-              </View>
-            </View>
-          </>
-        ) : null}
       </HeroShell>
     </PressableScale>
   )

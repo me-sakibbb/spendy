@@ -12,7 +12,6 @@ import {
   formatMonthName,
   indexSpending,
   monthlyLimit,
-  monthPace,
   recurringOccurrencesInMonth,
   rolloverLeftover,
   shiftMonth,
@@ -23,7 +22,6 @@ import {
   uuidv7,
   type BudgetCategoryRef,
   type BudgetKey,
-  type BudgetLevel,
   type BudgetProgress,
   type BudgetSuggestion,
   type CategoryTotal,
@@ -599,31 +597,21 @@ export function rolloverItems({
 // Budgets view: month hero, unbudgeted spending, starter suggestions
 // ---------------------------------------------------------------------------
 
-export type PlanSummaryView = {
-  plannedIncome: bigint
-  plannedSpending: bigint
-  projectedSavings: bigint
-}
-
 export type BudgetHeroView = {
   /** "November budget". */
   title: string
   /** `categories`: no overall budget, so the top-level category budgets add up (as on Home). */
   source: 'overall' | 'categories'
+  /** Total spent this month (BDT poisha). */
+  spent: bigint
+  /** Effective monthly budget limit (BDT poisha). */
+  limit: bigint
   /** Left to spend, or the overspend when `over`; unsigned. */
   amount: bigint
   over: boolean
-  /** "of ৳20,000 · 27 days left". */
-  limitLabel: string
   percent: number
-  level: BudgetLevel
-  /** Share of the month passed (current month), for the pace tick. */
-  elapsedPercent: number | null
-  pace: { tone: PaceTone; label: string } | null
-  stats: { label: string; value: string }[]
-  rolloverLabel: string | null
-  /** Present when at least one planned income item exists for the month. */
-  planSummary: PlanSummaryView | null
+  /** Daily spending cap: remaining / daysLeft for current month, else limit / daysInMonth. */
+  dailyCap: bigint
 }
 
 function budgetHeroFor({
@@ -632,14 +620,12 @@ function budgetHeroFor({
   refs,
   month,
   today,
-  plannedIncome,
 }: {
   budgets: Budget[]
   index: SpendingIndex
   refs: BudgetCategoryRef[]
   month: Month
   today: Today
-  plannedIncome: bigint
 }): BudgetHeroView | null {
   const limit = monthlyLimit(budgets, refs)
   if (limit === null) return null
@@ -647,49 +633,21 @@ function budgetHeroFor({
   const progress = budgetProgress(limit, index.total)
   const over = progress.remaining < 0n
   const current = month === today.month
-  const pace = current
-    ? monthPace({
-        limit,
-        spent: progress.spent,
-        daysInMonth: daysInMonth(month),
-        daysLeft: today.daysLeft,
-      })
-    : null
-  const daysLeft = `${today.daysLeft} ${today.daysLeft === 1 ? 'day' : 'days'} left`
-  const usedPercent = limit > 0n ? Number((progress.spent * 100n) / limit) : 0
-  const perDay = over ? 0n : progress.remaining / BigInt(Math.max(1, today.daysLeft))
+  const dailyCap = current
+    ? over
+      ? 0n
+      : progress.remaining / BigInt(Math.max(1, today.daysLeft))
+    : limit / BigInt(Math.max(1, daysInMonth(month)))
 
   return {
     title: `${formatMonthName(month)} budget`,
     source: overall ? 'overall' : 'categories',
+    spent: progress.spent,
+    limit,
     amount: over ? -progress.remaining : progress.remaining,
     over,
-    limitLabel: `of ${formatBdtWhole(limit)}${current ? ` · ${daysLeft}` : ''}`,
     percent: progress.percent,
-    level: progress.level,
-    elapsedPercent: pace?.elapsedPercent ?? null,
-    pace: pace ? paceOf(pace.delta, limit) : null,
-    stats: current
-      ? [
-          { label: 'Daily for the rest', value: `${formatBdtWhole(perDay)} a day` },
-          { label: 'Spent so far', value: formatBdtWhole(progress.spent) },
-        ]
-      : [
-          { label: 'Spent', value: formatBdtWhole(progress.spent) },
-          { label: 'Budget used', value: `${usedPercent}%` },
-        ],
-    rolloverLabel:
-      overall && overall.rolloverBase !== 0n
-        ? `${formatSignedBdt(overall.rolloverBase)} carried over`
-        : null,
-    planSummary:
-      plannedIncome > 0n
-        ? {
-            plannedIncome,
-            plannedSpending: limit,
-            projectedSavings: plannedIncome - limit,
-          }
-        : null,
+    dailyCap,
   }
 }
 
@@ -928,7 +886,6 @@ export function useBudgetsScreen() {
       refs,
       month,
       today,
-      plannedIncome,
     })
 
     const budgeted = new Set(budgets.data.map((b) => keyId(b.categoryId)))
