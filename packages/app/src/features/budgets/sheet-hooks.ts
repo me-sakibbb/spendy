@@ -8,7 +8,6 @@ import {
   toTypedAmount,
   uuidv7,
   type AmountKey,
-  type EntryKind,
   type Month,
 } from '@spendy/core'
 import { useMemo, useState } from 'react'
@@ -131,15 +130,19 @@ export function useCategoryBreakdownSheet(
   expenseRows: readonly BudgetRowView[],
   incomeRows: readonly IncomeBudgetRowView[],
 ) {
-  const [selected, setSelected] = useState<{ kind: EntryKind; categoryId: string } | null>(null)
+  const [selected, setSelected] = useState<
+    { kind: 'expense'; rowId: string } | { kind: 'income'; categoryId: string } | null
+  >(null)
 
-  const expenseRow = useMemo(
-    () =>
-      selected?.kind === 'expense'
-        ? (expenseRows.find((r) => r.key === selected.categoryId) ?? null)
-        : null,
-    [selected, expenseRows],
-  )
+  const expenseRow = useMemo(() => {
+    if (selected?.kind !== 'expense') return null
+    for (const row of expenseRows) {
+      if (row.id === selected.rowId) return row
+      const child = row.children.find((c) => c.id === selected.rowId)
+      if (child) return child
+    }
+    return null
+  }, [selected, expenseRows])
   const incomeRow = useMemo(
     () =>
       selected?.kind === 'income'
@@ -153,7 +156,7 @@ export function useCategoryBreakdownSheet(
     kind: selected?.kind ?? null,
     expenseRow,
     incomeRow,
-    openExpense: (categoryId: string) => setSelected({ kind: 'expense', categoryId }),
+    openExpense: (rowId: string) => setSelected({ kind: 'expense', rowId }),
     openIncome: (categoryId: string) => setSelected({ kind: 'income', categoryId }),
     close: () => setSelected(null),
   }

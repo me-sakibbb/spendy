@@ -126,7 +126,7 @@ export function useSafeToSpend() {
       return null
     }
     const refs = expenseCategoryRefs(categories.data)
-    const limit = monthlyLimit(budgets.data, refs)
+    const limit = monthlyLimit(budgets.data)
     if (limit === null) return { state: 'noBudget', spentToday: spentToday.data }
 
     const spentMonth = indexSpending(

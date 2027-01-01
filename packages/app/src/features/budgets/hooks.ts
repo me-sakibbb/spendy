@@ -3,7 +3,6 @@ import {
   budgetLimit,
   budgetProgress,
   daysInMonth,
-  childBudgetOverflow,
   compareOtherLast,
   formatBdt,
   formatBdtWhole,
@@ -270,8 +269,9 @@ export function useDeleteBudgetItem() {
 // ---------------------------------------------------------------------------
 
 export type BudgetRowView = {
+  id: string
   key: BudgetKey
-  budget: Budget
+  budget: Budget | null
   name: string
   icon: string
   color: string
@@ -291,6 +291,8 @@ export type BudgetRowView = {
   overflowLabel: string | null
   items: BudgetItem[]
   itemCount: number
+  /** Breakdown rows (budgeted subcategories + optional General) for rolled-up parent tiles. */
+  children: BudgetRowView[]
 }
 
 export type IncomeBudgetRowView = {
@@ -346,19 +348,43 @@ function basisLabel(months: number) {
   return `Based on ${months} ${months === 1 ? 'month' : 'months'}`
 }
 
-function toRow(
-  budget: Budget,
-  index: SpendingIndex,
-  category: Category | undefined,
-  extra: Pick<BudgetRowView, 'subtitle' | 'overflowLabel' | 'items'>,
-): BudgetRowView {
-  const progress = budgetProgress(budgetLimit(budget), spentFor(index, budget.categoryId))
+function buildBudgetRow({
+  id,
+  key,
+  budget,
+  name,
+  icon,
+  color,
+  subtitle,
+  limit,
+  spent,
+  rolloverBase,
+  overflowLabel,
+  items,
+  children,
+}: {
+  id: string
+  key: BudgetKey
+  budget: Budget | null
+  name: string
+  icon: string
+  color: string
+  subtitle: string | null
+  limit: bigint
+  spent: bigint
+  rolloverBase: bigint
+  overflowLabel: string | null
+  items: BudgetItem[]
+  children: BudgetRowView[]
+}): BudgetRowView {
+  const progress = budgetProgress(limit, spent)
   return {
-    key: budget.categoryId,
+    id,
+    key,
     budget,
-    name: budget.categoryId === null ? 'Overall' : categoryName(category),
-    icon: budget.categoryId === null ? 'wallet' : (category?.icon ?? 'circle-ellipsis'),
-    color: category?.color ?? '',
+    name,
+    icon,
+    color,
     progress,
     spentLabel: formatBdt(progress.spent),
     limitLabel: formatBdt(progress.limit),
@@ -371,16 +397,45 @@ function toRow(
         ? `${formatBdtWhole(-progress.remaining)} over`
         : `${formatBdtWhole(progress.remaining)} left`,
     usageShortLabel: `${formatBdtWhole(progress.spent)} of ${formatBdtWhole(progress.limit)}`,
-    rolloverLabel:
-      budget.rolloverBase !== 0n ? `${formatSignedBdt(budget.rolloverBase)} carried over` : null,
-    subtitle: extra.subtitle,
-    overflowLabel: extra.overflowLabel,
-    items: extra.items,
-    itemCount: extra.items.length,
+    rolloverLabel: rolloverBase !== 0n ? `${formatSignedBdt(rolloverBase)} carried over` : null,
+    subtitle,
+    overflowLabel,
+    items,
+    itemCount: items.length,
+    children,
   }
 }
 
-/** Category budget rows in category order: parents, then their budgeted subcategories. */
+function toRow(
+  budget: Budget,
+  index: SpendingIndex,
+  category: Category | undefined,
+  extra: Pick<BudgetRowView, 'subtitle' | 'overflowLabel' | 'items'> & {
+    id?: string
+    children?: BudgetRowView[]
+  },
+): BudgetRowView {
+  return buildBudgetRow({
+    id: extra.id ?? budget.categoryId ?? 'overall',
+    key: budget.categoryId,
+    budget,
+    name: budget.categoryId === null ? 'Overall' : categoryName(category),
+    icon: budget.categoryId === null ? 'wallet' : (category?.icon ?? 'circle-ellipsis'),
+    color: category?.color ?? '',
+    subtitle: extra.subtitle,
+    limit: budgetLimit(budget),
+    spent: spentFor(index, budget.categoryId),
+    rolloverBase: budget.rolloverBase,
+    overflowLabel: extra.overflowLabel,
+    items: extra.items,
+    children: extra.children ?? [],
+  })
+}
+
+/**
+ * Top-level category budget rows in category order. Budgeted subcategories roll up into their
+ * parent tile (and expose `children` for inline expand/collapse).
+ */
 function categoryRows(
   budgets: Budget[],
   index: SpendingIndex,
@@ -389,7 +444,9 @@ function categoryRows(
 ) {
   const byCategory = new Map(budgets.flatMap((b) => (b.categoryId ? [[b.categoryId, b]] : [])))
   const rows: BudgetRowView[] = []
+  const shown = new Set<string>()
   const expense = categories.all.filter((c) => c.kind === 'expense')
+
   for (const parent of expense.filter((c) => !c.parentId)) {
     const parentBudget = byCategory.get(parent.id)
     const children = expense.filter((c) => c.parentId === parent.id)
@@ -397,38 +454,94 @@ function categoryRows(
       const b = byCategory.get(c.id)
       return b ? [{ category: c, budget: b }] : []
     })
-    if (parentBudget) {
-      const overflow = childBudgetOverflow(
-        budgetLimit(parentBudget),
-        childBudgets.map((c) => budgetLimit(c.budget)),
-      )
+
+    if (!parentBudget && childBudgets.length === 0) continue
+
+    if (parentBudget) shown.add(parentBudget.id)
+    for (const child of childBudgets) shown.add(child.budget.id)
+
+    if (childBudgets.length === 0 && parentBudget) {
       rows.push(
         toRow(parentBudget, index, parent, {
+          id: parent.id,
           subtitle: null,
-          overflowLabel:
-            overflow > 0n
-              ? `Subcategory budgets are ${formatBdt(overflow)} more than this budget`
-              : null,
+          overflowLabel: null,
           items: itemsByCategory.get(parent.id) ?? [],
         }),
       )
+      continue
     }
-    for (const child of childBudgets) {
-      rows.push(
-        toRow(child.budget, index, child.category, {
+
+    const subRows = childBudgets.map((child) =>
+      toRow(child.budget, index, child.category, {
+        id: child.category.id,
+        subtitle: `in ${parent.name}`,
+        overflowLabel: null,
+        items: itemsByCategory.get(child.category.id) ?? [],
+      }),
+    )
+
+    const parentDirectItems = itemsByCategory.get(parent.id) ?? []
+    const breakdownChildren: BudgetRowView[] = []
+    if (parentBudget) {
+      const childrenSpent = children.reduce((sum, c) => sum + spentFor(index, c.id), 0n)
+      const rawDirectSpent = spentFor(index, parent.id) - childrenSpent
+      breakdownChildren.push(
+        buildBudgetRow({
+          id: `${parent.id}:direct`,
+          key: parent.id,
+          budget: parentBudget,
+          name: 'General',
+          icon: parent.icon,
+          color: parent.color,
           subtitle: `in ${parent.name}`,
+          limit: budgetLimit(parentBudget),
+          spent: rawDirectSpent > 0n ? rawDirectSpent : 0n,
+          rolloverBase: parentBudget.rolloverBase,
           overflowLabel: null,
-          items: itemsByCategory.get(child.category.id) ?? [],
+          items: parentDirectItems,
+          children: [],
         }),
       )
     }
+    breakdownChildren.push(...subRows)
+
+    const totalLimit =
+      (parentBudget ? budgetLimit(parentBudget) : 0n) +
+      childBudgets.reduce((sum, c) => sum + budgetLimit(c.budget), 0n)
+    const totalRollover =
+      (parentBudget?.rolloverBase ?? 0n) +
+      childBudgets.reduce((sum, c) => sum + c.budget.rolloverBase, 0n)
+    const combinedItems = [
+      ...parentDirectItems,
+      ...childBudgets.flatMap((c) => itemsByCategory.get(c.category.id) ?? []),
+    ]
+
+    rows.push(
+      buildBudgetRow({
+        id: parent.id,
+        key: parent.id,
+        budget: parentBudget ?? null,
+        name: parent.name,
+        icon: parent.icon,
+        color: parent.color,
+        subtitle: null,
+        limit: totalLimit,
+        spent: spentFor(index, parent.id),
+        rolloverBase: totalRollover,
+        overflowLabel: null,
+        items: combinedItems,
+        children: breakdownChildren,
+      }),
+    )
   }
+
   // Budgets whose category is gone from the list (shouldn't happen; kept visible, not lost).
-  const shown = new Set(rows.map((r) => r.budget.id))
   for (const budget of budgets) {
     if (budget.categoryId && !shown.has(budget.id)) {
       rows.push(
         toRow(budget, index, undefined, {
+          id: budget.categoryId,
           subtitle: null,
           overflowLabel: null,
           items: itemsByCategory.get(budget.categoryId) ?? [],
@@ -617,17 +730,15 @@ export type BudgetHeroView = {
 function budgetHeroFor({
   budgets,
   index,
-  refs,
   month,
   today,
 }: {
   budgets: Budget[]
   index: SpendingIndex
-  refs: BudgetCategoryRef[]
   month: Month
   today: Today
 }): BudgetHeroView | null {
-  const limit = monthlyLimit(budgets, refs)
+  const limit = monthlyLimit(budgets)
   if (limit === null) return null
   const overall = budgets.find((b) => b.categoryId === null)
   const progress = budgetProgress(limit, index.total)
@@ -682,10 +793,8 @@ function unbudgetedFor({
   const items: { item: UnbudgetedItem; amount: bigint }[] = []
   for (const parent of expense) {
     if (parent.parentId || parent.archived || budgeted.has(parent.id)) continue
-    const covered = expense
-      .filter((c) => c.parentId === parent.id && budgeted.has(c.id))
-      .reduce((sum, c) => sum + spentFor(index, c.id), 0n)
-    const amount = spentFor(index, parent.id) - covered
+    if (expense.some((c) => c.parentId === parent.id && budgeted.has(c.id))) continue
+    const amount = spentFor(index, parent.id)
     if (amount <= 0n) continue
     const suggestion = suggestions.find((s) => s.categoryId === parent.id)
     items.push({
@@ -875,7 +984,6 @@ export function useBudgetsScreen() {
     const hero = budgetHeroFor({
       budgets: budgets.data,
       index,
-      refs,
       month,
       today,
     })

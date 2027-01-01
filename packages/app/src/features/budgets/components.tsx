@@ -1,6 +1,6 @@
 import { AccountMark, AmountKeypad, BottomSheet, Button, cn, Icon, Text } from '@spendy/ui'
 import type { BudgetLevel, EntryKind } from '@spendy/core'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 
 import type { BudgetItem } from '../../data/ledger'
@@ -333,7 +333,7 @@ function itemBadgeText(item: BudgetItem): string | null {
   return null
 }
 
-/** Category breakdown sheet: progress + itemized planned transactions for one category. */
+/** Category breakdown sheet: drill-down subcategories (expandable) + planned items. */
 export function CategoryBudgetSheet({
   sheet,
   onAddItem,
@@ -352,6 +352,12 @@ export function CategoryBudgetSheet({
   const items = exp ? exp.items : inc ? inc.items : []
   const kind: EntryKind = inc ? 'income' : 'expense'
   const categoryId = exp?.key ?? inc?.categoryId ?? null
+  const hasChildren = Boolean(exp && exp.children.length > 0)
+
+  const [expandedSubId, setExpandedSubId] = useState<string | null>(null)
+  useEffect(() => {
+    if (sheet.open) setExpandedSubId(null)
+  }, [sheet.open, exp?.id])
 
   return (
     <BottomSheet open={sheet.open} onClose={sheet.close} label={`${title} planned items`}>
@@ -406,39 +412,128 @@ export function CategoryBudgetSheet({
           </View>
         ) : null}
 
-        <ScrollView className="max-h-72" nestedScrollEnabled contentContainerClassName="gap-2">
-          {items.map((item) => {
-            const badge = itemBadgeText(item)
-            return (
-              <Pressable
-                key={item.id}
-                role="button"
-                onPress={() => onEditItem(item)}
-                className="border-border flex-row items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 active:opacity-70"
-              >
-                <View className="flex-1 gap-0.5">
-                  <Text className="font-medium" numberOfLines={1}>
-                    {item.note || title}
-                  </Text>
-                  {badge ? <Text className="text-muted-foreground text-xs">{badge}</Text> : null}
+        <View className="bg-border/70 h-px" />
+
+        {hasChildren && exp ? (
+          <ScrollView className="max-h-80" nestedScrollEnabled>
+            {exp.children.map((sub, i) => {
+              const subOpen = expandedSubId === sub.id
+              const subOver = sub.progress.remaining < 0n
+              return (
+                <View key={sub.id} className={cn(i > 0 && 'border-border/60 border-t')}>
+                  <Pressable
+                    role="button"
+                    onPress={() => setExpandedSubId(subOpen ? null : sub.id)}
+                    className="flex-row items-center justify-between gap-2 py-3 active:opacity-70"
+                  >
+                    <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                      <Icon
+                        name={sub.icon}
+                        size={15}
+                        color={subOver ? undefined : sub.color || undefined}
+                        className={
+                          subOver
+                            ? 'text-destructive'
+                            : sub.color
+                              ? undefined
+                              : 'text-muted-foreground'
+                        }
+                      />
+                      <Text className="text-sm font-medium" numberOfLines={1}>
+                        {sub.name}
+                      </Text>
+                    </View>
+                    <View className="flex-row items-center gap-1.5">
+                      <Text
+                        className={cn(
+                          'text-xs tabular-nums',
+                          subOver ? 'text-destructive font-medium' : 'text-muted-foreground',
+                        )}
+                      >
+                        {sub.usageShortLabel}
+                      </Text>
+                      <Icon
+                        name={subOpen ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        className="text-muted-foreground"
+                      />
+                    </View>
+                  </Pressable>
+                  {subOpen && sub.items.length > 0 ? (
+                    <View className="bg-secondary/40 mb-2 rounded-lg px-3 py-1">
+                      {sub.items.map((item, j) => (
+                        <Pressable
+                          key={item.id}
+                          role="button"
+                          onPress={() => onEditItem(item)}
+                          className={cn(
+                            'flex-row items-center justify-between gap-2 py-2 active:opacity-70',
+                            j > 0 && 'border-border/50 border-t',
+                          )}
+                        >
+                          <Text className="min-w-0 flex-1 text-sm" numberOfLines={1}>
+                            {item.note || sub.name}
+                          </Text>
+                          <View className="flex-row items-center gap-1">
+                            <Text className="text-sm font-medium tabular-nums">
+                              {formatBdtWhole(item.amountBase)}
+                            </Text>
+                            <Icon
+                              name="chevron-right"
+                              size={14}
+                              className="text-muted-foreground"
+                            />
+                          </View>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
-                <View className="flex-row items-center gap-1.5">
-                  <Text
+              )
+            })}
+          </ScrollView>
+        ) : items.length > 0 ? (
+          <ScrollView className="max-h-72" nestedScrollEnabled>
+            <View className="bg-secondary/40 rounded-xl px-3.5 py-1">
+              {items.map((item, i) => {
+                const badge = itemBadgeText(item)
+                return (
+                  <Pressable
+                    key={item.id}
+                    role="button"
+                    onPress={() => onEditItem(item)}
                     className={cn(
-                      'font-semibold tabular-nums',
-                      kind === 'income' ? 'text-primary' : 'text-foreground',
+                      'flex-row items-center justify-between gap-3 py-2.5 active:opacity-70',
+                      i > 0 && 'border-border/50 border-t',
                     )}
                   >
-                    {kind === 'income'
-                      ? `+${formatBdtWhole(item.amountBase)}`
-                      : formatBdtWhole(item.amountBase)}
-                  </Text>
-                  <Icon name="chevron-right" size={14} className="text-muted-foreground" />
-                </View>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
+                    <View className="flex-1 gap-0.5">
+                      <Text className="font-medium" numberOfLines={1}>
+                        {item.note || title}
+                      </Text>
+                      {badge ? (
+                        <Text className="text-muted-foreground text-xs">{badge}</Text>
+                      ) : null}
+                    </View>
+                    <View className="flex-row items-center gap-1.5">
+                      <Text
+                        className={cn(
+                          'font-semibold tabular-nums',
+                          kind === 'income' ? 'text-primary' : 'text-foreground',
+                        )}
+                      >
+                        {kind === 'income'
+                          ? `+${formatBdtWhole(item.amountBase)}`
+                          : formatBdtWhole(item.amountBase)}
+                      </Text>
+                      <Icon name="chevron-right" size={14} className="text-muted-foreground" />
+                    </View>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </ScrollView>
+        ) : null}
 
         {categoryId ? (
           <Button onPress={() => onAddItem(kind, categoryId)}>

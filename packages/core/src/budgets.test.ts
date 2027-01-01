@@ -105,28 +105,31 @@ describe('safeToSpend', () => {
 describe('monthlyLimit', () => {
   it('prefers the overall budget with its rollover', () => {
     expect(
-      monthlyLimit(
-        [
-          { categoryId: null, amountBase: tk(20_000), rolloverBase: tk(500) },
-          { categoryId: 'food', amountBase: tk(8000), rolloverBase: 0n },
-        ],
-        categories,
-      ),
+      monthlyLimit([
+        { categoryId: null, amountBase: tk(20_000), rolloverBase: tk(500) },
+        { categoryId: 'food', amountBase: tk(8000), rolloverBase: 0n },
+      ]),
     ).toBe(tk(20_500))
   })
 
-  it('falls back to top-level category budgets, ignoring subcategories', () => {
+  it('sums both top-level and subcategory budgets with rollover', () => {
     expect(
-      monthlyLimit(
-        [
-          { categoryId: 'food', amountBase: tk(8000), rolloverBase: -tk(300) },
-          { categoryId: 'groceries', amountBase: tk(5000), rolloverBase: 0n },
-          { categoryId: 'transport', amountBase: tk(2000), rolloverBase: 0n },
-        ],
-        categories,
-      ),
-    ).toBe(tk(9700))
-    expect(monthlyLimit([], categories)).toBeNull()
+      monthlyLimit([
+        { categoryId: 'food', amountBase: tk(8000), rolloverBase: -tk(300) },
+        { categoryId: 'groceries', amountBase: tk(5000), rolloverBase: 0n },
+        { categoryId: 'transport', amountBase: tk(2000), rolloverBase: 0n },
+      ]),
+    ).toBe(tk(14_700))
+  })
+
+  it('sums subcategory-only budgets when no top-level category has a budget', () => {
+    expect(
+      monthlyLimit([
+        { categoryId: 'groceries', amountBase: tk(5000), rolloverBase: tk(200) },
+        { categoryId: 'dining', amountBase: tk(3000), rolloverBase: 0n },
+      ]),
+    ).toBe(tk(8200))
+    expect(monthlyLimit([])).toBeNull()
   })
 })
 

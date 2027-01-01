@@ -396,7 +396,7 @@ the server must compute (alerts, summaries).
   The allowance is fixed for the day, so the number only moves when the user spends. Rounded
   down to the poisha; the Home card recalculates at Dhaka midnight. Below zero,
   the home card shows the overspend and tomorrow's reduced allowance. Without an overall budget,
-  the sum of top-level category budgets is used; with no budgets, the card asks the user to set one.
+  the sum of all category budgets (top-level and subcategories) is used; with no budgets, the card asks the user to set one.
 - **Net worth (F6).** Sum of `account_balances` valued in BDT (fiat via latest FX, crypto via
   latest price × USDT/BDT) + outstanding loans lent + pre-disbursed receivable advances −
   outstanding loans borrowed − unpaid disbursement liabilities. Lending and repaying never change it;

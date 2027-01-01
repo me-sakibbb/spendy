@@ -120,60 +120,55 @@ export function BudgetHero({
 function BudgetTile({ row, onPress }: { row: BudgetRowView; onPress: () => void }) {
   const over = row.progress.remaining < 0n
   const warning = !over && row.progress.level !== 'ok'
+  const hasChildren = row.children.length > 0
+  const subCount = row.children.filter((c) => !c.id.endsWith(':direct')).length
   const countLabel =
     row.itemCount > 0 ? `${row.itemCount} ${row.itemCount === 1 ? 'item' : 'items'}` : null
-  const subtitle =
-    row.subtitle && countLabel ? `${row.subtitle} · ${countLabel}` : (row.subtitle ?? countLabel)
 
   return (
     <PressableScale
       role="button"
-      aria-label={`${row.name} budget: ${row.usageShortLabel}, ${row.remainingShortLabel}. View items`}
+      aria-label={
+        hasChildren
+          ? `${row.name} budget: ${row.usageShortLabel}, ${row.remainingShortLabel}. View subcategories`
+          : `${row.name} budget: ${row.usageShortLabel}, ${row.remainingShortLabel}. View items`
+      }
       onPress={onPress}
       containerClassName="min-w-0 flex-1"
       className="grow"
     >
       <View
         className={cn(
-          'bg-card border-border grow gap-3 rounded-lg border p-3.5',
+          'bg-card border-border grow justify-between gap-2.5 rounded-lg border p-3.5',
           over && 'border-destructive/40',
         )}
       >
-        <View className="flex-row items-start justify-between">
-          <ProgressRing
-            percent={row.progress.percent}
-            color={over ? undefined : row.color || undefined}
-            className={over ? 'text-destructive' : row.color ? undefined : 'text-primary'}
-            size={52}
-            thickness={5}
-          >
-            <Icon
-              name={row.icon}
-              size={18}
-              color={over ? undefined : row.color || undefined}
-              className={
-                over ? 'text-destructive' : row.color ? undefined : 'text-muted-foreground'
-              }
-            />
-          </ProgressRing>
-          <Text
-            className={cn(
-              'text-[13px] font-semibold tabular-nums',
-              over ? 'text-destructive' : warning ? 'text-foreground' : 'text-muted-foreground',
-            )}
-          >
-            {row.progress.percent}%
-          </Text>
-        </View>
-        <View className="gap-0.5">
-          <Text className="text-[15px] font-semibold" numberOfLines={1}>
-            {row.name}
-          </Text>
-          {subtitle ? (
-            <Text className="text-muted-foreground -mt-0.5 text-[11px]" numberOfLines={1}>
-              {subtitle}
+        <View className="gap-2">
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="min-w-0 flex-1 flex-row items-center gap-2">
+              <AccountMark icon={row.icon} color={over ? undefined : row.color || undefined} />
+              <Text className="flex-1 text-[14px] font-semibold" numberOfLines={1}>
+                {row.name}
+              </Text>
+            </View>
+            <Text
+              className={cn(
+                'text-xs font-semibold tabular-nums',
+                over ? 'text-destructive' : warning ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {row.progress.percent}%
             </Text>
-          ) : null}
+          </View>
+          <View aria-hidden className="bg-secondary h-1.5 overflow-hidden rounded-full">
+            <View
+              className={cn('h-1.5 rounded-full', over ? 'bg-destructive' : 'bg-primary')}
+              style={{
+                width: `${row.progress.percent}%`,
+                ...(!over && row.color ? { backgroundColor: row.color } : undefined),
+              }}
+            />
+          </View>
           <Text
             className={cn(
               'text-[13px] font-medium tabular-nums',
@@ -181,19 +176,20 @@ function BudgetTile({ row, onPress }: { row: BudgetRowView; onPress: () => void 
             )}
             numberOfLines={1}
           >
-            {row.remainingShortLabel}
-          </Text>
-          <Text className="text-muted-foreground text-xs tabular-nums" numberOfLines={1}>
             {row.usageShortLabel}
           </Text>
         </View>
-        {row.overflowLabel ? (
-          <View className="flex-row items-center gap-1">
-            <Icon name="scale" size={12} className="text-muted-foreground" />
-            <Text className="text-muted-foreground flex-1 text-[11px]" numberOfLines={2}>
-              Subcategories exceed this
+        {hasChildren ? (
+          <View className="border-border/70 flex-row items-center justify-between border-t pt-2">
+            <Text className="text-muted-foreground text-[11px] font-medium" numberOfLines={1}>
+              {subCount} {subCount === 1 ? 'subcategory' : 'subcategories'}
             </Text>
+            <Icon name="chevron-right" size={14} className="text-muted-foreground" />
           </View>
+        ) : countLabel ? (
+          <Text className="text-muted-foreground text-[11px]" numberOfLines={1}>
+            {countLabel}
+          </Text>
         ) : null}
       </View>
     </PressableScale>
@@ -245,7 +241,7 @@ function UnbudgetedTile({ item, onSet }: { item: UnbudgetedItem; onSet: () => vo
 type BudgetGridCell =
   { kind: 'row'; row: BudgetRowView } | { kind: 'unbudgeted'; item: UnbudgetedItem }
 
-/** Category budgets as two-column ring tiles, most of the screen without long rows. */
+/** Category budgets as two-column compact bar tiles; tapping opens the drill-down sheet. */
 export function BudgetGrid({
   rows,
   onEdit,
@@ -268,17 +264,13 @@ export function BudgetGrid({
       {pairs.map((pair) => (
         <View
           key={pair
-            .map((c) => (c.kind === 'row' ? c.row.budget.id : `unbudgeted:${c.item.categoryId}`))
+            .map((c) => (c.kind === 'row' ? c.row.id : `unbudgeted:${c.item.categoryId}`))
             .join(':')}
           className="flex-row gap-2.5"
         >
           {pair.map((cell) =>
             cell.kind === 'row' ? (
-              <BudgetTile
-                key={cell.row.budget.id}
-                row={cell.row}
-                onPress={() => onEdit(cell.row)}
-              />
+              <BudgetTile key={cell.row.id} row={cell.row} onPress={() => onEdit(cell.row)} />
             ) : (
               <UnbudgetedTile
                 key={cell.item.categoryId}

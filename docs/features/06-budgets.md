@@ -41,8 +41,8 @@ Spec:
 As built: `safeToSpend` in core (formula in
 [5. Core calculations](../system-design.md#5-core-calculations-packagescore)): allowance fixed per
 day, only today's spending moves it, days left include today, Dhaka midnight boundary. Shown in
-the Home hero. Without an overall budget, top-level category budgets are summed; with none, Home
-asks the user to set one.
+the Home hero. Without an overall budget, all category budgets (top-level and subcategories) are
+summed; with none, Home asks the user to set one.
 
 ### F20. Budget alerts and daily summary `MVP` · Partial
 
@@ -118,6 +118,8 @@ Routes: `/` (Home), `/budgets` (tab; `?view=reports` is section 7).
 - 2026-12-30: Users can navigate to future months in the Budgets view (`allowFutureMonth`), with budget suggestions anchored to `today.month` so future months still use complete historical spending; Activity and Reports remain capped at the current month.
 - 2026-11-22: Home hero simplified to show only today's amount spent and a progress bar of today's remaining allowance (tapping opens Budgets); Home layout ordered Hero → Quick log → Reminders → Recent activity → Needs attention → Overview → Last 7 days, with dashed "Coming soon" placeholders removed.
 - 2027-01-01: Recurring items are part of a budget, not a budget on their own—months without a non-recurring planned item or overall cap stay empty and prompt with Create from scratch (`/budgets/expense`), Copy from last month, or Suggested budget; once created, active recurring rules auto-populate for current/future months. Planned budget items are added/edited via the full-screen `/budgets/add` form (Expense/Income, amount, optional title, category).
+- 2027-01-02: Without an overall budget, `monthlyLimit` sums all category budgets (both top-level and subcategories) so planned expense items assigned to subcategories are included in the monthly budget total and daily safe-to-spend.
+- 2027-01-02: `Expense budgets` tiles use compact 2-column progress-bar cards showing parent categories only (rolling up subcategory limits and spending); tapping a parent opens a drill-down bottom sheet with expandable subcategories and inline planned items.
 
 ## Open questions
 

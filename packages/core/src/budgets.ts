@@ -97,7 +97,7 @@ function floorDiv(a: bigint, b: bigint): bigint {
 }
 
 export type SafeToSpendInput = {
-  /** Monthly limit `B`: overall budget, else the sum of top-level category budgets. */
+  /** Monthly limit `B`: overall budget, else the sum of all category budgets. */
   limit: bigint
   /** Spending this month before today, `S`. */
   spentBeforeToday: bigint
@@ -181,18 +181,16 @@ export function budgetLimit(budget: Pick<BudgetLimit, 'amountBase' | 'rolloverBa
 }
 
 /**
- * The monthly limit safe-to-spend uses: the overall budget, else the sum of top-level category
- * budgets; null with no budgets.
+ * The monthly limit safe-to-spend uses: the overall budget, else the sum of all category
+ * budgets (top-level and subcategories); null with no budgets.
  */
-export function monthlyLimit(
-  budgets: readonly BudgetLimit[],
-  categories: readonly BudgetCategoryRef[],
-): bigint | null {
+export function monthlyLimit(budgets: readonly BudgetLimit[]): bigint | null {
   const overall = budgets.find((b) => b.categoryId === null)
   if (overall) return budgetLimit(overall)
-  const topLevel = new Set(categories.filter((c) => !c.parentId).map((c) => c.id))
-  const tops = budgets.filter((b) => b.categoryId !== null && topLevel.has(b.categoryId))
-  return tops.length > 0 ? tops.reduce((sum, b) => sum + budgetLimit(b), 0n) : null
+  const categoryBudgets = budgets.filter((b) => b.categoryId !== null)
+  return categoryBudgets.length > 0
+    ? categoryBudgets.reduce((sum, b) => sum + budgetLimit(b), 0n)
+    : null
 }
 
 /** A finished month's result for one budget, offered at month end (F21). Negative = overspent. */

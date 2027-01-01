@@ -190,9 +190,7 @@ function BudgetsPanel({ tab }: { tab: Tab }) {
                 rows={view.rows}
                 unbudgeted={view.unbudgeted}
                 onSetUnbudgeted={setBudgetFor}
-                onEdit={(row) => {
-                  if (row.key) categorySheet.openExpense(row.key)
-                }}
+                onEdit={(row) => categorySheet.openExpense(row.id)}
               />
             )}
           </View>
