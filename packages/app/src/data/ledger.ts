@@ -11,6 +11,7 @@ import type {
   FiatCurrency,
   LoanDirection,
   Month,
+  NetWorthSnapshot,
   NoteAccountHistoryEntry,
   RecurringFreq,
   RecurringIntervalUnit,
@@ -528,6 +529,16 @@ export type LedgerRepository = {
   listDaySpending(from: DayKey, to: DayKey): Promise<DaySpending[]>
   /** Spending (fees folded in) and income per Dhaka day and category, `from` through `to`. */
   listDayTotals(from: DayKey, to: DayKey): Promise<DayTotal[]>
+  /** Recorded daily net worth snapshots (F40), `from` through `to`. */
+  listNetWorthSnapshots(from: DayKey, to: DayKey): Promise<NetWorthSnapshot[]>
+  /** Upserts today's live net worth snapshot (F40). */
+  upsertNetWorthSnapshot(snapshot: {
+    day: DayKey
+    totalBase: bigint
+    accountsBase: bigint
+    receivablesBase: bigint
+    payablesBase: bigint
+  }): Promise<void>
   /** Rollover choices already made for a finished month. */
   listRolloverDecisions(fromMonth: Month): Promise<RolloverDecision[]>
   /** Carries (or skips) a finished month's leftovers into the next month's budgets. */

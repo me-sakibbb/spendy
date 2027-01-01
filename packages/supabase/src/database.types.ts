@@ -1085,6 +1085,37 @@ export type Database = {
           },
         ]
       }
+      net_worth_snapshots: {
+        Row: {
+          accounts_base: number
+          day: string
+          payables_base: number
+          receivables_base: number
+          total_base: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accounts_base?: number
+          day: string
+          payables_base?: number
+          receivables_base?: number
+          total_base: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accounts_base?: number
+          day?: string
+          payables_base?: number
+          receivables_base?: number
+          total_base?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notification_apps: {
         Row: {
           account_id: string
@@ -2555,6 +2586,7 @@ export type Database = {
         Args: { p_rule_id: string; p_updated_at: string }
         Returns: boolean
       }
+      snapshot_all_net_worth: { Args: { p_day?: string }; Returns: undefined }
       to_base: { Args: { p_amount: number; p_asset: string }; Returns: number }
       to_base_at: {
         Args: { p_amount: number; p_asset: string; p_rate: number }
@@ -2601,6 +2633,16 @@ export type Database = {
           p_updated_at: string
         }
         Returns: boolean
+      }
+      upsert_net_worth_snapshot: {
+        Args: {
+          p_accounts_base?: string
+          p_day: string
+          p_payables_base?: string
+          p_receivables_base?: string
+          p_total_base: string
+        }
+        Returns: undefined
       }
       upsert_receivable: {
         Args: {

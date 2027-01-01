@@ -615,6 +615,10 @@ export function useNetWorth() {
     })
 
     return {
+      totalBase: result.total,
+      accountsBase,
+      receivablesBase: totalReceivablesBase,
+      payablesBase: totalPayablesBase,
       totalLabel: formatDisplay(result.total),
       accountsTotalLabel: formatDisplay(accountsBase),
       liquidTotalLabel: formatDisplay(liquidBase),

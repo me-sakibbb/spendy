@@ -7,9 +7,8 @@ import { AppTopBar } from '../../components/app-top-bar'
 import type { BudgetItem } from '../../data/ledger'
 import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
-import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
+import { LoadingBlock, RetryBlock } from '../accounts/components'
 import { SectionHeader } from '../home/components'
-import { RecurringPanel } from '../recurring'
 import { ReportsView, useReportsScreen } from '../reports'
 import {
   CategoryBudgetSheet,
@@ -37,7 +36,7 @@ import { useCategoryBreakdownSheet, useOverallBudgetSheet } from './sheet-hooks'
 
 type Tab = ReturnType<typeof useBudgetsTab>
 
-/** Title, month switcher and the Budgets | Reports | Recurring switch, shared by all three views. */
+/** Title, month switcher and the Budgets | Reports switch, shared by both views. */
 function TabHeader({
   tab,
   action,
@@ -58,7 +57,7 @@ function TabHeader({
         action={action}
       />
       <SegmentedControl<BudgetsTabView>
-        label="Budgets, reports or recurring"
+        label="Budgets or reports"
         options={BUDGETS_TAB_VIEWS}
         value={tab.view}
         onChange={tab.setView}
@@ -277,34 +276,12 @@ function ReportsPanel({ tab }: { tab: Tab }) {
   )
 }
 
-/** Recurring bills & income (F10). */
-function RecurringTabPanel({ tab }: { tab: Tab }) {
-  const router = useAppRouter()
-  return (
-    <Screen className="gap-5">
-      <TabHeader
-        tab={tab}
-        showMonth={false}
-        action={
-          <IconButton
-            icon="plus"
-            label="New recurring"
-            onPress={() => router.push(ROUTES.recurringNew)}
-          />
-        }
-      />
-      <RecurringPanel />
-    </Screen>
-  )
-}
-
 /**
- * Budgets tab. Route /budgets on both apps; /budgets?view=reports opens Reports and
- * /budgets?view=recurring opens Recurring (F10). Each view mounts only while shown.
+ * Budgets tab. Route /budgets on both apps; /budgets?view=reports opens Reports.
+ * Each view mounts only while shown.
  */
 export function BudgetsScreen() {
   const tab = useBudgetsTab()
   if (tab.view === 'reports') return <ReportsPanel tab={tab} />
-  if (tab.view === 'recurring') return <RecurringTabPanel tab={tab} />
   return <BudgetsPanel tab={tab} />
 }

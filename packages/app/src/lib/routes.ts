@@ -4,8 +4,8 @@ export const ROUTES = {
   activity: '/activity',
   activityReminders: '/activity?view=reminders',
   activityFilters: '/activity/filters',
-  /** Recurring bills & income (F10) live in the Budgets tab behind Budgets | Reports | Recurring. */
-  recurring: '/budgets?view=recurring',
+  /** Recurring bills & income (F10) live in the Activity tab behind Transactions | Reminders | Recurring. */
+  recurring: '/activity?view=recurring',
   recurringNew: '/recurring/new',
   recurringDetail: (id: string) => `/recurring/${id}`,
   recurringEdit: (id: string) => `/recurring/${id}/edit`,

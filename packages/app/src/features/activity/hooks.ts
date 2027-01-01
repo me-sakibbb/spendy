@@ -454,23 +454,25 @@ export function useActivity() {
   }
 }
 
-export type ActivityTabView = 'transactions' | 'reminders'
+export type ActivityTabView = 'transactions' | 'reminders' | 'recurring'
 
 export const ACTIVITY_TAB_VIEWS: { value: ActivityTabView; label: string }[] = [
   { value: 'transactions', label: 'Transactions' },
   { value: 'reminders', label: 'Reminders' },
+  { value: 'recurring', label: 'Recurring' },
 ]
 
-/** Activity tab view state, seeded/synced from `?view=reminders` and switched locally without reloading. */
+/** Activity tab view state, seeded/synced from `?view=reminders | ?view=recurring` and switched locally without reloading. */
 export function useActivityTab() {
   const haptics = useHaptics()
   const param = useSearchParam('view')
   const [view, setViewState] = useState<ActivityTabView>(() =>
-    param === 'reminders' ? 'reminders' : 'transactions',
+    param === 'reminders' ? 'reminders' : param === 'recurring' ? 'recurring' : 'transactions',
   )
 
   useEffect(() => {
     if (param === 'reminders') setViewState('reminders')
+    else if (param === 'recurring') setViewState('recurring')
     else if (param === 'transactions') setViewState('transactions')
   }, [param])
 

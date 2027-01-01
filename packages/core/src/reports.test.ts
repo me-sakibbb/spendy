@@ -8,6 +8,7 @@ import {
   buildInsightInput,
   comparisonTotals,
   comparisonWindow,
+  dailySpendingGrid,
   donutSlices,
   flowOf,
   INSIGHT_MAX_LENGTH,
@@ -15,8 +16,10 @@ import {
   largestTransactions,
   monthFlow,
   percentChange,
+  recordedNetWorthSeries,
   rollUpDays,
   ruleInsight,
+  spendingPulse,
   type CategoryTotal,
   type InsightInput,
 } from './reports'
@@ -416,5 +419,114 @@ describe('bdt formatting', () => {
   it('formats signed whole taka', () => {
     expect(formatSignedBdtWhole(tk(2_300))).toBe('+৳2,300')
     expect(formatSignedBdtWhole(tk(-2_300))).toBe('−৳2,300')
+  })
+})
+
+describe('cashFlowSeries totals', () => {
+  it('computes range totals and savings rate', () => {
+    const totals = [
+      total('2026-10', 'salary', 'income', 100_000),
+      total('2026-10', 'food', 'expense', 60_000),
+      total('2026-11', 'salary', 'income', 100_000),
+      total('2026-11', 'food', 'expense', 40_000),
+    ]
+    const series = cashFlowSeries(totals, '2026-11', 2)
+    expect(series.totalIncome).toBe(tk(200_000))
+    expect(series.totalSpending).toBe(tk(100_000))
+    expect(series.totalNet).toBe(tk(100_000))
+    expect(series.savingsRateBp).toBe(5000)
+  })
+})
+
+describe('spendingPulse', () => {
+  it('computes daily average, projection, no-spend days and peak day', () => {
+    const days = [
+      {
+        day: '2026-11-01' as const,
+        categoryId: 'groceries',
+        kind: 'expense' as const,
+        totalBase: tk(2_000),
+      },
+      {
+        day: '2026-11-03' as const,
+        categoryId: 'transport',
+        kind: 'expense' as const,
+        totalBase: tk(1_000),
+      },
+    ]
+    const pulse = spendingPulse({
+      month: '2026-11',
+      today: '2026-11-03',
+      flow: flowOf(tk(20_000), tk(3_000)),
+      previousFlow: flowOf(tk(20_000), tk(1_500)),
+      hasPrevious: true,
+      days,
+      categories,
+      overallBudgetLimit: tk(25_000),
+    })
+    expect(pulse.elapsedDays).toBe(3)
+    expect(pulse.dailyAverage).toBe(tk(1_000))
+    expect(pulse.previousDailyAverage).toBe(tk(500))
+    expect(pulse.projectedSpending).toBe(tk(30_000))
+    expect(pulse.projectedOverBudget).toBe(tk(5_000))
+    expect(pulse.noSpendDays).toBe(1)
+    expect(pulse.peakDay).toEqual({
+      day: '2026-11-01',
+      amount: tk(2_000),
+      topCategoryId: 'food',
+    })
+  })
+})
+
+describe('dailySpendingGrid', () => {
+  it('builds calendar cells with intensity levels and peak weekday', () => {
+    const days = [
+      {
+        day: '2026-11-01' as const,
+        categoryId: 'groceries',
+        kind: 'expense' as const,
+        totalBase: tk(4_000),
+      },
+      {
+        day: '2026-11-02' as const,
+        categoryId: 'transport',
+        kind: 'expense' as const,
+        totalBase: tk(1_000),
+      },
+    ]
+    const grid = dailySpendingGrid({
+      month: '2026-11',
+      today: '2026-11-03',
+      days,
+      categories,
+    })
+    expect(grid.leadingBlanks).toBe(0) // 2026-11-01 is Sunday
+    expect(grid.cells).toHaveLength(30)
+    expect(grid.cells[0]).toMatchObject({ dayNumber: 1, level: 4, topCategoryId: 'food' })
+    expect(grid.cells[1]).toMatchObject({ dayNumber: 2, level: 1, topCategoryId: 'transport' })
+    expect(grid.cells[2]).toMatchObject({ dayNumber: 3, level: 0, isToday: true })
+    expect(grid.cells[3]).toMatchObject({ dayNumber: 4, isFuture: true })
+    expect(grid.peakWeekday).toEqual({ weekday: 'Sun', average: tk(4_000) })
+  })
+})
+
+describe('recordedNetWorthSeries', () => {
+  it('returns null when empty and builds sorted daily series from snapshots', () => {
+    expect(recordedNetWorthSeries([])).toBeNull()
+
+    const series = recordedNetWorthSeries([
+      { day: '2026-11-03', totalBase: tk(104_000) },
+      { day: '2026-11-01', totalBase: tk(100_000) },
+      { day: '2026-11-02', totalBase: tk(105_000) },
+    ])
+    expect(series).not.toBeNull()
+    expect(series?.points).toEqual([
+      { day: '2026-11-01', value: tk(100_000), change: null },
+      { day: '2026-11-02', value: tk(105_000), change: tk(5_000) },
+      { day: '2026-11-03', value: tk(104_000), change: tk(-1_000) },
+    ])
+    expect(series?.change).toBe(tk(4_000))
+    expect(series?.min).toBe(tk(100_000))
+    expect(series?.max).toBe(tk(105_000))
   })
 })

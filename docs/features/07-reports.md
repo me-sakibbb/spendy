@@ -47,7 +47,16 @@ Spec:
 
 - Income vs expense over time
 
-As built: cash flow chart with selectable range, read from `monthly_totals`.
+As built: cash flow chart with selectable 6M/12M range, range totals strip (Total in, Total out, Total net, savings rate), and average net/month, read from `monthly_totals`.
+
+### Extended Reports (Pulse, Daily Bar Chart, Calendar & Net Worth) · Done
+
+As built:
+
+- **Spending pace (`pulse-card.tsx`):** daily average spend with comparison delta, projected month-end spend (with over-budget warning when pace exceeds the overall budget), peak day, and no-spend day count.
+- **Daily spending bar chart (`daily-bar-chart.tsx`):** dashboard-style vertical bar chart with a `Week | Month` toggle, week stepper, dotted daily budget/average reference line, and tap-to-inspect day details.
+- **Spending calendar (`daily-heatmap.tsx`, F40):** calendar grid shaded by daily spend intensity from `daily_totals`, tap-to-inspect day details (synced with the bar chart), busiest weekday, and peak day.
+- **Net worth over time (`net-worth-chart.tsx`, F40):** daily-interval area/line chart (`30D | 90D | 6M`) plotted strictly from recorded `net_worth_snapshots` (hidden until 2+ daily snapshots exist), logged daily by `pg_cron` (23:55 Dhaka) and refreshed for today when viewing Reports.
 
 ## Data
 
@@ -59,12 +68,13 @@ As built: cash flow chart with selectable range, read from `monthly_totals`.
 
 ## Code
 
-| Where                                        | What                                      |
-| -------------------------------------------- | ----------------------------------------- |
-| `packages/core/src/reports.ts`               | Totals, comparisons, insight input/prompt |
-| `packages/app/src/features/reports/`         | Summary hero, breakdown, cash flow, hooks |
-| `apps/web/src/app/api/ai/insight/route.ts`   | Insight route handler (Gemini)            |
-| `supabase/migrations/*_reports_insights.sql` | AI usage limits, insight cache            |
+| Where                                           | What                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------- |
+| `packages/core/src/reports.ts`                  | Totals, comparisons, pulse, heatmap, net worth snapshots, insight               |
+| `packages/app/src/features/reports/`            | Summary hero, pulse, daily bar chart, calendar, breakdown, cash flow, net worth |
+| `supabase/migrations/*_net_worth_snapshots.sql` | Daily `net_worth_snapshots` table, RPC, and 23:55 Dhaka cron                    |
+| `apps/web/src/app/api/ai/insight/route.ts`      | Insight route handler (Gemini)                                                  |
+| `supabase/migrations/*_reports_insights.sql`    | AI usage limits, insight cache                                                  |
 
 Routes: `/budgets?view=reports`; drill-down goes to `/activity` with filters set.
 

@@ -376,6 +376,9 @@ Maintained by triggers in the same transaction as the ledger write:
 - **daily_totals** `(user_id, day, category_id, kind, total_base)`: daily summary, heatmap (F40).
 - **monthly_totals** `(user_id, month, category_id, kind, total_base)`: reports (F23-F26),
   budgets vs actual, suggestions (F22).
+- **net_worth_snapshots** `(user_id, day, total_base, accounts_base, receivables_base, payables_base)`:
+  daily end-of-day net worth log in BDT poisha (F40), populated at 23:55 Asia/Dhaka via `pg_cron`
+  (`snapshot_all_net_worth`) and refreshed for today via `upsert_net_worth_snapshot`.
 - `total_base` is the signed sum of live rows' `base_amount` (spending negative), keyed by Dhaka
   day/month. Only `expense`, `income` and `fee` rows (the kinds that carry a category) are
   aggregated; interest kinds join with F43. Clients can only read them.
@@ -448,6 +451,7 @@ The web app talks to Supabase directly with optimistic updates in TanStack Query
 | User's chosen time (default 21:00) | Daily summary push                                            | F20       |
 | 1st of month, 00:05                | Rollover prompts; budget suggestions for the new month        | F21, F22  |
 | Nightly 03:00                      | Re-derive balances and aggregates; report mismatches          | integrity |
+| Daily 23:55                        | Snapshot end-of-day net worth (`snapshot_all_net_worth`)      | F40       |
 
 Jobs are idempotent (safe to run twice) and process users in batches.
 

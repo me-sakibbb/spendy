@@ -8,6 +8,7 @@ import { indexSpending, spentFor, type BudgetCategoryRef } from './budgets'
 import {
   daysInMonth,
   formatMonthName,
+  formatWeekdayShort,
   monthOfDate,
   shiftMonth,
   type DayKey,
@@ -301,6 +302,10 @@ export type CashFlowSeries = {
   savedMonths: number
   /** Largest income or spending of any shown month (chart scale). */
   max: bigint
+  totalIncome: bigint
+  totalSpending: bigint
+  totalNet: bigint
+  savingsRateBp: number | null
 }
 
 /**
@@ -319,15 +324,284 @@ export function cashFlowSeries(
   })
   const first = all.findIndex((p) => p.income !== 0n || p.spending !== 0n)
   const points = first === -1 ? all.slice(-1) : all.slice(first)
-  const net = points.reduce((sum, p) => sum + p.net, 0n)
+  const totalIncome = points.reduce((sum, p) => sum + p.income, 0n)
+  const totalSpending = points.reduce((sum, p) => sum + p.spending, 0n)
+  const totalNet = totalIncome - totalSpending
+  const rangeFlow = flowOf(totalIncome, totalSpending)
   return {
     points,
-    averageNet: net / BigInt(points.length),
+    averageNet: totalNet / BigInt(points.length),
     savedMonths: points.filter((p) => p.net > 0n).length,
     max: points.reduce((m, p) => {
       const top = p.income > p.spending ? p.income : p.spending
       return top > m ? top : m
     }, 0n),
+    totalIncome,
+    totalSpending,
+    totalNet,
+    savingsRateBp: rangeFlow.savingsRateBp,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Spending pulse, daily heatmap & category movers
+// ---------------------------------------------------------------------------
+
+export type SpendingPulse = {
+  elapsedDays: number
+  dailyAverage: bigint
+  previousDailyAverage: bigint | null
+  projectedSpending: bigint | null
+  projectedOverBudget: bigint | null
+  noSpendDays: number
+  peakDay: { day: DayKey; amount: bigint; topCategoryId: string | null } | null
+}
+
+function dayExpenseTotals(
+  month: Month,
+  days: readonly DayTotal[],
+  categories: readonly BudgetCategoryRef[],
+) {
+  const parentOf = new Map(categories.map((c) => [c.id, c.parentId]))
+  const topOf = (id: string) => parentOf.get(id) ?? id
+  const byDay = new Map<DayKey, { amount: bigint; byTop: Map<string, bigint> }>()
+  for (const d of days) {
+    if (monthOfDate(d.day) !== month || d.kind !== 'expense' || d.totalBase <= 0n) continue
+    let entry = byDay.get(d.day)
+    if (!entry) {
+      entry = { amount: 0n, byTop: new Map() }
+      byDay.set(d.day, entry)
+    }
+    entry.amount += d.totalBase
+    const top = topOf(d.categoryId)
+    entry.byTop.set(top, (entry.byTop.get(top) ?? 0n) + d.totalBase)
+  }
+  return byDay
+}
+
+function topCategoryOfDay(byTop: Map<string, bigint>): string | null {
+  let bestId: string | null = null
+  let bestAmt = 0n
+  for (const [id, amt] of byTop) {
+    if (amt > bestAmt) {
+      bestAmt = amt
+      bestId = id
+    }
+  }
+  return bestId
+}
+
+/** Daily pace, month-end projection, no-spend days and peak day for a month. */
+export function spendingPulse({
+  month,
+  today,
+  flow,
+  previousFlow,
+  hasPrevious,
+  days,
+  categories,
+  overallBudgetLimit,
+}: {
+  month: Month
+  today: DayKey
+  flow: MonthFlow
+  previousFlow: MonthFlow
+  hasPrevious: boolean
+  days: readonly DayTotal[]
+  categories: readonly BudgetCategoryRef[]
+  overallBudgetLimit: bigint | null
+}): SpendingPulse {
+  const window = comparisonWindow(month, today)
+  const totalDays = daysInMonth(month)
+  const elapsedDays = Math.max(1, window.partial ? window.day : totalDays)
+  const dailyAverage = flow.spending / BigInt(elapsedDays)
+
+  const prevDays = window.partial
+    ? Math.max(1, Math.min(window.day, daysInMonth(window.previousMonth)))
+    : Math.max(1, daysInMonth(window.previousMonth))
+  const previousDailyAverage = hasPrevious ? previousFlow.spending / BigInt(prevDays) : null
+
+  const projectedSpending =
+    window.partial && window.day >= 2 && flow.spending > 0n
+      ? (flow.spending * BigInt(window.daysInMonth)) / BigInt(window.day)
+      : null
+
+  const projectedOverBudget =
+    projectedSpending !== null && overallBudgetLimit !== null && overallBudgetLimit > 0n
+      ? projectedSpending - overallBudgetLimit
+      : null
+
+  const byDay = dayExpenseTotals(month, days, categories)
+  let noSpendDays = 0
+  let peakDay: SpendingPulse['peakDay'] = null
+  for (let d = 1; d <= elapsedDays; d++) {
+    const key = `${month}-${String(d).padStart(2, '0')}` as DayKey
+    const entry = byDay.get(key)
+    if (!entry || entry.amount === 0n) {
+      noSpendDays += 1
+      continue
+    }
+    if (!peakDay || entry.amount > peakDay.amount) {
+      peakDay = {
+        day: key,
+        amount: entry.amount,
+        topCategoryId: topCategoryOfDay(entry.byTop),
+      }
+    }
+  }
+
+  return {
+    elapsedDays,
+    dailyAverage,
+    previousDailyAverage,
+    projectedSpending,
+    projectedOverBudget,
+    noSpendDays,
+    peakDay,
+  }
+}
+
+export type DailyGridCell = {
+  day: DayKey
+  dayNumber: number
+  amount: bigint
+  topCategoryId: string | null
+  isFuture: boolean
+  isToday: boolean
+  level: 0 | 1 | 2 | 3 | 4
+}
+
+export type DailySpendingGrid = {
+  leadingBlanks: number
+  cells: DailyGridCell[]
+  maxAmount: bigint
+  peakWeekday: { weekday: string; average: bigint } | null
+}
+
+function heatLevel(amount: bigint, maxAmount: bigint): 0 | 1 | 2 | 3 | 4 {
+  if (amount <= 0n || maxAmount <= 0n) return 0
+  const bp = Number((amount * 10_000n) / maxAmount)
+  if (bp <= 2500) return 1
+  if (bp <= 5000) return 2
+  if (bp <= 7500) return 3
+  return 4
+}
+
+/** Calendar heatmap cells (F40) and busiest weekday for one month from `daily_totals`. */
+export function dailySpendingGrid({
+  month,
+  today,
+  days,
+  categories,
+}: {
+  month: Month
+  today: DayKey
+  days: readonly DayTotal[]
+  categories: readonly BudgetCategoryRef[]
+}): DailySpendingGrid {
+  const [year = 0, mm = 1] = month.split('-').map(Number)
+  const leadingBlanks = new Date(Date.UTC(year, mm - 1, 1)).getUTCDay()
+  const totalDays = daysInMonth(month)
+  const byDay = dayExpenseTotals(month, days, categories)
+
+  let maxAmount = 0n
+  for (const entry of byDay.values()) {
+    if (entry.amount > maxAmount) maxAmount = entry.amount
+  }
+
+  const weekdaySums = new Map<string, { total: bigint; count: number }>()
+  const cells: DailyGridCell[] = []
+
+  for (let d = 1; d <= totalDays; d++) {
+    const key = `${month}-${String(d).padStart(2, '0')}` as DayKey
+    const entry = byDay.get(key)
+    const amount = entry?.amount ?? 0n
+    const isFuture = key > today
+    cells.push({
+      day: key,
+      dayNumber: d,
+      amount,
+      topCategoryId: entry ? topCategoryOfDay(entry.byTop) : null,
+      isFuture,
+      isToday: key === today,
+      level: isFuture ? 0 : heatLevel(amount, maxAmount),
+    })
+
+    if (!isFuture) {
+      const wd = formatWeekdayShort(key)
+      const current = weekdaySums.get(wd) ?? { total: 0n, count: 0 }
+      current.total += amount
+      current.count += 1
+      weekdaySums.set(wd, current)
+    }
+  }
+
+  let peakWeekday: DailySpendingGrid['peakWeekday'] = null
+  for (const [weekday, { total, count }] of weekdaySums) {
+    if (count === 0 || total === 0n) continue
+    const average = total / BigInt(count)
+    if (!peakWeekday || average > peakWeekday.average) {
+      peakWeekday = { weekday, average }
+    }
+  }
+
+  return { leadingBlanks, cells, maxAmount, peakWeekday }
+}
+
+export type NetWorthSnapshot = { day: DayKey; totalBase: bigint }
+
+export type DailyNetWorthPoint = { day: DayKey; value: bigint; change: bigint | null }
+
+export type DailyNetWorthSeries = {
+  points: DailyNetWorthPoint[]
+  startValue: bigint
+  endValue: bigint
+  change: bigint
+  changePercent: number | null
+  min: bigint
+  max: bigint
+}
+
+/**
+ * Builds a chronological daily net worth series strictly from recorded `net_worth_snapshots`.
+ * Returns null when no snapshots exist.
+ */
+export function recordedNetWorthSeries(
+  snapshots: readonly NetWorthSnapshot[],
+): DailyNetWorthSeries | null {
+  if (snapshots.length === 0) return null
+  const byDay = new Map<DayKey, bigint>()
+  for (const s of snapshots) byDay.set(s.day, s.totalBase)
+
+  const sortedDays = [...byDay.keys()].sort()
+  const points: DailyNetWorthPoint[] = sortedDays.map((day, idx) => {
+    const value = byDay.get(day)!
+    const prevValue = idx > 0 ? byDay.get(sortedDays[idx - 1]!)! : null
+    return {
+      day,
+      value,
+      change: prevValue !== null ? value - prevValue : null,
+    }
+  })
+
+  const startValue = points[0]!.value
+  const endValue = points.at(-1)!.value
+  const change = endValue - startValue
+  let min = startValue
+  let max = startValue
+  for (const p of points) {
+    if (p.value < min) min = p.value
+    if (p.value > max) max = p.value
+  }
+
+  return {
+    points,
+    startValue,
+    endValue,
+    change,
+    changePercent: percentChange(endValue, startValue),
+    min,
+    max,
   }
 }
 

@@ -831,6 +831,31 @@ export function createSupabaseLedger(supabase: SpendyClient): LedgerRepository {
       return [...totals.values()].filter((t) => t.totalBase !== 0n)
     },
 
+    async listNetWorthSnapshots(from, to) {
+      const { data, error } = await supabase
+        .from('net_worth_snapshots')
+        .select('day, total_base::text')
+        .gte('day', from)
+        .lte('day', to)
+        .order('day', { ascending: true })
+      if (error) throw error
+      return data.map((row) => ({
+        day: row.day as DayKey,
+        totalBase: BigInt(row.total_base),
+      }))
+    },
+
+    async upsertNetWorthSnapshot({ day, totalBase, accountsBase, receivablesBase, payablesBase }) {
+      const { error } = await supabase.rpc('upsert_net_worth_snapshot', {
+        p_day: day,
+        p_total_base: String(totalBase),
+        p_accounts_base: String(accountsBase),
+        p_receivables_base: String(receivablesBase),
+        p_payables_base: String(payablesBase),
+      })
+      if (error) throw error
+    },
+
     async listRolloverDecisions(fromMonth) {
       const { data, error } = await supabase
         .from('rollover_decisions')

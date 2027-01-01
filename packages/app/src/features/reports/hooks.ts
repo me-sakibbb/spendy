@@ -6,6 +6,8 @@ import {
   compareOtherLast,
   comparisonTotals,
   comparisonWindow,
+  dailySpendingGrid,
+  daysInMonth,
   donutSlices,
   formatBdtCompact,
   formatBdtWhole,
@@ -13,10 +15,15 @@ import {
   formatMonthName,
   formatMonthShort,
   formatSignedBdtWhole,
+  formatWeekdayShort,
   monthFlow,
+  monthOfDate,
   percentChange,
+  recordedNetWorthSeries,
   ruleInsight,
+  shiftDay,
   shiftMonth,
+  spendingPulse,
   type BreakdownRow,
   type CategoryTotal,
   type ComparisonWindow,
@@ -29,12 +36,13 @@ import {
 } from '@spendy/core'
 import type { DonutSegment } from '@spendy/ui'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useAppRouter } from '../../lib/navigation'
 import { queryKeys } from '../../lib/query-keys'
 import { ROUTES } from '../../lib/routes'
 import { useHaptics, useLedger, useServices } from '../../provider/services'
+import { useNetWorth } from '../accounts/hooks'
 import { useActivityFilters } from '../activity/filters'
 import { useSession } from '../auth/session'
 import { useBudgets } from '../budgets/hooks'
@@ -78,6 +86,18 @@ export function useDayTotals(from: DayKey, to: DayKey, enabled: boolean) {
     queryKey: queryKeys.dayTotals(userId, from, to),
     enabled: Boolean(userId) && enabled,
     queryFn: () => ledger.listDayTotals(from, to),
+  })
+}
+
+/** Recorded daily net worth snapshots; only read when `enabled`. */
+export function useNetWorthSnapshots(from: DayKey, to: DayKey, enabled: boolean) {
+  const ledger = useLedger()
+  const userId = useSession().session?.user.id
+
+  return useQuery({
+    queryKey: queryKeys.netWorthSnapshots(userId, from, to),
+    enabled: Boolean(userId) && enabled,
+    queryFn: () => ledger.listNetWorthSnapshots(from, to),
   })
 }
 
@@ -426,6 +446,11 @@ export type CashFlowView = {
     netLabel: string
     netPositive: boolean
   } | null
+  totalIncomeLabel: string
+  totalSpendingLabel: string
+  totalNetLabel: string
+  totalNetPositive: boolean
+  rangeRateLabel: string | null
   averageLabel: string
   averagePositive: boolean
   savedLabel: string
@@ -459,6 +484,7 @@ function cashFlowView({
   }))
   const point = series.points.find((p) => p.month === selectedMonth) ?? series.points.at(-1)
   const shown = series.points.length
+  const rangeRate = series.savingsRateBp === null ? null : Math.round(series.savingsRateBp / 100)
   return {
     range,
     bars,
@@ -472,11 +498,134 @@ function cashFlowView({
           netPositive: point.net >= 0n,
         }
       : null,
+    totalIncomeLabel: formatBdtWhole(series.totalIncome),
+    totalSpendingLabel: formatBdtWhole(series.totalSpending),
+    totalNetLabel: formatSignedBdtWhole(series.totalNet),
+    totalNetPositive: series.totalNet >= 0n,
+    rangeRateLabel:
+      rangeRate === null ? null : rangeRate >= 0 ? `${rangeRate}% saved` : `${-rangeRate}% over`,
     averageLabel: formatSignedBdtWhole(series.averageNet),
     averagePositive: series.averageNet >= 0n,
     savedLabel: `Saved in ${series.savedMonths} of ${shown} ${shown === 1 ? 'month' : 'months'}`,
     isEmpty: series.max === 0n,
   }
+}
+
+export type PulseView = {
+  dailyAvgLabel: string
+  dailyAvgDelta: DeltaView | null
+  projectedLabel: string | null
+  projectedOverBudget: boolean
+  projectedOverLabel: string | null
+  peakDayLabel: string | null
+  peakDayAmountLabel: string | null
+  noSpendLabel: string
+}
+
+export type HeatmapCellView = {
+  day: DayKey
+  dayNumber: number
+  level: 0 | 1 | 2 | 3 | 4
+  isFuture: boolean
+  isToday: boolean
+  selected: boolean
+  a11yLabel: string
+}
+
+export type HeatmapView = {
+  leadingBlanks: number
+  cells: HeatmapCellView[]
+  selected: {
+    dateLabel: string
+    amountLabel: string
+    topCategoryName: string | null
+  } | null
+  peakWeekdayLabel: string | null
+  highestDayLabel: string | null
+  isEmpty: boolean
+}
+
+export type DailyChartMode = 'week' | 'month'
+
+export const DAILY_CHART_MODES: readonly { value: DailyChartMode; label: string }[] = [
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+]
+
+export type DailyChartBar = {
+  day: DayKey
+  label: string
+  dayNumberLabel: string
+  heightPercent: number
+  amountLabel: string
+  over: boolean
+  isToday: boolean
+  isFuture: boolean
+  selected: boolean
+  a11yLabel: string
+}
+
+export type DailyChartView = {
+  mode: DailyChartMode
+  totalLabel: string
+  averageLabel: string
+  referenceLabel: string | null
+  referencePercent: number | null
+  weekLabel: string | null
+  canPrevWeek: boolean
+  canNextWeek: boolean
+  bars: DailyChartBar[]
+  axisLabels: { index: number; label: string }[]
+  selected: {
+    dateLabel: string
+    amountLabel: string
+    topCategoryName: string | null
+  } | null
+  isEmpty: boolean
+}
+
+export type NetWorthRange = '30d' | '90d' | '180d'
+
+export const NET_WORTH_RANGES: readonly { value: NetWorthRange; label: string }[] = [
+  { value: '30d', label: '30D' },
+  { value: '90d', label: '90D' },
+  { value: '180d', label: '6M' },
+]
+
+export type NetWorthPointView = {
+  day: DayKey
+  label: string
+  value: number
+  valueLabel: string
+  changeLabel: string | null
+  changePositive: boolean
+  selected: boolean
+  a11yLabel: string
+}
+
+export type NetWorthGraphView = {
+  range: NetWorthRange
+  currentLabel: string
+  changeLabel: string
+  changePercentLabel: string | null
+  changePositive: boolean
+  minLabel: string
+  maxLabel: string
+  points: NetWorthPointView[]
+  axisLabels: string[]
+  activeIndex: number
+  selected: {
+    title: string
+    valueLabel: string
+    changeLabel: string | null
+    changePositive: boolean
+  } | null
+  hasMissingRates: boolean
+}
+
+function shortDayLabel(day: DayKey, month: Month) {
+  const num = Number(day.slice(8, 10))
+  return `${num} ${formatMonthShort(month)}`
 }
 
 // ---------------------------------------------------------------------------
@@ -486,25 +635,71 @@ function cashFlowView({
 /** The Reports view of the Budgets tab (F23, F24, F26): one aggregates read feeds every section. */
 export function useReportsScreen() {
   const router = useAppRouter()
+  const ledger = useLedger()
   const haptics = useHaptics()
   const filters = useActivityFilters()
   const { month, label: monthLabel } = useSelectedMonth()
   const today = useToday()
   const categories = useCategories()
   const budgets = useBudgets(month)
+  const nw = useNetWorth()
   const totals = useMonthTotals(shiftMonth(month, -(HISTORY_MONTHS - 1)), month)
   const comparison = useComparison(month, today)
+  const monthDays = useDayTotals(
+    `${month}-01`,
+    `${month}-${String(daysInMonth(month)).padStart(2, '0')}`,
+    true,
+  )
 
   const [kind, setKind] = useState<ReportKind>('expense')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [showAll, setShowAll] = useState(false)
   const [range, setRange] = useState<CashFlowRange>('6m')
   const [selectedBar, setSelectedBar] = useState<Month>(month)
+  const [nwRange, setNwRange] = useState<NetWorthRange>('30d')
+  const [selectedNwDay, setSelectedNwDay] = useState<DayKey | null>(null)
+  const [selectedDay, setSelectedDay] = useState<DayKey | null>(null)
+  const [dailyChartMode, setDailyChartMode] = useState<DailyChartMode>('month')
+  const [weekIndex, setWeekIndex] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+
+  const nwEndDay: DayKey =
+    month < today.month
+      ? (`${month}-${String(daysInMonth(month)).padStart(2, '0')}` as DayKey)
+      : today.day
+  const nwCount = nwRange === '30d' ? 30 : nwRange === '90d' ? 90 : 180
+  const nwStartDay = shiftDay(nwEndDay, -(nwCount - 1))
+  const nwSnapshots = useNetWorthSnapshots(nwStartDay, nwEndDay, Boolean(nw.data))
+  const lastLoggedSnapshotRef = useRef<string | null>(null)
+  const refetchSnapshots = nwSnapshots.refetch
+
+  useEffect(() => {
+    if (!nw.data) return
+    const key = `${today.day}:${nw.data.totalBase}`
+    if (lastLoggedSnapshotRef.current === key) return
+    lastLoggedSnapshotRef.current = key
+    void ledger
+      .upsertNetWorthSnapshot({
+        day: today.day,
+        totalBase: nw.data.totalBase,
+        accountsBase: nw.data.accountsBase,
+        receivablesBase: nw.data.receivablesBase,
+        payablesBase: nw.data.payablesBase,
+      })
+      .then(() => {
+        void refetchSnapshots()
+      })
+      .catch(() => {
+        lastLoggedSnapshotRef.current = null
+      })
+  }, [ledger, nw.data, refetchSnapshots, today.day])
 
   // A new month starts every section from its default view.
   useEffect(() => {
     setSelectedBar(month)
+    setSelectedNwDay(null)
+    setSelectedDay(null)
+    setWeekIndex(null)
     setExpandedId(null)
     setShowAll(false)
   }, [month])
@@ -589,12 +784,268 @@ export function useReportsScreen() {
     [base, month, range, selectedBar],
   )
 
+  const pulse = useMemo((): PulseView | null => {
+    if (!base) return null
+    const overall = base.budgets.find((b) => b.categoryId === null)
+    const overallLimit = overall ? budgetLimit(overall) : null
+    const result = spendingPulse({
+      month,
+      today: today.day,
+      flow: base.flow,
+      previousFlow: base.previousFlow,
+      hasPrevious: base.hasPrevious,
+      days: monthDays.data ?? NO_DAYS,
+      categories: base.categories.all.map((c) => ({ id: c.id, parentId: c.parentId })),
+      overallBudgetLimit: overallLimit,
+    })
+    return {
+      dailyAvgLabel: formatBdtWhole(result.dailyAverage),
+      dailyAvgDelta:
+        result.previousDailyAverage !== null
+          ? deltaOf(result.dailyAverage, result.previousDailyAverage, false)
+          : null,
+      projectedLabel:
+        result.projectedSpending !== null ? formatBdtWhole(result.projectedSpending) : null,
+      projectedOverBudget: result.projectedOverBudget !== null && result.projectedOverBudget > 0n,
+      projectedOverLabel:
+        result.projectedOverBudget !== null && result.projectedOverBudget > 0n
+          ? `At this pace, ~${formatBdtWhole(result.projectedOverBudget)} over your budget`
+          : null,
+      peakDayLabel: result.peakDay ? shortDayLabel(result.peakDay.day, month) : null,
+      peakDayAmountLabel: result.peakDay ? formatBdtWhole(result.peakDay.amount) : null,
+      noSpendLabel: comparison.window.partial
+        ? `${result.noSpendDays} of ${result.elapsedDays} days`
+        : `${result.noSpendDays} days`,
+    }
+  }, [base, month, today.day, monthDays.data, comparison.window.partial])
+
+  const dailyGrid = useMemo(() => {
+    if (!base) return null
+    const refs = base.categories.all.map((c) => ({ id: c.id, parentId: c.parentId }))
+    return dailySpendingGrid({
+      month,
+      today: today.day,
+      days: monthDays.data ?? NO_DAYS,
+      categories: refs,
+    })
+  }, [base, month, today.day, monthDays.data])
+
+  const heatmap = useMemo((): HeatmapView | null => {
+    if (!base || !dailyGrid) return null
+    let highestCell = dailyGrid.cells[0] ?? null
+    for (const c of dailyGrid.cells) {
+      if (!highestCell || c.amount > highestCell.amount) highestCell = c
+    }
+    const activeDay =
+      selectedDay ?? (highestCell && highestCell.amount > 0n ? highestCell.day : null)
+    const activeCell = activeDay ? (dailyGrid.cells.find((c) => c.day === activeDay) ?? null) : null
+    const nameOf = (id: string | null) =>
+      id ? (base.categories.byId.get(id)?.name ?? 'Other') : null
+
+    return {
+      leadingBlanks: dailyGrid.leadingBlanks,
+      cells: dailyGrid.cells.map((c) => ({
+        day: c.day,
+        dayNumber: c.dayNumber,
+        level: c.level,
+        isFuture: c.isFuture,
+        isToday: c.isToday,
+        selected: c.day === activeDay,
+        a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
+      })),
+      selected: activeCell
+        ? {
+            dateLabel: `${formatWeekdayShort(activeCell.day)}, ${shortDayLabel(activeCell.day, month)}`,
+            amountLabel: activeCell.amount > 0n ? formatBdtWhole(activeCell.amount) : 'No spending',
+            topCategoryName: nameOf(activeCell.topCategoryId),
+          }
+        : null,
+      peakWeekdayLabel: dailyGrid.peakWeekday
+        ? `Busiest: ${dailyGrid.peakWeekday.weekday} (avg ${formatBdtWhole(dailyGrid.peakWeekday.average)})`
+        : null,
+      highestDayLabel:
+        highestCell && highestCell.amount > 0n
+          ? `Peak: ${shortDayLabel(highestCell.day, month)} (${formatBdtWhole(highestCell.amount)})`
+          : null,
+      isEmpty: dailyGrid.maxAmount === 0n,
+    }
+  }, [base, dailyGrid, month, selectedDay])
+
+  const weekChunks = useMemo(() => {
+    if (!dailyGrid) return []
+    const chunks: (typeof dailyGrid.cells)[] = []
+    for (let i = 0; i < dailyGrid.cells.length; i += 7) {
+      chunks.push(dailyGrid.cells.slice(i, i + 7))
+    }
+    return chunks
+  }, [dailyGrid])
+
+  const defaultWeekIndex = useMemo(() => {
+    if (weekChunks.length === 0) return 0
+    const todayIdx = weekChunks.findIndex((chunk) => chunk.some((c) => c.isToday))
+    return todayIdx >= 0 ? todayIdx : weekChunks.length - 1
+  }, [weekChunks])
+
+  const activeWeekIndex =
+    weekChunks.length === 0
+      ? 0
+      : Math.max(0, Math.min(weekIndex ?? defaultWeekIndex, weekChunks.length - 1))
+
+  const dailyChart = useMemo((): DailyChartView | null => {
+    if (!base || !dailyGrid) return null
+    const shownCells =
+      dailyChartMode === 'week' ? (weekChunks[activeWeekIndex] ?? []) : dailyGrid.cells
+    const elapsedCells = shownCells.filter((c) => !c.isFuture)
+    const total = shownCells.reduce((sum, c) => sum + c.amount, 0n)
+    const divisor = BigInt(Math.max(1, elapsedCells.length))
+    const avg = total / divisor
+
+    const overall = base.budgets.find((b) => b.categoryId === null)
+    const overallLimit = overall ? budgetLimit(overall) : null
+    const dailyAllowance =
+      overallLimit !== null && overallLimit > 0n ? overallLimit / BigInt(daysInMonth(month)) : null
+    const referenceAmount = dailyAllowance ?? (total > 0n ? avg : null)
+    const referenceLabel =
+      dailyAllowance !== null
+        ? `Budget ${formatBdtCompact(dailyAllowance)}/d`
+        : referenceAmount !== null
+          ? `Avg ${formatBdtCompact(referenceAmount)}/d`
+          : null
+
+    let maxCellAmt = 0n
+    let highestShown = shownCells[0] ?? null
+    for (const c of shownCells) {
+      if (c.amount > maxCellAmt) maxCellAmt = c.amount
+      if (!highestShown || c.amount > highestShown.amount) highestShown = c
+    }
+    const scaleMax =
+      referenceAmount !== null && referenceAmount > maxCellAmt ? referenceAmount : maxCellAmt
+
+    const activeDay =
+      selectedDay && shownCells.some((c) => c.day === selectedDay)
+        ? selectedDay
+        : highestShown && highestShown.amount > 0n
+          ? highestShown.day
+          : null
+    const activeCell = activeDay ? (shownCells.find((c) => c.day === activeDay) ?? null) : null
+    const nameOf = (id: string | null) =>
+      id ? (base.categories.byId.get(id)?.name ?? 'Other') : null
+
+    const bars: DailyChartBar[] = shownCells.map((c) => ({
+      day: c.day,
+      label: formatWeekdayShort(c.day),
+      dayNumberLabel: String(c.dayNumber),
+      heightPercent: percentOf(c.amount, scaleMax),
+      amountLabel: formatBdtWhole(c.amount),
+      over: referenceAmount !== null && c.amount > referenceAmount,
+      isToday: c.isToday,
+      isFuture: c.isFuture,
+      selected: c.day === activeDay,
+      a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
+    }))
+
+    const firstCell = shownCells[0]
+    const lastCell = shownCells.at(-1)
+    const weekLabel =
+      dailyChartMode === 'week' && firstCell && lastCell
+        ? `${formatMonthShort(month)} ${firstCell.dayNumber}–${lastCell.dayNumber}`
+        : null
+
+    const axisLabels =
+      dailyChartMode === 'week'
+        ? bars.map((b, index) => ({ index, label: b.label }))
+        : [0, 7, 14, 21, Math.max(0, bars.length - 1)]
+            .filter((idx, i, arr) => idx < bars.length && arr.indexOf(idx) === i)
+            .map((index) => ({ index, label: bars[index]?.dayNumberLabel ?? '' }))
+
+    return {
+      mode: dailyChartMode,
+      totalLabel: formatBdtWhole(total),
+      averageLabel: `Avg ${formatBdtWhole(avg)} / day`,
+      referenceLabel,
+      referencePercent:
+        referenceAmount !== null && scaleMax > 0n
+          ? Math.min(100, percentOf(referenceAmount, scaleMax))
+          : null,
+      weekLabel,
+      canPrevWeek: activeWeekIndex > 0,
+      canNextWeek: activeWeekIndex < weekChunks.length - 1,
+      bars,
+      axisLabels,
+      selected: activeCell
+        ? {
+            dateLabel: `${formatWeekdayShort(activeCell.day)}, ${shortDayLabel(activeCell.day, month)}`,
+            amountLabel: activeCell.amount > 0n ? formatBdtWhole(activeCell.amount) : 'No spending',
+            topCategoryName: nameOf(activeCell.topCategoryId),
+          }
+        : null,
+      isEmpty: dailyGrid.maxAmount === 0n,
+    }
+  }, [base, dailyGrid, dailyChartMode, weekChunks, activeWeekIndex, month, selectedDay])
+
+  const netWorth = useMemo((): NetWorthGraphView | null => {
+    if (!nw.data || !nwSnapshots.data) return null
+    const series = recordedNetWorthSeries(nwSnapshots.data)
+    if (!series || series.points.length < 2) return null
+
+    const activeIdx = selectedNwDay ? series.points.findIndex((p) => p.day === selectedNwDay) : -1
+    const resolvedIdx = activeIdx >= 0 ? activeIdx : Math.max(0, series.points.length - 1)
+    const activePoint = series.points[resolvedIdx] ?? series.points.at(-1)
+    const changePct = series.changePercent !== null ? Math.round(series.changePercent) : null
+    const formatShortDay = (d: DayKey) => shortDayLabel(d, monthOfDate(d))
+
+    const labelCount = Math.min(4, series.points.length)
+    const axisLabels = Array.from({ length: labelCount }, (_, i) => {
+      const idx =
+        labelCount === 1
+          ? 0
+          : Math.round((i / (labelCount - 1)) * Math.max(0, series.points.length - 1))
+      const pt = series.points[idx]
+      return pt ? formatShortDay(pt.day) : ''
+    }).filter(Boolean)
+
+    return {
+      range: nwRange,
+      currentLabel: formatBdtWhole(series.endValue),
+      changeLabel: formatSignedBdtWhole(series.change),
+      changePercentLabel: changePct !== null ? `${changePct > 0 ? '+' : ''}${changePct}%` : null,
+      changePositive: series.change >= 0n,
+      minLabel: formatBdtCompact(series.min),
+      maxLabel: formatBdtCompact(series.max),
+      points: series.points.map((p, idx) => ({
+        day: p.day,
+        label: formatShortDay(p.day),
+        value: Number(p.value / 100n),
+        valueLabel: formatBdtWhole(p.value),
+        changeLabel: p.change !== null ? formatSignedBdtWhole(p.change) : null,
+        changePositive: (p.change ?? 0n) >= 0n,
+        selected: idx === resolvedIdx,
+        a11yLabel: `${formatShortDay(p.day)}: ${formatBdtWhole(p.value)}`,
+      })),
+      axisLabels,
+      activeIndex: resolvedIdx,
+      selected: activePoint
+        ? {
+            title: `${formatWeekdayShort(activePoint.day)}, ${formatShortDay(activePoint.day)}`,
+            valueLabel: formatBdtWhole(activePoint.value),
+            changeLabel:
+              activePoint.change !== null ? formatSignedBdtWhole(activePoint.change) : null,
+            changePositive: (activePoint.change ?? 0n) >= 0n,
+          }
+        : null,
+      hasMissingRates: nw.data.missingRates.length > 0,
+    }
+  }, [nw.data, nwSnapshots.data, nwRange, selectedNwDay])
+
   const refetchAll = () =>
     Promise.allSettled([
       totals.refetch(),
       categories.refetch(),
       budgets.refetch(),
       comparison.refetch(),
+      monthDays.refetch(),
+      nw.refetch(),
+      nwSnapshots.refetch(),
       insight.refetch(),
     ])
 
@@ -635,6 +1086,36 @@ export function useReportsScreen() {
     selectBar: (barMonth: Month) => {
       haptics.tap()
       setSelectedBar(barMonth)
+    },
+
+    pulse,
+    dailyChart,
+    setDailyChartMode: (next: DailyChartMode) => {
+      haptics.tap()
+      setDailyChartMode(next)
+    },
+    prevChartWeek: () => {
+      haptics.tap()
+      setWeekIndex(Math.max(0, activeWeekIndex - 1))
+    },
+    nextChartWeek: () => {
+      haptics.tap()
+      setWeekIndex(Math.min(weekChunks.length - 1, activeWeekIndex + 1))
+    },
+    heatmap,
+    selectDay: (day: DayKey) => {
+      haptics.tap()
+      setSelectedDay(day)
+    },
+    netWorth,
+    setNetWorthRange: (next: NetWorthRange) => {
+      haptics.tap()
+      setNwRange(next)
+      setSelectedNwDay(null)
+    },
+    selectNetWorthDay: (day: DayKey) => {
+      haptics.tap()
+      setSelectedNwDay(day)
     },
 
     logExpense: () => router.push(ROUTES.add),

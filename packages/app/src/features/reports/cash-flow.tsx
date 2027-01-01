@@ -222,6 +222,20 @@ export function CashFlow({
               </View>
             </View>
 
+            <View className="border-border flex-row gap-3 border-t pt-3">
+              <CalloutStat label="Total in" value={view.totalIncomeLabel} className="text-income" />
+              <CalloutStat
+                label="Total out"
+                value={view.totalSpendingLabel}
+                className="text-expense"
+              />
+              <CalloutStat
+                label="Total net"
+                value={view.totalNetLabel}
+                className={view.totalNetPositive ? 'text-foreground' : 'text-destructive'}
+              />
+            </View>
+
             <View className="border-border flex-row items-center justify-between gap-3 border-t pt-3">
               <View className="gap-0.5">
                 <Text className="text-muted-foreground text-xs">Average net / month</Text>
@@ -234,7 +248,14 @@ export function CashFlow({
                   {view.averageLabel}
                 </Text>
               </View>
-              <Text className="text-muted-foreground text-right text-xs">{view.savedLabel}</Text>
+              <View className="items-end gap-0.5">
+                <Text className="text-muted-foreground text-right text-xs">{view.savedLabel}</Text>
+                {view.rangeRateLabel ? (
+                  <Text className="text-link text-xs font-semibold tabular-nums">
+                    {view.rangeRateLabel}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </>
         )}

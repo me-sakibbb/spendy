@@ -717,36 +717,28 @@ const STARTER_SUGGESTIONS = 3
 // Budgets tab: Budgets | Reports
 // ---------------------------------------------------------------------------
 
-export type BudgetsTabView = 'budgets' | 'reports' | 'recurring'
+export type BudgetsTabView = 'budgets' | 'reports'
 
 export const BUDGETS_TAB_VIEWS: readonly { value: BudgetsTabView; label: string }[] = [
   { value: 'budgets', label: 'Budgets' },
   { value: 'reports', label: 'Reports' },
-  { value: 'recurring', label: 'Recurring' },
 ]
 
 /**
- * Which view of the Budgets tab is shown. The URL (?view=reports | ?view=recurring) is the only
+ * Which view of the Budgets tab is shown. The URL (?view=reports) is the only
  * state, so Home and Settings can open each view directly and the view survives a reload.
  */
 export function useBudgetsTab() {
   const router = useAppRouter()
   const haptics = useHaptics()
   const param = useSearchParam('view')
-  const view: BudgetsTabView =
-    param === 'reports' ? 'reports' : param === 'recurring' ? 'recurring' : 'budgets'
+  const view: BudgetsTabView = param === 'reports' ? 'reports' : 'budgets'
   return {
     view,
     setView: (next: BudgetsTabView) => {
       if (next === view) return
       haptics.tap()
-      router.replace(
-        next === 'reports'
-          ? ROUTES.reports
-          : next === 'recurring'
-            ? ROUTES.recurring
-            : ROUTES.budgets,
-      )
+      router.replace(next === 'reports' ? ROUTES.reports : ROUTES.budgets)
     },
   }
 }

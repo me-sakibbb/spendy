@@ -7,7 +7,7 @@ import { useAppRouter } from '../../lib/navigation'
 import { ROUTES } from '../../lib/routes'
 import { IconButton, LoadingBlock, RetryBlock } from '../accounts/components'
 import { ReminderRow } from '../home/reminders'
-import { ConfirmBillSheet } from '../recurring'
+import { ConfirmBillSheet, RecurringPanel } from '../recurring'
 import { PendingSmsSection, usePendingSmsController } from '../sms'
 import { ActivityRow } from './components'
 import { TransactionDetailsSheet } from './details-sheet'
@@ -208,7 +208,19 @@ function RemindersContent({ filtersOpen }: { filtersOpen: boolean }) {
   )
 }
 
-/** Activity tab: Transactions (F9) and Reminders. Route /activity. */
+function RecurringContent() {
+  return (
+    <ScrollView
+      className="flex-1"
+      contentContainerClassName="gap-5 px-5 pb-28"
+      keyboardShouldPersistTaps="handled"
+    >
+      <RecurringPanel />
+    </ScrollView>
+  )
+}
+
+/** Activity tab: Transactions (F9), Reminders and Recurring (F10). Route /activity. */
 export function ActivityScreen() {
   const router = useAppRouter()
   const tab = useActivityTab()
@@ -220,19 +232,27 @@ export function ActivityScreen() {
         <AppTopBar
           title="Activity"
           action={
-            <IconButton
-              icon="sliders-horizontal"
-              label={tab.view === 'reminders' ? 'Filter reminders' : 'Filters'}
-              onPress={
-                tab.view === 'reminders'
-                  ? () => setReminderFiltersOpen((open) => !open)
-                  : () => router.push(ROUTES.activityFilters)
-              }
-            />
+            tab.view === 'recurring' ? (
+              <IconButton
+                icon="plus"
+                label="New recurring"
+                onPress={() => router.push(ROUTES.recurringNew)}
+              />
+            ) : (
+              <IconButton
+                icon="sliders-horizontal"
+                label={tab.view === 'reminders' ? 'Filter reminders' : 'Filters'}
+                onPress={
+                  tab.view === 'reminders'
+                    ? () => setReminderFiltersOpen((open) => !open)
+                    : () => router.push(ROUTES.activityFilters)
+                }
+              />
+            )
           }
         />
         <SegmentedControl<ActivityTabView>
-          label="Transactions or reminders"
+          label="Transactions, reminders or recurring"
           options={ACTIVITY_TAB_VIEWS}
           value={tab.view}
           onChange={tab.setView}
@@ -241,6 +261,8 @@ export function ActivityScreen() {
 
       {tab.view === 'reminders' ? (
         <RemindersContent filtersOpen={reminderFiltersOpen} />
+      ) : tab.view === 'recurring' ? (
+        <RecurringContent />
       ) : (
         <TransactionsContent />
       )}
