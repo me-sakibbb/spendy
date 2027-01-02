@@ -527,85 +527,132 @@ export function TransactionForm({
               </>
             ) : (
               <>
-                <Field
-                  label="Category"
-                  hint={editor.autoHint ?? undefined}
-                  error={errors.categoryId?.message}
-                >
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerClassName="gap-2"
+                {editor.matchingRecurring.length > 0 ? (
+                  <Field
+                    label="Link recurring bill (optional)"
+                    hint={
+                      editor.linkedRecurringRuleId
+                        ? 'Logs under this recurring rule and advances its next due date.'
+                        : undefined
+                    }
                   >
-                    <Chip
-                      label={
-                        editor.categoryMode !== 'auto'
-                          ? 'Auto'
-                          : editor.isDetectingCategory
-                            ? 'Auto · Detecting…'
-                            : editor.autoDetectedName
-                              ? `Auto · ${editor.autoDetectedName}`
-                              : 'Auto'
-                      }
-                      selected={editor.categoryMode === 'auto'}
-                      onPress={editor.switchToAuto}
-                      leading={
-                        <Icon
-                          name="sparkles"
-                          size={16}
-                          className={
-                            editor.categoryMode === 'auto'
-                              ? 'text-primary-foreground'
-                              : 'text-muted-foreground'
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerClassName="gap-2"
+                    >
+                      <Chip
+                        label="None"
+                        selected={!editor.linkedRecurringRuleId}
+                        onPress={() => editor.setLinkedRecurringRuleId('')}
+                      />
+                      {editor.matchingRecurring.map((rule) => (
+                        <Chip
+                          key={rule.id}
+                          label={`${rule.note} · ${rule.amountLabel}`}
+                          selected={editor.linkedRecurringRuleId === rule.id}
+                          onPress={() => editor.setLinkedRecurringRuleId(rule.id)}
+                          leading={
+                            <Icon
+                              name="repeat"
+                              size={14}
+                              className={
+                                editor.linkedRecurringRuleId === rule.id
+                                  ? 'text-primary-foreground'
+                                  : 'text-muted-foreground'
+                              }
+                            />
                           }
                         />
-                      }
-                    />
-                    {editor.categoryOptions.quick.map((category) => (
-                      <CategoryChip
-                        key={category.id}
-                        category={category}
-                        selected={
-                          editor.categoryMode === 'manual' && category.id === editor.categoryId
-                        }
-                        onPress={() => editor.pickCategory(category.id)}
-                      />
-                    ))}
-                    {/* A manual pick from "All" that isn't in the quick list stays visible here. */}
-                    {editor.categoryMode === 'manual' &&
-                    editor.category &&
-                    !editor.categoryOptions.quick.some((c) => c.id === editor.categoryId) ? (
-                      <CategoryChip category={editor.category} selected onPress={() => {}} />
-                    ) : null}
-                    <Chip
-                      label={editor.showAllCategories ? 'Fewer' : 'All categories'}
-                      onPress={editor.toggleAllCategories}
-                    />
-                  </ScrollView>
-                  {editor.showAllCategories ? (
-                    <View className="pt-2">
-                      <CategoryChipGroups
-                        groups={editor.categoryOptions.groups}
-                        selectedId={editor.categoryMode === 'manual' ? editor.categoryId : null}
-                        onPick={editor.pickCategory}
-                        isExpanded={editor.categoryExpanded.isExpanded}
-                        onToggle={editor.categoryExpanded.toggle}
-                      />
-                    </View>
-                  ) : null}
-                </Field>
+                      ))}
+                    </ScrollView>
+                  </Field>
+                ) : null}
 
-                <Field label="Tags (optional)" error={errors.tags?.message}>
-                  <TagInput
-                    tags={editor.tags}
-                    query={editor.tagInput.query}
-                    onQueryChange={editor.tagInput.setQuery}
-                    onAdd={editor.tagInput.add}
-                    onRemove={editor.tagInput.remove}
-                    suggestions={editor.tagInput.suggestions}
-                  />
-                </Field>
+                {!editor.linkedRecurringRuleId ? (
+                  <>
+                    <Field
+                      label="Category"
+                      hint={editor.autoHint ?? undefined}
+                      error={errors.categoryId?.message}
+                    >
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerClassName="gap-2"
+                      >
+                        <Chip
+                          label={
+                            editor.categoryMode !== 'auto'
+                              ? 'Auto'
+                              : editor.isDetectingCategory
+                                ? 'Auto · Detecting…'
+                                : editor.autoDetectedName
+                                  ? `Auto · ${editor.autoDetectedName}`
+                                  : 'Auto'
+                          }
+                          selected={editor.categoryMode === 'auto'}
+                          onPress={editor.switchToAuto}
+                          leading={
+                            <Icon
+                              name="sparkles"
+                              size={16}
+                              className={
+                                editor.categoryMode === 'auto'
+                                  ? 'text-primary-foreground'
+                                  : 'text-muted-foreground'
+                              }
+                            />
+                          }
+                        />
+                        {editor.categoryOptions.quick.map((category) => (
+                          <CategoryChip
+                            key={category.id}
+                            category={category}
+                            selected={
+                              editor.categoryMode === 'manual' && category.id === editor.categoryId
+                            }
+                            onPress={() => editor.pickCategory(category.id)}
+                          />
+                        ))}
+                        {/* A manual pick from "All" that isn't in the quick list stays visible here. */}
+                        {editor.categoryMode === 'manual' &&
+                        editor.category &&
+                        !editor.categoryOptions.quick.some((c) => c.id === editor.categoryId) ? (
+                          <CategoryChip category={editor.category} selected onPress={() => {}} />
+                        ) : null}
+                        <Chip
+                          label={editor.showAllCategories ? 'Fewer' : 'All categories'}
+                          onPress={editor.toggleAllCategories}
+                        />
+                      </ScrollView>
+                      {editor.showAllCategories ? (
+                        <View className="pt-2">
+                          <CategoryChipGroups
+                            groups={editor.categoryOptions.groups}
+                            selectedId={editor.categoryMode === 'manual' ? editor.categoryId : null}
+                            onPick={editor.pickCategory}
+                            isExpanded={editor.categoryExpanded.isExpanded}
+                            onToggle={editor.categoryExpanded.toggle}
+                          />
+                        </View>
+                      ) : null}
+                    </Field>
+
+                    <Field label="Tags (optional)" error={errors.tags?.message}>
+                      <TagInput
+                        tags={editor.tags}
+                        query={editor.tagInput.query}
+                        onQueryChange={editor.tagInput.setQuery}
+                        onAdd={editor.tagInput.add}
+                        onRemove={editor.tagInput.remove}
+                        suggestions={editor.tagInput.suggestions}
+                      />
+                    </Field>
+                  </>
+                ) : null}
               </>
             )}
 

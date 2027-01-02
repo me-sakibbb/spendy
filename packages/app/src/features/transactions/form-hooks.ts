@@ -62,6 +62,7 @@ import {
   type DisbursementEditorItem,
 } from '../receivables/components'
 import { useReceivables } from '../receivables/hooks'
+import { useRecurringRules } from '../recurring'
 import {
   createInitialSplitState,
   resolveSplitShares,
@@ -188,6 +189,8 @@ export function useTransactionEditor(
   const [repeatEnabled, setRepeatEnabled] = useState(false)
   const [repeatFreq, setRepeatFreq] = useState<Exclude<RecurringFreq, 'custom'>>('monthly')
   const [repeatMode, setRepeatMode] = useState<RecurringMode>('confirm')
+  const [linkedRecurringRuleId, setLinkedRecurringRuleId] = useState('')
+  const recurringQuery = useRecurringRules()
 
   // Split bill state (F55, new expense only)
   const [splitState, setSplitState] = useState<SplitBillState>(() =>
@@ -272,9 +275,21 @@ export function useTransactionEditor(
   const asset = accountSel.asset
   const accountScale = accountSel.scale
   const isOutgoingEntry = isRegular
-    ? kind === 'expense'
+    ? kind === 'expense' && !linkedRecurringRuleId
     : subType === 'lend' || subType === 'repay_loan' || subType === 'disburse'
   const canHaveFee = canHaveTransactionFee(account?.type, isOutgoingEntry)
+
+  const matchingRecurring = useMemo(() => {
+    if (existing || !isRegular) return []
+    return (recurringQuery.data?.active ?? []).filter((r) => r.kind === kind)
+  }, [existing, isRegular, kind, recurringQuery.data?.active])
+
+  useEffect(() => {
+    if (!linkedRecurringRuleId || !recurringQuery.data) return
+    if (!matchingRecurring.some((r) => r.id === linkedRecurringRuleId)) {
+      setLinkedRecurringRuleId('')
+    }
+  }, [linkedRecurringRuleId, matchingRecurring, recurringQuery.data])
 
   const liveContacts = useMemo(
     () => (contactsQuery.data ?? []).filter((c) => !c.deleted),
@@ -562,9 +577,14 @@ export function useTransactionEditor(
     form.setValue('fee', sms.fee > 0n ? toTypedAmount(sms.fee, scale) : '0')
     form.setValue('note', sms.title ?? sms.senderAddress)
     form.setValue('occurredAt', new Date(sms.receivedAt))
-    if (nextSubType === 'regular' && sms.categoryId) {
-      setCategoryMode('manual')
-      form.setValue('categoryId', sms.categoryId)
+    if (nextSubType === 'regular') {
+      setLinkedRecurringRuleId(sms.recurringRuleId ?? '')
+      if (sms.categoryId) {
+        setCategoryMode('manual')
+        form.setValue('categoryId', sms.categoryId)
+      }
+    } else {
+      setLinkedRecurringRuleId('')
     }
   }, [existing, options?.smsImport, accounts.data, loansQuery.data, form])
 
@@ -729,6 +749,39 @@ export function useTransactionEditor(
         return { applied, learned: applied && learn, extraInvalidate: 'receivables' as const }
       }
 
+      if (!existing && isRegular && linkedRecurringRuleId) {
+        await ledger.confirmRecurringOccurrence({
+          ruleId: linkedRecurringRuleId,
+          txId: draft.id,
+          amount: draft.amount,
+          accountId: draft.accountId,
+          asset: draft.asset,
+          occurredAt: draft.occurredAt,
+          note: draft.note,
+          rateToBase: draft.rateToBase,
+          updatedAt: draft.updatedAt,
+        })
+        if (options?.smsImport) {
+          await ledger.markSmsImportConfirmed(options.smsImport.id, draft.id, draft.updatedAt, {
+            kind: draft.kind,
+            transferDirection: null,
+            accountId: draft.accountId,
+            peerAccountId: null,
+            amount: draft.amount,
+            fee: 0n,
+            title: draft.note,
+            categoryId: null,
+            loanId: null,
+            contactId: null,
+            loanDirection: null,
+            receivableId: null,
+            disbursementItemId: null,
+            recurringRuleId: linkedRecurringRuleId,
+          })
+        }
+        return { applied: true, learned: false, extraInvalidate: 'recurring' as const }
+      }
+
       const applied = await ledger.saveTransaction({ ...draft, categoryId: resolvedCategoryId })
       await createRecurringRuleIfEnabled(applied, resolvedCategoryId)
       if (applied && options?.smsImport) {
@@ -773,7 +826,9 @@ export function useTransactionEditor(
             ])
           : extraInvalidate === 'receivables'
             ? queryClient.invalidateQueries({ queryKey: queryKeys.receivables(userId) })
-            : Promise.resolve(),
+            : extraInvalidate === 'recurring'
+              ? queryClient.invalidateQueries({ queryKey: queryKeys.recurringRules(userId) })
+              : Promise.resolve(),
         learned
           ? queryClient.invalidateQueries({ queryKey: queryKeys.aiCategoryAll(userId) })
           : Promise.resolve(),
@@ -1319,7 +1374,16 @@ export function useTransactionEditor(
     maxDate: new Date(),
     tagInput,
     tags,
-    canRepeat: isRegular && !existing && !disburseEnabled,
+    matchingRecurring,
+    linkedRecurringRuleId,
+    setLinkedRecurringRuleId: (id: string) => {
+      setLinkedRecurringRuleId(id)
+      if (id) {
+        setRepeatEnabled(false)
+        setDisburseEnabled(false)
+      }
+    },
+    canRepeat: isRegular && !existing && !disburseEnabled && !linkedRecurringRuleId,
     repeatEnabled,
     setRepeatEnabled: (next: boolean) => {
       setRepeatEnabled(next)
@@ -1331,14 +1395,23 @@ export function useTransactionEditor(
     setRepeatFreq,
     repeatMode,
     setRepeatMode,
-    canSplit: isRegular && !existing && kind === 'expense' && (asset === 'BDT' || asset === 'USD'),
+    canSplit:
+      isRegular &&
+      !existing &&
+      !linkedRecurringRuleId &&
+      kind === 'expense' &&
+      (asset === 'BDT' || asset === 'USD'),
     splitState,
     setSplitState: (next: SplitBillState) => {
       setSplitState(next)
       setSpecialError(null)
     },
     canDisburse:
-      isRegular && !existing && kind === 'income' && (asset === 'BDT' || asset === 'USD'),
+      isRegular &&
+      !existing &&
+      !linkedRecurringRuleId &&
+      kind === 'income' &&
+      (asset === 'BDT' || asset === 'USD'),
     disburseEnabled,
     setDisburseEnabled: (next: boolean) => {
       setDisburseEnabled(next)
