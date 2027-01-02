@@ -28,11 +28,13 @@ function DayBar({
   bar,
   index,
   compact,
+  hasSelection,
   onSelect,
 }: {
   bar: DailyChartBar
   index: number
   compact: boolean
+  hasSelection: boolean
   onSelect: (day: DayKey) => void
 }) {
   const reduceMotion = useReduceMotion()
@@ -75,15 +77,11 @@ function DayBar({
         }}
       >
         <View
+          style={bar.color ? { backgroundColor: bar.color } : undefined}
           className={cn(
             'flex-1 rounded-b-sm rounded-t-md',
-            bar.selected
-              ? 'bg-primary'
-              : bar.over
-                ? 'bg-destructive'
-                : bar.isToday
-                  ? 'bg-primary/70'
-                  : 'bg-foreground/15',
+            !bar.color && 'bg-secondary',
+            hasSelection && !bar.selected && !bar.isFuture && 'opacity-70',
           )}
         />
       </Animated.View>
@@ -215,6 +213,7 @@ export function DailyBarChart({
                     bar={bar}
                     index={i}
                     compact={mode === 'month'}
+                    hasSelection={view.bars.some((b) => b.selected)}
                     onSelect={onSelectDay}
                   />
                 ))}

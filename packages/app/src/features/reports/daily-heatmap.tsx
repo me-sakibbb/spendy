@@ -7,14 +7,6 @@ import type { HeatmapCellView, HeatmapView } from './hooks'
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const
 
-const LEVEL_CLASS: Record<HeatmapCellView['level'], string> = {
-  0: 'bg-secondary',
-  1: 'bg-primary/25',
-  2: 'bg-primary/50',
-  3: 'bg-primary/80',
-  4: 'bg-expense/80',
-}
-
 function chunkWeeks(leadingBlanks: number, cells: HeatmapCellView[]) {
   const slots: (HeatmapCellView | null)[] = [
     ...Array.from({ length: leadingBlanks }, () => null),
@@ -68,26 +60,34 @@ export function DailyHeatmap({
                         aria-selected={cell.selected}
                         disabled={cell.isFuture}
                         onPress={() => onSelectDay(cell.day)}
+                        style={cell.color ? { backgroundColor: cell.color } : undefined}
                         className={cn(
                           'h-9 flex-1 items-center justify-center rounded-md',
-                          LEVEL_CLASS[cell.level],
+                          !cell.color && 'bg-secondary',
                           cell.isFuture && 'opacity-30',
-                          cell.selected && 'border-foreground border-2',
                         )}
                       >
                         <Text
                           className={cn(
                             'text-[11px] font-semibold tabular-nums',
-                            cell.level === 4
+                            cell.strongFill
                               ? 'text-white'
-                              : cell.level >= 2
-                                ? 'text-primary-foreground'
+                              : cell.color
+                                ? 'text-foreground'
                                 : 'text-muted-foreground',
-                            cell.selected && cell.level === 0 && 'text-foreground',
+                            cell.selected && !cell.color && 'text-foreground',
                           )}
                         >
                           {cell.dayNumber}
                         </Text>
+                        {cell.selected ? (
+                          <View
+                            className={cn(
+                              'mt-0.5 h-1 w-1 rounded-full',
+                              cell.strongFill ? 'bg-white' : 'bg-foreground/70',
+                            )}
+                          />
+                        ) : null}
                       </Pressable>
                     ) : (
                       <View key={`blank-${wIdx}-${cIdx}`} className="h-9 flex-1" />

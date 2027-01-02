@@ -9,7 +9,7 @@ import {
   useReduceMotion,
 } from '@spendy/ui'
 import { useEffect, useRef } from 'react'
-import { Animated, Easing, View } from 'react-native'
+import { Animated, Easing, Pressable, View } from 'react-native'
 
 import { formatBdt } from '../budgets/hooks'
 import { HeroShell } from '../home/hero'
@@ -90,7 +90,7 @@ function RateMeter({ percent }: { percent: number }) {
  * The month's one-line insight. The rule text shows at once; when the AI text arrives it fades
  * in over it. While the AI writes, the sparkle breathes.
  */
-function Insight({ insight }: { insight: InsightView }) {
+function Insight({ insight, onRefresh }: { insight: InsightView; onRefresh?: () => void }) {
   const reduceMotion = useReduceMotion()
   const fade = useRef(new Animated.Value(1)).current
   const pulse = useRef(new Animated.Value(1)).current
@@ -145,13 +145,31 @@ function Insight({ insight }: { insight: InsightView }) {
           />
         </View>
       </Animated.View>
-      <View className="flex-1 gap-1">
+      <View className="flex-1 gap-1.5">
         <Animated.View style={{ opacity: fade }}>
           <Text className="text-hero-foreground text-[14px] leading-5">{insight.text}</Text>
         </Animated.View>
-        <Text className="text-hero-muted text-[11px] font-semibold uppercase tracking-wider">
-          {insight.generating ? 'Spendy AI is reading your month…' : ai ? 'Spendy AI' : 'Insight'}
-        </Text>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className="text-hero-muted text-[11px] font-semibold uppercase tracking-wider">
+            {insight.generating ? 'Spendy AI is reading your month…' : ai ? 'Spendy AI' : 'Insight'}
+          </Text>
+          {insight.canRefresh && onRefresh ? (
+            <Pressable
+              role="button"
+              aria-label="Refresh AI insight"
+              disabled={insight.generating}
+              onPress={onRefresh}
+              hitSlop={8}
+              className={cn(
+                'flex-row items-center gap-1 rounded-full px-2 py-0.5',
+                insight.generating ? 'opacity-40' : 'active:opacity-70',
+              )}
+            >
+              <Icon name="refresh-cw" size={12} className="text-hero-muted" />
+              <Text className="text-hero-muted text-[11px] font-semibold">Refresh</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
     </View>
   )
@@ -163,11 +181,13 @@ export function SummaryHero({
   isError,
   onRetry,
   onLog,
+  onRefreshInsight,
 }: {
   view: SummaryView | null
   isError: boolean
   onRetry: () => void
   onLog: () => void
+  onRefreshInsight?: () => void
 }) {
   if (!view) {
     return (
@@ -278,7 +298,7 @@ export function SummaryHero({
       </View>
 
       <View className="bg-hero-border h-px" />
-      <Insight insight={view.insight} />
+      <Insight insight={view.insight} onRefresh={onRefreshInsight} />
     </HeroShell>
   )
 }

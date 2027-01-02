@@ -548,6 +548,53 @@ export function dailySpendingGrid({
   return { leadingBlanks, cells, maxAmount, peakWeekday }
 }
 
+export type DailySpendTone = { color: string | null; isOverBudget: boolean; strongFill: boolean }
+
+/**
+ * Shared green-to-red color scale for both the spending calendar and daily bar chart.
+ * Red is strictly reserved for over-budget days, scaling to maximum opaque red at `maxAmount`.
+ */
+export function dailySpendColor({
+  amount,
+  dailyBudget,
+  maxAmount,
+  isFuture = false,
+}: {
+  amount: bigint
+  dailyBudget: bigint | null
+  maxAmount: bigint
+  isFuture?: boolean
+}): DailySpendTone {
+  if (isFuture || amount <= 0n || maxAmount <= 0n) {
+    return { color: null, isOverBudget: false, strongFill: false }
+  }
+
+  if (dailyBudget !== null && dailyBudget > 0n && amount > dailyBudget) {
+    const span = maxAmount > dailyBudget ? maxAmount - dailyBudget : 1n
+    const overRatio = Math.max(
+      0,
+      Math.min(1, Number(((amount - dailyBudget) * 1000n) / span) / 1000),
+    )
+    const h = Math.round(4 - overRatio * 4)
+    const s = Math.round(78 + overRatio * 10)
+    const l = Math.round(54 - overRatio * 10)
+    const a = Number((0.42 + overRatio * 0.58).toFixed(2))
+    return {
+      color: `hsla(${h}, ${s}%, ${l}%, ${a})`,
+      isOverBudget: true,
+      strongFill: overRatio >= 0.4,
+    }
+  }
+
+  const cap = dailyBudget !== null && dailyBudget > 0n ? dailyBudget : maxAmount
+  const r = Math.max(0, Math.min(1, Number((amount * 1000n) / cap) / 1000))
+  const h = Math.round(154 - r * 8)
+  const s = Math.round(64 + r * 14)
+  const l = Math.round(54 - r * 6)
+  const a = Number((0.2 + r * 0.65).toFixed(2))
+  return { color: `hsla(${h}, ${s}%, ${l}%, ${a})`, isOverBudget: false, strongFill: false }
+}
+
 export type NetWorthSnapshot = { day: DayKey; totalBase: bigint }
 
 export type DailyNetWorthPoint = { day: DayKey; value: bigint; change: bigint | null }
@@ -619,11 +666,60 @@ export type InsightInput = {
   previous: MonthFlow | null
   previousMonth: Month
   /** Top-level categories with activity this month, largest first. */
-  categories: { name: string; kind: ReportKind; amount: bigint; previous: bigint }[]
+  categories: {
+    name: string
+    kind: ReportKind
+    amount: bigint
+    previous: bigint
+    subcategories?: { name: string; amount: bigint }[]
+  }[]
   /** This month's budgets; `name` is "Overall" for the overall budget. */
   budgets: { name: string; overall: boolean; limit: bigint; spent: bigint }[]
   /** The month's largest expense and income rows. */
   transactions: { day: DayKey; kind: ReportKind; category: string; note: string; amount: bigint }[]
+  /** Daily pace, projection, peak day, and busiest weekday when daily totals are available. */
+  pulse?: {
+    dailyAverage: bigint
+    previousDailyAverage: bigint | null
+    projectedSpending: bigint | null
+    projectedOverBudget: bigint | null
+    noSpendDays: number
+    elapsedDays: number
+    peakDay: { day: DayKey; amount: bigint; category: string | null } | null
+    busiestWeekday: { weekday: string; average: bigint } | null
+  }
+  /** Multi-month baseline from prior completed months in the recent window. */
+  trend?: {
+    monthsCount: number
+    averageIncome: bigint
+    averageSpending: bigint
+    averageNet: bigint
+    savedMonths: number
+  }
+  /** Repeated expense notes (2+ occurrences in the month), sorted by total spend. */
+  frequentSpending?: {
+    note: string
+    category: string
+    count: number
+    total: bigint
+    average: bigint
+  }[]
+  /** Transaction fees (fee legs) paid this month when > 0. */
+  fees?: { total: bigint; count: number }
+  /** Net worth movement across recorded daily snapshots. */
+  netWorth?: {
+    start: bigint
+    end: bigint
+    change: bigint
+    changePercent: number | null
+    days: number
+  }
+  /** Aggregated open loans summary (no contact PII). */
+  openLoans?: {
+    lentRemaining: bigint
+    borrowedRemaining: bigint
+    overdueCount: number
+  }
 }
 
 /** The `max` largest rows (by amount), newest first on ties. */
@@ -641,6 +737,62 @@ export function largestTransactions<T extends { amount: bigint; day: DayKey }>(
 /** Insight transactions: the month's largest rows sent to the AI. */
 export const INSIGHT_TRANSACTION_COUNT = 20
 
+const FREQUENT_SPENDING_LIMIT = 8
+
+/** Groups repeated non-fee expense notes (2+ times) sorted by total spend descending. */
+export function frequentSpendingPatterns(
+  transactions: readonly {
+    kind: ReportKind
+    categoryId: string | null
+    note: string | null
+    amount: bigint
+    isFee?: boolean
+  }[],
+  categoryNameOf: (id: string | null) => string,
+): NonNullable<InsightInput['frequentSpending']> {
+  const groups = new Map<
+    string,
+    { note: string; categoryCounts: Map<string, number>; count: number; total: bigint }
+  >()
+  for (const t of transactions) {
+    if (t.kind !== 'expense' || t.isFee) continue
+    const trimmed = t.note?.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    const category = categoryNameOf(t.categoryId)
+    let entry = groups.get(key)
+    if (!entry) {
+      entry = { note: trimmed, categoryCounts: new Map(), count: 0, total: 0n }
+      groups.set(key, entry)
+    }
+    entry.count += 1
+    entry.total += t.amount
+    entry.categoryCounts.set(category, (entry.categoryCounts.get(category) ?? 0) + 1)
+  }
+
+  return [...groups.values()]
+    .filter((g) => g.count >= 2)
+    .sort((a, b) => (a.total === b.total ? b.count - a.count : a.total > b.total ? -1 : 1))
+    .slice(0, FREQUENT_SPENDING_LIMIT)
+    .map((g) => {
+      let topCategory = 'Other'
+      let topCount = -1
+      for (const [cat, count] of g.categoryCounts) {
+        if (count > topCount) {
+          topCount = count
+          topCategory = cat
+        }
+      }
+      return {
+        note: g.note,
+        category: topCategory,
+        count: g.count,
+        total: g.total,
+        average: g.total / BigInt(g.count),
+      }
+    })
+}
+
 /**
  * The insight input from report data. The app (rules, without transactions) and the AI route
  * (with them) both build it here, so they describe the month the same way.
@@ -650,16 +802,21 @@ export function buildInsightInput({
   today,
   totals,
   days,
+  monthDays,
   categories,
   budgets,
   transactions = [],
+  netWorthSnapshots,
+  openLoans,
 }: {
   month: Month
   today: DayKey
-  /** Monthly totals covering `month` and the month before. */
+  /** Monthly totals covering `month` and up to 5 prior months. */
   totals: readonly CategoryTotal[]
   /** Daily totals covering the comparison days (only read while `month` is in progress). */
   days: readonly DayTotal[]
+  /** Daily totals for `month` itself (used for spending pulse & busiest weekday). */
+  monthDays?: readonly DayTotal[]
   categories: readonly (BudgetCategoryRef & { name: string })[]
   /** This month's budgets: category (null = overall) and effective limit. */
   budgets: readonly { categoryId: string | null; limit: bigint }[]
@@ -669,17 +826,33 @@ export function buildInsightInput({
     categoryId: string | null
     note: string | null
     amount: bigint
+    isFee?: boolean
   }[]
+  netWorthSnapshots?: readonly NetWorthSnapshot[]
+  openLoans?: { lentRemaining: bigint; borrowedRemaining: bigint; overdueCount: number } | null
 }): InsightInput {
   const window = comparisonWindow(month, today)
   const previousTotals = comparisonTotals(window, totals, days)
-  const previous = monthFlow(previousTotals, window.previousMonth)
+  const flow = monthFlow(totals, month)
+  const previousFlow = monthFlow(previousTotals, window.previousMonth)
+  const hasPrevious = previousFlow.income !== 0n || previousFlow.spending !== 0n
   const names = new Map(categories.map((c) => [c.id, c.name]))
   const nameOf = (id: string | null) => (id ? (names.get(id) ?? 'Other') : 'Other')
 
   const breakdown = (kind: ReportKind) =>
     categoryBreakdown({ totals, month, previous: previousTotals, categories, kind }).rows.map(
-      (r) => ({ name: nameOf(r.categoryId), kind, amount: r.amount, previous: r.previous }),
+      (r) => {
+        const subcategories = r.children
+          .filter((c) => !c.own)
+          .map((c) => ({ name: nameOf(c.categoryId), amount: c.amount }))
+        return {
+          name: nameOf(r.categoryId),
+          kind,
+          amount: r.amount,
+          previous: r.previous,
+          ...(subcategories.length > 0 ? { subcategories } : {}),
+        }
+      },
     )
 
   // Budget actuals count subcategories inside their parent, as Budgets does (4.5).
@@ -691,11 +864,96 @@ export function buildInsightInput({
     categories,
   )
 
+  const overallBudget = budgets.find((b) => b.categoryId === null)
+  const pulse =
+    monthDays && monthDays.length > 0
+      ? (() => {
+          const p = spendingPulse({
+            month,
+            today,
+            flow,
+            previousFlow,
+            hasPrevious,
+            days: monthDays,
+            categories,
+            overallBudgetLimit: overallBudget ? overallBudget.limit : null,
+          })
+          const grid = dailySpendingGrid({ month, today, days: monthDays, categories })
+          return {
+            dailyAverage: p.dailyAverage,
+            previousDailyAverage: p.previousDailyAverage,
+            projectedSpending: p.projectedSpending,
+            projectedOverBudget: p.projectedOverBudget,
+            noSpendDays: p.noSpendDays,
+            elapsedDays: p.elapsedDays,
+            peakDay: p.peakDay
+              ? {
+                  day: p.peakDay.day,
+                  amount: p.peakDay.amount,
+                  category: p.peakDay.topCategoryId ? nameOf(p.peakDay.topCategoryId) : null,
+                }
+              : null,
+            busiestWeekday: grid.peakWeekday,
+          }
+        })()
+      : undefined
+
+  const priorSeries = cashFlowSeries(totals, shiftMonth(month, -1), 5)
+  const activePrior = priorSeries.points.filter((p) => p.income !== 0n || p.spending !== 0n)
+  const trend =
+    activePrior.length > 0
+      ? (() => {
+          const count = BigInt(activePrior.length)
+          const totalIncome = activePrior.reduce((s, p) => s + p.income, 0n)
+          const totalSpending = activePrior.reduce((s, p) => s + p.spending, 0n)
+          const totalNet = totalIncome - totalSpending
+          return {
+            monthsCount: activePrior.length,
+            averageIncome: totalIncome / count,
+            averageSpending: totalSpending / count,
+            averageNet: totalNet / count,
+            savedMonths: activePrior.filter((p) => p.net > 0n).length,
+          }
+        })()
+      : undefined
+
+  const frequentSpending = frequentSpendingPatterns(transactions, nameOf)
+
+  let feeTotal = 0n
+  let feeCount = 0
+  for (const t of transactions) {
+    if (!t.isFee) continue
+    feeTotal += t.amount
+    feeCount += 1
+  }
+  const fees = feeCount > 0 && feeTotal > 0n ? { total: feeTotal, count: feeCount } : undefined
+
+  const nwSeries =
+    netWorthSnapshots && netWorthSnapshots.length >= 2
+      ? recordedNetWorthSeries(netWorthSnapshots)
+      : null
+  const netWorth =
+    nwSeries && nwSeries.points.length >= 2
+      ? {
+          start: nwSeries.startValue,
+          end: nwSeries.endValue,
+          change: nwSeries.change,
+          changePercent: nwSeries.changePercent,
+          days: nwSeries.points.length,
+        }
+      : undefined
+
+  const loansSummary =
+    openLoans &&
+    (openLoans.lentRemaining > 0n || openLoans.borrowedRemaining > 0n || openLoans.overdueCount > 0)
+      ? openLoans
+      : undefined
+
   return {
     month,
     partial: window.partial ? { day: window.day, daysInMonth: window.daysInMonth } : null,
-    flow: monthFlow(totals, month),
-    previous: previous.income === 0n && previous.spending === 0n ? null : previous,
+    flow,
+    previous: hasPrevious ? previousFlow : null,
     previousMonth: window.previousMonth,
     categories: [...breakdown('expense'), ...breakdown('income')],
     budgets: budgets.map((b) => ({
@@ -711,6 +969,12 @@ export function buildInsightInput({
       note: t.note ?? '',
       amount: t.amount,
     })),
+    ...(pulse ? { pulse } : {}),
+    ...(trend ? { trend } : {}),
+    ...(frequentSpending.length > 0 ? { frequentSpending } : {}),
+    ...(fees ? { fees } : {}),
+    ...(netWorth ? { netWorth } : {}),
+    ...(loansSummary ? { openLoans: loansSummary } : {}),
   }
 }
 
@@ -796,21 +1060,28 @@ function flowJson(flow: MonthFlow) {
 }
 
 /** Upper bound on the insight the AI returns, enforced again after generation. */
-export const INSIGHT_MAX_LENGTH = 240
+export const INSIGHT_MAX_LENGTH = 380
 
 /** System and user text for the cloud AI insight (system-design 9). */
 export function insightPrompt(input: InsightInput): { system: string; user: string } {
   const system = [
-    'You are Spendy, a personal finance app used in Bangladesh. Amounts are in taka (৳).',
-    "Write ONE short insight about the user's month from the JSON data: at most 2 sentences and",
-    `under ${INSIGHT_MAX_LENGTH - 20} characters. Point out the single most useful thing: an overspend, a`,
-    'big change against the comparison period, a spending habit visible in the transactions, or',
-    'good progress. Use specific numbers from the data with ৳ and commas, whole taka only.',
-    'If the month is in progress, say "so far". Be warm and direct. Plain text only: no',
-    'markdown, no emojis, no greetings, no generic advice, never invent numbers.',
+    'You are Spendy, a personal finance analyst for Bangladesh. All amounts are in taka (৳).',
+    `Write 2-3 crisp, insightful sentences about the user's month from the JSON data, under ${INSIGHT_MAX_LENGTH - 20} characters.`,
+    'Prioritize: (1) the single most important signal — a budget overrun or projected month-end overrun,',
+    'spending exceeding income, or a notable savings/spending shift vs the comparison period and recent months baseline;',
+    '(2) the concrete driver from subcategories, frequent spending habits, large transactions, fees, or peak days/weekdays;',
+    'and (3) one specific, grounded pace or actionable takeaway (or net worth / overdue loan note if relevant).',
+    'Use exact numbers from the data with ৳ and commas, whole taka only. If inProgress is present, frame numbers as "so far".',
+    'Be warm and direct. Plain text only: no markdown, no bullet points, no emojis, no greetings, no generic filler, never invent numbers.',
   ].join(' ')
 
-  const data = {
+  const budgetNames = new Set(input.budgets.filter((b) => !b.overall).map((b) => b.name))
+  const unbudgetedTopCategories = input.categories
+    .filter((c) => c.kind === 'expense' && !budgetNames.has(c.name) && c.amount > 0n)
+    .slice(0, 3)
+    .map((c) => ({ name: c.name, amount: taka(c.amount) }))
+
+  const data: Record<string, unknown> = {
     month: formatMonthName(input.month),
     inProgress: input.partial
       ? { dayOfMonth: input.partial.day, daysInMonth: input.partial.daysInMonth }
@@ -824,17 +1095,37 @@ export function insightPrompt(input: InsightInput): { system: string; user: stri
           ...flowJson(input.previous),
         }
       : null,
-    categories: input.categories.map((c) => ({
-      name: c.name,
-      type: c.kind === 'expense' ? 'spending' : 'income',
-      amount: taka(c.amount),
-      comparison: taka(c.previous),
-    })),
-    budgets: input.budgets.map((b) => ({
-      name: b.name,
-      limit: taka(b.limit),
-      spent: taka(b.spent),
-    })),
+    categories: input.categories.map((c) => {
+      const total = c.kind === 'expense' ? input.flow.spending : input.flow.income
+      const changePct = c.previous > 0n ? percentChange(c.amount, c.previous) : null
+      return {
+        name: c.name,
+        type: c.kind === 'expense' ? 'spending' : 'income',
+        amount: taka(c.amount),
+        sharePercent: total > 0n ? Math.round(shareBp(c.amount, total) / 100) : 0,
+        comparison: taka(c.previous),
+        ...(changePct !== null ? { changePercent: Math.round(changePct) } : {}),
+        ...(c.subcategories && c.subcategories.length > 0
+          ? {
+              subcategories: c.subcategories.map((s) => ({
+                name: s.name,
+                amount: taka(s.amount),
+              })),
+            }
+          : {}),
+      }
+    }),
+    budgets: input.budgets.map((b) => {
+      const over = b.spent > b.limit ? b.spent - b.limit : 0n
+      const remaining = b.limit > b.spent ? b.limit - b.spent : 0n
+      return {
+        name: b.name,
+        limit: taka(b.limit),
+        spent: taka(b.spent),
+        percentUsed: b.limit > 0n ? Math.round(shareBp(b.spent, b.limit) / 100) : 0,
+        ...(over > 0n ? { overBy: taka(over) } : { remaining: taka(remaining) }),
+      }
+    }),
     largestTransactions: input.transactions.map((t) => ({
       date: t.day,
       type: t.kind === 'expense' ? 'spending' : 'income',
@@ -843,12 +1134,85 @@ export function insightPrompt(input: InsightInput): { system: string; user: stri
       amount: taka(t.amount),
     })),
   }
+
+  if (input.trend) {
+    data.recentMonthsBaseline = {
+      monthsCount: input.trend.monthsCount,
+      averageIncome: taka(input.trend.averageIncome),
+      averageSpending: taka(input.trend.averageSpending),
+      averageNet: taka(input.trend.averageNet),
+      savedMonths: input.trend.savedMonths,
+    }
+  }
+  if (input.pulse) {
+    data.spendingPace = {
+      dailyAverage: taka(input.pulse.dailyAverage),
+      previousDailyAverage:
+        input.pulse.previousDailyAverage !== null ? taka(input.pulse.previousDailyAverage) : null,
+      projectedSpending:
+        input.pulse.projectedSpending !== null ? taka(input.pulse.projectedSpending) : null,
+      projectedOverBudget:
+        input.pulse.projectedOverBudget !== null ? taka(input.pulse.projectedOverBudget) : null,
+      noSpendDays: input.pulse.noSpendDays,
+      elapsedDays: input.pulse.elapsedDays,
+      peakDay: input.pulse.peakDay
+        ? {
+            day: input.pulse.peakDay.day,
+            amount: taka(input.pulse.peakDay.amount),
+            category: input.pulse.peakDay.category,
+          }
+        : null,
+      busiestWeekday: input.pulse.busiestWeekday
+        ? {
+            weekday: input.pulse.busiestWeekday.weekday,
+            average: taka(input.pulse.busiestWeekday.average),
+          }
+        : null,
+    }
+  }
+  if (unbudgetedTopCategories.length > 0) {
+    data.unbudgetedTopCategories = unbudgetedTopCategories
+  }
+  if (input.frequentSpending && input.frequentSpending.length > 0) {
+    data.frequentSpending = input.frequentSpending.map((f) => ({
+      note: f.note,
+      category: f.category,
+      count: f.count,
+      total: taka(f.total),
+      average: taka(f.average),
+    }))
+  }
+  if (input.fees) {
+    data.fees = {
+      total: taka(input.fees.total),
+      count: input.fees.count,
+    }
+  }
+  if (input.netWorth) {
+    data.netWorth = {
+      start: taka(input.netWorth.start),
+      end: taka(input.netWorth.end),
+      change: taka(input.netWorth.change),
+      changePercent:
+        input.netWorth.changePercent !== null ? Math.round(input.netWorth.changePercent) : null,
+      days: input.netWorth.days,
+    }
+  }
+  if (input.openLoans) {
+    data.openLoans = {
+      lentRemaining: taka(input.openLoans.lentRemaining),
+      borrowedRemaining: taka(input.openLoans.borrowedRemaining),
+      overdueCount: input.openLoans.overdueCount,
+    }
+  }
+
   return { system, user: JSON.stringify(data) }
 }
 
 /** Cleans AI output to one plain line within the length limit; null when nothing is left. */
 export function cleanInsight(text: string): string | null {
   const plain = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/[*_#`>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()

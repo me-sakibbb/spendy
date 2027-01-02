@@ -8,6 +8,7 @@ import {
   buildInsightInput,
   comparisonTotals,
   comparisonWindow,
+  dailySpendColor,
   dailySpendingGrid,
   donutSlices,
   flowOf,
@@ -358,6 +359,7 @@ describe('buildInsightInput', () => {
       kind: 'expense',
       amount: tk(3_000),
       previous: tk(1_000),
+      subcategories: [{ name: 'GROCERIES', amount: tk(3_000) }],
     })
     expect(input.budgets).toEqual([
       { name: 'Overall', overall: true, limit: tk(20_000), spent: tk(3_000) },
@@ -528,5 +530,205 @@ describe('recordedNetWorthSeries', () => {
     expect(series?.change).toBe(tk(4_000))
     expect(series?.min).toBe(tk(100_000))
     expect(series?.max).toBe(tk(105_000))
+  })
+})
+
+describe('enriched insight pipeline', () => {
+  it('populates subcategories, pulse, trend, frequentSpending, fees, netWorth, and openLoans', () => {
+    const input = buildInsightInput({
+      month: '2026-11',
+      today: '2026-11-05',
+      totals: [
+        total('2026-09', 'salary', 'income', 50_000),
+        total('2026-09', 'groceries', 'expense', 20_000),
+        total('2026-10', 'salary', 'income', 50_000),
+        total('2026-10', 'groceries', 'expense', 25_000),
+        total('2026-11', 'salary', 'income', 60_000),
+        total('2026-11', 'groceries', 'expense', 4_000),
+        total('2026-11', 'eating', 'expense', 2_000),
+        total('2026-11', 'transport', 'expense', 1_500),
+      ],
+      days: [{ day: '2026-10-01', categoryId: 'groceries', kind: 'expense', totalBase: tk(2_000) }],
+      monthDays: [
+        { day: '2026-11-01', categoryId: 'groceries', kind: 'expense', totalBase: tk(3_000) },
+        { day: '2026-11-02', categoryId: 'eating', kind: 'expense', totalBase: tk(2_000) },
+        { day: '2026-11-04', categoryId: 'transport', kind: 'expense', totalBase: tk(1_500) },
+      ],
+      categories: [
+        ...categories.map((c) => ({ ...c, name: c.id })),
+        { id: 'eating', parentId: 'food', name: 'eating' },
+      ],
+      budgets: [{ categoryId: 'food', limit: tk(5_000) }],
+      transactions: [
+        {
+          day: '2026-11-01',
+          kind: 'expense',
+          categoryId: 'eating',
+          note: 'Coffee',
+          amount: tk(300),
+        },
+        {
+          day: '2026-11-02',
+          kind: 'expense',
+          categoryId: 'eating',
+          note: 'coffee ',
+          amount: tk(350),
+        },
+        {
+          day: '2026-11-03',
+          kind: 'expense',
+          categoryId: 'transport',
+          note: 'bKash fee',
+          amount: tk(50),
+          isFee: true,
+        },
+      ],
+      netWorthSnapshots: [
+        { day: '2026-11-01', totalBase: tk(100_000) },
+        { day: '2026-11-05', totalBase: tk(110_000) },
+      ],
+      openLoans: { lentRemaining: tk(5_000), borrowedRemaining: 0n, overdueCount: 1 },
+    })
+
+    const food = input.categories.find((c) => c.name === 'food')
+    expect(food?.subcategories).toEqual([
+      { name: 'groceries', amount: tk(4_000) },
+      { name: 'eating', amount: tk(2_000) },
+    ])
+    expect(input.pulse?.dailyAverage).toBe(tk(1_500))
+    expect(input.pulse?.peakDay).toEqual({
+      day: '2026-11-01',
+      amount: tk(3_000),
+      category: 'food',
+    })
+    expect(input.trend).toMatchObject({
+      monthsCount: 2,
+      averageIncome: tk(50_000),
+      averageSpending: tk(22_500),
+      savedMonths: 2,
+    })
+    expect(input.frequentSpending).toEqual([
+      { note: 'Coffee', category: 'eating', count: 2, total: tk(650), average: tk(325) },
+    ])
+    expect(input.fees).toEqual({ total: tk(50), count: 1 })
+    expect(input.netWorth).toMatchObject({
+      start: tk(100_000),
+      end: tk(110_000),
+      change: tk(10_000),
+      days: 2,
+    })
+    expect(input.openLoans).toEqual({
+      lentRemaining: tk(5_000),
+      borrowedRemaining: 0n,
+      overdueCount: 1,
+    })
+
+    const { user } = insightPrompt(input)
+    const parsed = JSON.parse(user)
+    expect(parsed.recentMonthsBaseline).toBeDefined()
+    expect(parsed.spendingPace).toBeDefined()
+    expect(parsed.unbudgetedTopCategories).toEqual([{ name: 'transport', amount: '৳1,500' }])
+    expect(parsed.frequentSpending).toHaveLength(1)
+    expect(parsed.fees).toEqual({ total: '৳50', count: 1 })
+    expect(parsed.netWorth).toMatchObject({ change: '৳10,000', days: 2 })
+    expect(parsed.openLoans).toMatchObject({ lentRemaining: '৳5,000', overdueCount: 1 })
+  })
+
+  it('omits empty optional sections in insightPrompt and strips think tags in cleanInsight', () => {
+    const { user } = insightPrompt({
+      month: '2026-11',
+      partial: null,
+      flow: flowOf(tk(10_000), tk(5_000)),
+      previous: null,
+      previousMonth: '2026-10',
+      categories: [],
+      budgets: [],
+      transactions: [],
+    })
+    const parsed = JSON.parse(user)
+    expect(parsed.recentMonthsBaseline).toBeUndefined()
+    expect(parsed.spendingPace).toBeUndefined()
+    expect(parsed.frequentSpending).toBeUndefined()
+    expect(parsed.fees).toBeUndefined()
+    expect(parsed.netWorth).toBeUndefined()
+    expect(parsed.openLoans).toBeUndefined()
+
+    expect(
+      cleanInsight('<think>internal reasoning</think>  Food is up **15%** this month.  '),
+    ).toBe('Food is up 15% this month.')
+    const long = `${'A sentence that is fairly long. '.repeat(15)}`
+    expect((cleanInsight(long) ?? '').length).toBeLessThanOrEqual(INSIGHT_MAX_LENGTH)
+  })
+})
+
+describe('dailySpendColor', () => {
+  it('returns null for zero or future days', () => {
+    expect(dailySpendColor({ amount: 0n, dailyBudget: tk(1_000), maxAmount: tk(2_000) })).toEqual({
+      color: null,
+      isOverBudget: false,
+      strongFill: false,
+    })
+    expect(
+      dailySpendColor({
+        amount: tk(500),
+        dailyBudget: tk(1_000),
+        maxAmount: tk(2_000),
+        isFuture: true,
+      }),
+    ).toEqual({ color: null, isOverBudget: false, strongFill: false })
+  })
+
+  it('uses translucent green range for under/at budget and never red without a budget', () => {
+    const low = dailySpendColor({ amount: tk(100), dailyBudget: tk(1_000), maxAmount: tk(2_000) })
+    const atBudget = dailySpendColor({
+      amount: tk(1_000),
+      dailyBudget: tk(1_000),
+      maxAmount: tk(2_000),
+    })
+    const noBudgetMax = dailySpendColor({
+      amount: tk(2_000),
+      dailyBudget: null,
+      maxAmount: tk(2_000),
+    })
+
+    expect(low).toEqual({
+      color: 'hsla(153, 65%, 53%, 0.27)',
+      isOverBudget: false,
+      strongFill: false,
+    })
+    expect(atBudget).toEqual({
+      color: 'hsla(146, 78%, 48%, 0.85)',
+      isOverBudget: false,
+      strongFill: false,
+    })
+    expect(noBudgetMax).toEqual({
+      color: 'hsla(146, 78%, 48%, 0.85)',
+      isOverBudget: false,
+      strongFill: false,
+    })
+  })
+
+  it('scales over-budget days into pure red with transparency and full opaque red at maxAmount', () => {
+    const slightlyOver = dailySpendColor({
+      amount: tk(1_100),
+      dailyBudget: tk(1_000),
+      maxAmount: tk(2_000),
+    })
+    const maxSpend = dailySpendColor({
+      amount: tk(2_000),
+      dailyBudget: tk(1_000),
+      maxAmount: tk(2_000),
+    })
+
+    expect(slightlyOver).toEqual({
+      color: 'hsla(4, 79%, 53%, 0.48)',
+      isOverBudget: true,
+      strongFill: false,
+    })
+    expect(maxSpend).toEqual({
+      color: 'hsla(0, 88%, 44%, 1)',
+      isOverBudget: true,
+      strongFill: true,
+    })
   })
 })

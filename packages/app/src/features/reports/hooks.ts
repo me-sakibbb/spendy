@@ -6,6 +6,7 @@ import {
   compareOtherLast,
   comparisonTotals,
   comparisonWindow,
+  dailySpendColor,
   dailySpendingGrid,
   daysInMonth,
   donutSlices,
@@ -18,6 +19,7 @@ import {
   formatWeekdayShort,
   monthFlow,
   monthOfDate,
+  monthlyLimit,
   percentChange,
   recordedNetWorthSeries,
   ruleInsight,
@@ -35,7 +37,7 @@ import {
   type ReportKind,
 } from '@spendy/core'
 import type { DonutSegment } from '@spendy/ui'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useAppRouter } from '../../lib/navigation'
@@ -45,7 +47,7 @@ import { useHaptics, useLedger, useServices } from '../../provider/services'
 import { useNetWorth } from '../accounts/hooks'
 import { useActivityFilters } from '../activity/filters'
 import { useSession } from '../auth/session'
-import { useBudgets } from '../budgets/hooks'
+import { useBudgetItems, useBudgets } from '../budgets/hooks'
 import { useCategories, type Categories } from '../categories/hooks'
 import { useSelectedMonth, useToday, type Today } from '../month/hooks'
 import { useProfile } from '../profile/hooks'
@@ -119,17 +121,20 @@ function useComparison(month: Month, today: Today) {
 
 /**
  * The cloud AI insight for a month (F23). Skipped when cloud AI is off (T7) or there's nothing
- * logged. `version` (the month's numbers) is part of the key, so a write asks again; the route
- * decides whether that needs a new generation or the cached one will do.
+ * logged. `version` (day + the month's numbers) is part of the key, so a new day or write asks
+ * again; the route auto-generates at most once per Dhaka day unless `refresh()` forces it.
  */
 export function useReportInsight(month: Month, version: string, enabled: boolean) {
   const { apiUrl = '' } = useServices()
   const { session } = useSession()
   const cloudAi = useProfile().data?.cloud_ai_enabled ?? false
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.reportInsight(session?.user.id, month, version)
+  const canRefresh = Boolean(session) && cloudAi && enabled
 
-  return useQuery({
-    queryKey: queryKeys.reportInsight(session?.user.id, month, version),
-    enabled: Boolean(session) && cloudAi && enabled,
+  const query = useQuery({
+    queryKey,
+    enabled: canRefresh,
     staleTime: INSIGHT_STALE_MS,
     retry: false,
     placeholderData: keepPreviousData,
@@ -146,6 +151,33 @@ export function useReportInsight(month: Month, version: string, enabled: boolean
       return (await response.json()) as InsightResponse
     },
   })
+
+  const mutation = useMutation({
+    mutationFn: async (): Promise<InsightResponse> => {
+      const response = await fetch(`${apiUrl}/api/ai/insight`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${session?.access_token ?? ''}`,
+        },
+        body: JSON.stringify({ month, force: true }),
+      })
+      if (!response.ok) return { status: 'unavailable' }
+      return (await response.json()) as InsightResponse
+    },
+    onSuccess: (data) => {
+      if (data.status === 'ok') {
+        queryClient.setQueryData(queryKey, data)
+      }
+    },
+  })
+
+  return {
+    ...query,
+    canRefresh,
+    refreshing: mutation.isPending,
+    refresh: () => mutation.mutateAsync(),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +246,7 @@ export type InsightView = {
   source: 'ai' | 'rules'
   /** The AI insight is being written; the rule text shows meanwhile. */
   generating: boolean
+  canRefresh: boolean
 }
 
 export type SummaryView = {
@@ -526,6 +559,9 @@ export type HeatmapCellView = {
   day: DayKey
   dayNumber: number
   level: 0 | 1 | 2 | 3 | 4
+  color: string | null
+  isOverBudget: boolean
+  strongFill: boolean
   isFuture: boolean
   isToday: boolean
   selected: boolean
@@ -558,6 +594,7 @@ export type DailyChartBar = {
   dayNumberLabel: string
   heightPercent: number
   amountLabel: string
+  color: string | null
   over: boolean
   isToday: boolean
   isFuture: boolean
@@ -642,6 +679,7 @@ export function useReportsScreen() {
   const today = useToday()
   const categories = useCategories()
   const budgets = useBudgets(month)
+  const budgetItems = useBudgetItems(month)
   const nw = useNetWorth()
   const totals = useMonthTotals(shiftMonth(month, -(HISTORY_MONTHS - 1)), month)
   const comparison = useComparison(month, today)
@@ -737,7 +775,7 @@ export function useReportsScreen() {
     today.day,
   ])
 
-  const version = base ? `${base.flow.income}:${base.flow.spending}` : ''
+  const version = base ? `${today.day}:${base.flow.income}:${base.flow.spending}` : ''
   const insight = useReportInsight(
     month,
     version,
@@ -755,10 +793,19 @@ export function useReportsScreen() {
       insight: {
         text: ai ?? base.ruleText,
         source: ai ? 'ai' : 'rules',
-        generating: !ai && insight.isFetching,
+        generating: (!ai && insight.isFetching) || insight.refreshing,
+        canRefresh: insight.canRefresh,
       },
     })
-  }, [base, insight.data, insight.isFetching, month, comparison.window])
+  }, [
+    base,
+    insight.data,
+    insight.isFetching,
+    insight.refreshing,
+    insight.canRefresh,
+    month,
+    comparison.window,
+  ])
 
   const breakdown = useMemo(
     () =>
@@ -830,6 +877,18 @@ export function useReportsScreen() {
     })
   }, [base, month, today.day, monthDays.data])
 
+  const hasBudget =
+    (budgetItems.data?.items.some((item) => item.source !== 'recurring') ?? false) ||
+    (budgets.data?.some((b) => b.categoryId === null) ?? false)
+
+  const dailyBudget = useMemo(() => {
+    if (!base || !hasBudget) return null
+    const monthBudget = monthlyLimit(base.budgets)
+    return monthBudget !== null && monthBudget > 0n
+      ? monthBudget / BigInt(daysInMonth(month))
+      : null
+  }, [base, hasBudget, month])
+
   const heatmap = useMemo((): HeatmapView | null => {
     if (!base || !dailyGrid) return null
     let highestCell = dailyGrid.cells[0] ?? null
@@ -844,15 +903,26 @@ export function useReportsScreen() {
 
     return {
       leadingBlanks: dailyGrid.leadingBlanks,
-      cells: dailyGrid.cells.map((c) => ({
-        day: c.day,
-        dayNumber: c.dayNumber,
-        level: c.level,
-        isFuture: c.isFuture,
-        isToday: c.isToday,
-        selected: c.day === activeDay,
-        a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
-      })),
+      cells: dailyGrid.cells.map((c) => {
+        const tone = dailySpendColor({
+          amount: c.amount,
+          dailyBudget,
+          maxAmount: dailyGrid.maxAmount,
+          isFuture: c.isFuture,
+        })
+        return {
+          day: c.day,
+          dayNumber: c.dayNumber,
+          level: c.level,
+          color: tone.color,
+          isOverBudget: tone.isOverBudget,
+          strongFill: tone.strongFill,
+          isFuture: c.isFuture,
+          isToday: c.isToday,
+          selected: c.day === activeDay,
+          a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
+        }
+      }),
       selected: activeCell
         ? {
             dateLabel: `${formatWeekdayShort(activeCell.day)}, ${shortDayLabel(activeCell.day, month)}`,
@@ -869,7 +939,7 @@ export function useReportsScreen() {
           : null,
       isEmpty: dailyGrid.maxAmount === 0n,
     }
-  }, [base, dailyGrid, month, selectedDay])
+  }, [base, dailyBudget, dailyGrid, month, selectedDay])
 
   const weekChunks = useMemo(() => {
     if (!dailyGrid) return []
@@ -900,14 +970,10 @@ export function useReportsScreen() {
     const divisor = BigInt(Math.max(1, elapsedCells.length))
     const avg = total / divisor
 
-    const overall = base.budgets.find((b) => b.categoryId === null)
-    const overallLimit = overall ? budgetLimit(overall) : null
-    const dailyAllowance =
-      overallLimit !== null && overallLimit > 0n ? overallLimit / BigInt(daysInMonth(month)) : null
-    const referenceAmount = dailyAllowance ?? (total > 0n ? avg : null)
+    const referenceAmount = dailyBudget ?? (total > 0n ? avg : null)
     const referenceLabel =
-      dailyAllowance !== null
-        ? `Budget ${formatBdtCompact(dailyAllowance)}/d`
+      dailyBudget !== null
+        ? `Budget ${formatBdtCompact(dailyBudget)}/d`
         : referenceAmount !== null
           ? `Avg ${formatBdtCompact(referenceAmount)}/d`
           : null
@@ -931,18 +997,27 @@ export function useReportsScreen() {
     const nameOf = (id: string | null) =>
       id ? (base.categories.byId.get(id)?.name ?? 'Other') : null
 
-    const bars: DailyChartBar[] = shownCells.map((c) => ({
-      day: c.day,
-      label: formatWeekdayShort(c.day),
-      dayNumberLabel: String(c.dayNumber),
-      heightPercent: percentOf(c.amount, scaleMax),
-      amountLabel: formatBdtWhole(c.amount),
-      over: referenceAmount !== null && c.amount > referenceAmount,
-      isToday: c.isToday,
-      isFuture: c.isFuture,
-      selected: c.day === activeDay,
-      a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
-    }))
+    const bars: DailyChartBar[] = shownCells.map((c) => {
+      const tone = dailySpendColor({
+        amount: c.amount,
+        dailyBudget,
+        maxAmount: dailyGrid.maxAmount,
+        isFuture: c.isFuture,
+      })
+      return {
+        day: c.day,
+        label: formatWeekdayShort(c.day),
+        dayNumberLabel: String(c.dayNumber),
+        heightPercent: percentOf(c.amount, scaleMax),
+        amountLabel: formatBdtWhole(c.amount),
+        color: tone.color,
+        over: tone.isOverBudget,
+        isToday: c.isToday,
+        isFuture: c.isFuture,
+        selected: c.day === activeDay,
+        a11yLabel: `${shortDayLabel(c.day, month)}: ${formatBdtWhole(c.amount)}`,
+      }
+    })
 
     const firstCell = shownCells[0]
     const lastCell = shownCells.at(-1)
@@ -1042,6 +1117,7 @@ export function useReportsScreen() {
       totals.refetch(),
       categories.refetch(),
       budgets.refetch(),
+      budgetItems.refetch(),
       comparison.refetch(),
       monthDays.refetch(),
       nw.refetch(),
@@ -1119,6 +1195,14 @@ export function useReportsScreen() {
     },
 
     logExpense: () => router.push(ROUTES.add),
+
+    refreshInsight: () => {
+      if (!insight.canRefresh || insight.refreshing) return
+      haptics.tap()
+      void insight.refresh().then((res) => {
+        if (res.status === 'ok') haptics.success()
+      })
+    },
 
     refreshing,
     refresh: () => {

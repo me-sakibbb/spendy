@@ -22,6 +22,7 @@ export function ReportsView({ screen }: { screen: ReportsScreenModel }) {
         isError={screen.isError}
         onRetry={screen.retry}
         onLog={screen.logExpense}
+        onRefreshInsight={screen.refreshInsight}
       />
 
       {screen.summary?.isEmpty ? null : (

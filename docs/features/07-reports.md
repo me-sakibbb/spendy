@@ -17,10 +17,14 @@ Spec:
 
 As built: summary hero with income, spending, savings and rate. The current month compares with the
 same days of last month. With no income logged it shows "Spent", not "Overspent". Insight: a
-rule-based `ruleInsight` by default; with cloud AI on, `POST /api/ai/insight` (Gemini) builds the
-prompt from aggregates, budgets and top transactions' notes, cached per month in
-`report_insights` by `context_hash`. Month in progress refreshes at most every 6 h; 20 insights per
-user per day (`use_ai_quota`).
+rule-based `ruleInsight` by default; with cloud AI on, `POST /api/ai/insight` uses Gemini primary
+(user's saved `user_ai_settings.gemini_api_key` or `GEMINI_API_KEY`, default `gemini-2.5-flash`)
+with Groq fallback (`GROQ_API_KEY`, `qwen/qwen3.8-27b` / `llama-3.3-70b-versatile`). It builds a
+rich prompt from 6-month aggregates, daily spending pace/projections, categories & subcategories,
+budgets & unbudgeted top categories, frequent spending patterns, fees, net worth trend, open
+loans summary, and top transactions' notes, cached per month in `report_insights` by
+`context_hash`. Auto-generates at most once per Dhaka day, with a manual Refresh button (`force: true`)
+and 20 insights per user per day (`use_ai_quota`).
 
 ### F24. Category breakdown `MVP` ⭐ · Done
 
